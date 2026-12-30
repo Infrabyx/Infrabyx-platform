@@ -1310,6 +1310,8 @@ export class Erasures {
           tenantId: e.tenant_id!,
           targets: e.targets!,
           cutoff: new Date(e.cutoff!),
+          plan: ev.plan,
+          extra: e.extra ?? {},
         });
         return note("repeated");
       },
@@ -1448,7 +1450,13 @@ export class Erasures {
   }
 
   private work(r: Row): ErasureWork {
-    return { id: r.id, tenantId: r.tenant_id, targets: r.targets, cutoff: date(r.cutoff) };
+    return {
+      id: r.id,
+      tenantId: r.tenant_id,
+      targets: r.targets,
+      cutoff: date(r.cutoff),
+      plan: r.plan,
+    };
   }
 
   private async obstacle(tx: Tx, kind: ErasureKind, w: ErasureWork): Promise<ErasureStop | null> {

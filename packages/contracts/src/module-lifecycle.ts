@@ -220,10 +220,27 @@ export interface EntitlementVersion {
   approvedBy: string;
   approvalId: string;
   recordedAt: string;
+  /**
+   * A REVOKE that counts from `validFrom`, and not at once (PR-UDF-177). False or absent: one that was
+   * recorded before, or a GRANT.
+   */
+  fromItsDay?: boolean;
 }
 
 /**
- * The status of a SKU on a day from its latest version: ACTIVE (a grant covering the day),
+ * The version of a SKU that decides on a day, from all of them with the newest first: the latest, but
+ * not a REVOKE whose day has not come (PR-UDF-177). Give it to `entitlementStatusOn`.
+ */
+export function entitlementInForceOn<
+  V extends Pick<EntitlementVersion, "kind" | "validFrom" | "fromItsDay">,
+>(newestFirst: readonly V[], day: string): V | null {
+  return (
+    newestFirst.find((v) => !(v.kind === "REVOKE" && v.fromItsDay && day < v.validFrom)) ?? null
+  );
+}
+
+/**
+ * The status of a SKU on a day from the version that decides (`entitlementInForceOn`): ACTIVE (a grant covering the day),
  * NOT_YET (a grant starting later), LAPSED (a grant that ended), REVOKED, or NONE.
  */
 export type EntitlementStatus = "ACTIVE" | "NOT_YET" | "LAPSED" | "REVOKED" | "NONE";

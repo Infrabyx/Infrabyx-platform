@@ -1,6 +1,6 @@
 # Messages and a file for the next version of the Ecosystem Specification (proposal, 29 December 2026)
 
-The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: question #407.
+The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: approved as proposals on 30 December 2026 (#407); merging them needs a separate yes. PR-104 and PR-105: written on 30 December 2026 on the owner's order.
 
 ## PR-094: parts of the recovery messages that have no names yet (§6.7, §6.8, §6.10)
 
@@ -119,3 +119,25 @@ Built this way (R1-D-772), off. `modules` keep their order. `end` is `null` for 
 
 - `party_ref` and `signer_ref` are references, never names. `serial_hash` is the hash of the certificate's serial number, never the number.
 - Built this way (R1-D-771). No product sends them yet, so a name can still change.
+
+## PR-104: an answer that was reviewed at the lender (`GrievanceUpdated`, §6.12)
+
+Asked for by Udofin (PR-UDF-171). A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [VERIFY: counsel]). The message says nothing about it today, so the product holds such an answer until a second person has read it. **Not built.**
+
+Three optional fields, **all or none**:
+
+| Field                | Form                                                                                                                    |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `reviewed_by_role`   | A code of the lender for the role, for example `PRINCIPAL_NODAL_OFFICER`. Capital letters, digits and `_`. Never a name |
+| `reviewed_at`        | Date and time, RFC 3339                                                                                                 |
+| `internal_ombudsman` | Either {`reviewed_on`: a date} or {`not_applicable`: `STAFF`, `COURT` or `CREDIT_BUREAU`}. Never both                   |
+
+- **A minor version** of the message. A message of today stays valid and means: nothing is known about a review.
+- **What a receiver does with it:** with the three fields it may show a partial yes or a no at once. Without them it goes on as today. A full yes never needs them.
+- **What it does not say:** that the review was right. It is the lender's own statement, signed with the message as today.
+- `reviewed_at` is not after `time`, and `reviewed_on` is not after the day of `time` in India.
+- **Open:** a lender that has no Internal Ombudsman at all. The three reasons do not name that case. Proposed: a fourth reason, `NOT_REQUIRED`, if counsel confirms that such lenders exist among the receivers.
+
+## PR-105: the host of the schemas (§3.3, Annex A)
+
+ADR-0024 (owner, 30 December 2026, #403) fixes the host that Annex A leaves to an ADR. Three places change from `registry.infrabyx.example` to `registry.infrabyx.com`: the sentence at the start of Annex A, which then says "the registry host, ADR-0024", and `dataschema` in both examples. §3.2 keeps `[registry-base]` and gets one line: "`[registry-base]` is `https://registry.infrabyx.com`. A receiver does not fetch it."

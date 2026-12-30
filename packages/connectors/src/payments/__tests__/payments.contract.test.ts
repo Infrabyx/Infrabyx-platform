@@ -1,7 +1,10 @@
 // PAYMENTS contract legs (PL2 plan §8, P-15). Hermetic: Razorpay and Cashfree stubs built from the
 // vendors' official SDKs (PL2-D-66), test mode only, no live key anywhere (P-03). The sandbox legs
 // (Razorpay test mode, Cashfree sandbox) skip themselves until the accounts exist (IPB-DEV-04).
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PortError } from "@infrabyx/contracts/errors";
 import { checkRouting } from "@infrabyx/contracts/routing";
 import type { OrderSpec, PaymentsPort, RefundSpec } from "@infrabyx/contracts/ports";
 import { SecretKey, canonicalDigest, hmacSha256, hmacSha256Hex } from "@infrabyx/crypto";
@@ -60,7 +63,11 @@ const razorpay = (o: Partial<{ env: "dev" | "prod"; keyId: string; healthProbe: 
     allowLoopbackHttp: true,
   });
 const cashfree = (
-  o: Partial<{ env: "dev" | "prod"; environment: "sandbox" | "production" }> = {},
+  o: Partial<{
+    env: "dev" | "prod";
+    environment: "sandbox" | "production";
+    orderCancel: boolean;
+  }> = {},
 ) =>
   new CashfreePayments({
     env: o.env ?? "dev",
@@ -70,6 +77,7 @@ const cashfree = (
     customerContact: async () => ({ phone: "9999900001", email: "customer@example.test" }),
     approvals,
     killed: () => killed,
+    ...(o.orderCancel ? { orderCancel: true } : {}),
     baseUrl: `${cf.url}/pg`,
     allowLoopbackHttp: true,
   });
@@ -422,6 +430,14 @@ describe("@IPB-01-15 PAYMENTS hermetic leg: razorpay (stub, test mode)", () => {
   });
 });
 
+describe("PR-UDF-175: razorpay has no call that closes an order", () => {
+  it("says so before anybody asks", () => {
+    const p: PaymentsPort = razorpay();
+    expect(p.cancelOrder).toBeUndefined();
+    expect(p.descriptor.capabilities?.cancelOrder).toBe("unsupported");
+  });
+});
+
 describe("@IPB-01-15 PAYMENTS hermetic leg: cashfree (stub, sandbox)", () => {
   defineContractSuite(
     "PAYMENTS",
@@ -443,6 +459,79 @@ describe("@IPB-01-15 PAYMENTS hermetic leg: cashfree (stub, sandbox)", () => {
     expect(b.orderId).toBe(a.orderId);
     await expect(p.createOrder(spec(30000), k)).rejects.toMatchObject({ code: "IPB-PORT-004" });
     expect(await p.lookup("createOrder", key("none"))).toEqual({ status: "absent" });
+  });
+
+  it("PR-UDF-175: closes an open order, may be asked again, and refuses one that is paid", async () => {
+    const p = cashfree({ orderCancel: true });
+    expect(p.descriptor.capabilities?.cancelOrder).toBe("native");
+    const urls = { success: "https://a.example.test/ok", cancel: "https://a.example.test/no" };
+    const a = await p.createOrder(spec(), key("close"));
+    killed = true;
+    try {
+      // Also while payments are paused: it takes a way to pay away.
+      expect(await p.cancelOrder(a.orderId)).toEqual({
+        orderId: a.orderId,
+        adapter: "cashfree",
+        state: "closed",
+      });
+    } finally {
+      killed = false;
+    }
+    expect((await p.cancelOrder(a.orderId)).state).toBe("closed");
+    await expect(p.createCheckoutSession(a.orderId, urls)).rejects.toMatchObject({
+      meta: { reason: "order_not_active" },
+    });
+    const b = await p.createOrder(spec(), key("paid"));
+    cf.pay(b.orderId);
+    await expect(p.cancelOrder(b.orderId)).rejects.toMatchObject({
+      code: "IPB-PORT-001",
+      meta: { reason: "order_paid", definite: true },
+    });
+    const over = await p.createOrder(spec(), key("over"));
+    cf.orders.get(over.orderId)!.status = "EXPIRED";
+    expect((await p.cancelOrder(over.orderId)).state).toBe("closed");
+    const busy = await p.createOrder(spec(), key("busy"));
+    cf.orders.get(busy.orderId)!.status = "TERMINATION_REQUESTED";
+    expect((await p.cancelOrder(busy.orderId)).state).toBe("closing");
+    await expect(p.cancelOrder("ipb_nobody")).rejects.toMatchObject({ code: "IPB-PORT-001" });
+  });
+
+  it("PR-UDF-175: never says closed when cashfree does not, and is off by default", async () => {
+    const o = await cashfree().createOrder(spec(), key("off"));
+    await expect(cashfree().cancelOrder(o.orderId)).rejects.toMatchObject({
+      meta: { reason: "order_cancel_off" },
+    });
+    expect(cashfree().descriptor.capabilities?.cancelOrder).toBe("unsupported");
+    // A 200 whose order is still open, a refusal of an open order, and no answer.
+    for (const [status, reason] of [
+      [200, "order_still_open"],
+      [400, "vendor_rejected"],
+      [503, undefined],
+    ] as const) {
+      const server = createServer((req, res) => {
+        res.writeHead(req.method === "GET" ? 200 : status, { "content-type": "application/json" });
+        res.end(JSON.stringify({ order_id: "o", order_status: "ACTIVE" }));
+      });
+      await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+      const { port } = server.address() as AddressInfo;
+      const p = new CashfreePayments({
+        env: "dev",
+        environment: "sandbox",
+        appId: "a",
+        secretKey: "s",
+        customerContact: async () => ({ phone: "9999900001" }),
+        orderCancel: true,
+        baseUrl: `http://127.0.0.1:${port}/pg`,
+        allowLoopbackHttp: true,
+      });
+      const e = await p.cancelOrder("o").then(
+        () => null,
+        (x: unknown) => x,
+      );
+      server.close();
+      expect(e, String(status)).toBeInstanceOf(PortError);
+      if (reason) expect(e).toMatchObject({ meta: { reason } });
+    }
   });
 
   it("webhooks outside ±5 minutes are refused", async () => {

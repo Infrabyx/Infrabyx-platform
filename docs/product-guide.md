@@ -531,7 +531,7 @@ For the shared shell parts of PR-FBX-09 (R1-D-32), use the platform's components
 ## 7bi. Module lifecycle and tenant entitlements (PR-FBX-43; #123; R1-D-107)
 
 - **`contracts`, `tenancy` minors.** Describe each attachable module with `AttachableModule` (Spec §11.1: `requires`, `retentionClass`, `licenceSku`, …) and move it along `MODULE_EDGES` (`canMoveModule`); emit `ModuleAttached` on ENABLED and `ModuleDetached` on entering READ_ONLY with the schemas in `@infrabyx/contracts/events`, and `LegalHoldChanged` for holds. Licences: `new TenantEntitlements({ kernel, audit, approvals, appEnv, onNotice })`; `request` (PLT_SUPER_ADMIN or PLT_FINANCE), `decide` (a different PLT_SUPER_ADMIN or PLT_SECURITY_OFFICER), `apply` once approved (after the 60-minute delay in production). In every write your module guards, call `assertWritableIn(tx, sku)` (or require `tenancy.entitlement_status('<SKU>') = 'ACTIVE'` in the table's write policy); never refuse reads. Show `forTenant(ctx)` on the tenant's admin page, send the notice from `onNotice`, and run `recordLapses` daily from your platform service. Map PLT_FINANCE in your identity provider.
-- **A licence that the Operations Hub sends, its limits and a trial:** §7py.
+- **A licence that the Operations Hub sends, its limits and a trial:** §7py. **Your own people change licences, and a withdrawal with a day:** §7qd.
 - **Remove** the product-local entitlement table and service and the licence half of your module guard; keep your own module state machine on the platform's states.
 
 ## 7bj. Platform outboxes are relayed (PR-LDC-35; R1-D-112)
@@ -5413,6 +5413,7 @@ Minor of `connectors`, `contracts` and `tenancy`; migrations `tenancy/0053` and 
 - **On ZITADEL an erasure ends as `incomplete`.** ZITADEL's event store keeps the phone number or address of a deleted account. Whoever runs its database has to remove it; the report says so under `identity:account.history`. Keycloak deletes its record of the account; if you turned on its event log in the customer realm, name that as a place of yours.
 - **When the identity provider's own database is restored** from a backup, an erased account comes back there. Nobody can sign in to it, because the platform keeps the mark: the login answers `account_closed`. Erase the account again; put this step in your restore plan.
 - **No new rights at the identity provider.** Keycloak's admin client (`manage-users`) and ZITADEL's login client with `ORG_USER_MANAGER` can delete an account already.
+- **When a new account can begin with the number of a closed one,** leave the sign-in alone: §7qf.
 
 ## 7ni. Erasing stored files (PR-LD-24; R1-D-673). Off: do not turn it on before the owner's yes
 
@@ -10130,7 +10131,7 @@ await inbox.receive(ctx, r.event, { jws: r.jws }); // checks the JWS; answer 2xx
 
 **5. Four messages have a shape now:** `AgreementExecuted`, `CourtOrderRecorded`, `SigningRequestCompleted` and `StampInstrumentVerified`, in `LEGAL_EVENTS` with `legalIdempotencyKey`. All four are signed. People are references, and a text with an Aadhaar number, a PAN, an address or a telephone number is refused. The Specification names their fields only in words, so the names are proposed (PR-103, question #407). `SigningRequestCompleted` takes no other field; the other three do.
 
-**The host of the schemas:** `registry.infrabyx.example` stays a placeholder until the owner has chosen a name (question #403). Read it from a setting, so that you change one line then.
+**The host of the schemas:** `registry.infrabyx.com` (ADR-0024). Take `SCHEMA_REGISTRY` of `@infrabyx/contracts/events` for `dataschema` and write no host of your own. Nothing is published there; never fetch it.
 
 **Take it** if you have no connection of your own yet. Whoever has one changes over after the first go-live. Not tried between two products in two networks yet.
 
@@ -10153,9 +10154,9 @@ const licences = new HubLicences({
 - **A limit:** `limitIn(tx, "AI_CREDITS")` gives one number. `0`: no active licence, or only one that has ended named this meter, so an end never lifts a ceiling. `null`: no ceiling, because no licence names it. Of several active licences the highest counts; they are not added up. **A module:** `moduleIn(tx, "legal.matters")`. Both are in SQL too, for your policies: `tenancy.entitlement_limit`, `tenancy.entitlement_module`.
 - **A trial:** `startTrial(ctx)`, one for each workspace, ever, at most 90 days, started by its owner or administrator (`trialRoles`). Not for a workspace with a licence for that SKU.
 - **Notices:** run `tellDue` each day from your scheduled service. It tells of an end once before it comes and once when it has come. Show `forTenant(ctx)` on the plan page.
-- **A licence that has ended refuses new writes, never a read or an export.** It ends on its own day, also when the Hub does not answer. The Specification recommends 30 more days for that case; this is not built (question #406).
-- **Names:** `METERS` holds the meters that the Specification names. The names of plans are in no document, so `isPlanCode` checks only their form (question #404).
-- **The Operations Hub signs each licence** with `signEntitlement` of `@infrabyx/crypto`, for one tenant and exactly these fields. The Specification says only "JWS by the pinned Hub key"; the exact form is proposed (PR-102, question #406).
+- **A licence that has ended refuses new writes, never a read or an export.** It ends on its own day, also when the Hub does not answer. The Specification recommends 30 more days for that case; this is not built; it comes when the first product is connected to the Hub (#406).
+- **Names:** `METERS` holds the meters that the Specification names. The names of plans are in the Operations Hub alone; `isPlanCode` checks only their form (#404).
+- **The Operations Hub signs each licence** with `signEntitlement` of `@infrabyx/crypto`, for one tenant and exactly these fields. The Specification says only "JWS by the pinned Hub key"; the exact form is proposed (PR-102).
 
 ## 7pz. An archive in numbered parts, and a check of a PDF's number (minors of `export`, `contracts`; PR-LD-70, PR-LD-71; R1-D-773)
 
@@ -10224,3 +10225,68 @@ const record = await kyc.ckycDownloadFinish!({ downloadRef: start.downloadRef, o
 - **`PENDING`: call `fetch` again later, with the same range.** The adapter then reads the request that is open and makes no second one, because the consent is for one fetch. One call at a time for each consent. If it stays `PENDING` for a day, take it as not delivered; how long Cashfree keeps a request is a question to it.
 - `consents.patch` writes only the fields that it is given (`insert … on conflict do update`), so that an end and a fetch at the same time do not overwrite each other.
 - With Setu nothing changes.
+
+## 7qd. Your own people change licences, and a withdrawal with a day (minors of `tenancy`, `contracts`; PR-UDF-177; R1-D-778)
+
+Migration `tenancy/0064`. Nothing changes until you give the option, except for a new withdrawal with a later day.
+
+```ts
+new TenantEntitlements({
+  ...options,
+  productPeople: {
+    tenantId: ownOrganisationId, // your company's own workspace, never a customer's
+    asks: ["ORG_ADMIN"],
+    approves: ["ORG_OWNER"],
+  },
+});
+await licences.request(ctx, customerTenantId, change, claims); // claims: the caller's verified sign-in
+await licences.waiting(ctx, customerTenantId); // what waits for a second person
+await licences.decide(ctx, customerTenantId, requestId, "approve", reason, claims);
+await licences.apply(ctx, customerTenantId, requestId, claims);
+```
+
+- **`tenantId` protects you.** A customer's administrator holds the same role names. Only people who are signed in to this one organisation count. Take the id from your own configuration, never from a request.
+- **Two different people, each with a fresh sign-in.** `claims` come from `verifyToken`, never from a request's body, and are at most five minutes old. Otherwise the call is refused with `IPB-SEC-005`; with `meta.refusal: "fresh_sign_in"`, let the person sign in again and repeat the call.
+- **In production an approved change waits 60 minutes** before `apply`, as for the platform's people.
+- **Remove your own way around this**, if you built one: a list of requests, a second table, or a user with a role of the platform. `waiting` and `history` read the same requests.
+- **`REVOKE` with a later `validFrom` counts from that day.** Until then the licence before it decides. `forTenant` shows the licence in force and `revokedFrom`. If you read versions yourself, use `entitlementInForceOn(newestFirst, day)` of `@infrabyx/contracts/module-lifecycle`, not the newest one.
+- **Withdrawals from before the migration** count at once, as they did.
+- **To move the day of a withdrawal:** to an earlier day, withdraw again. To a later day, grant again and then withdraw with the new day. A second withdrawal with a later day changes nothing: the first day still ends the licence, and `revokedFrom` shows that day.
+
+## 7qe. Closing an open order (minors of `contracts`, `connectors`, `fakes`, `testing`; PR-UDF-175; R1-D-779)
+
+`payments.cancelOrder?.(orderId)` closes an order that nobody has paid yet, so that nobody can pay it later. No migration.
+
+| Gateway  | Can it?                                                                                                                                                                        |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Cashfree | Yes, with the option `orderCancel: true`. **Off**, and never tried with an account. Its page describes a newer version of the interface than the one the adapter uses [VERIFY] |
+| Razorpay | **No.** It publishes no call that closes an order. A payment page can be closed (`cancelPaymentPage`, §7mz), an order cannot                                                   |
+
+- **Ask first:** `payments.capabilities.cancelOrder` is `"native"` or `"unsupported"`.
+- **`state: "closed"`:** nobody can pay it any more. **`"closing"`:** the gateway is still at work; call again, and take a payment that arrives in the meantime as paid.
+- **An error with `reason: "order_paid"`:** the customer was faster. Book the payment, then refund it if it must not stand.
+- **Any other error: the order is still open.** Do not tell the customer that it is closed. With Razorpay, stop accepting it on your side and refund a payment that still arrives.
+- **It works while `kill.payments` is on.** It stops a payment and starts none.
+- Your record of the order stays yours: write "closed" only after the answer.
+
+## 7qf. An erasure that leaves the sign-in alone (minors of `connectors`, `contracts`, `tenancy`; PR-UDF-176; R1-D-780). Off: do not turn it on before the owner's yes
+
+For a product where one person's sign-in can belong to two of its accounts, for example a closed one and a new one with the same number. No migration. §7nh explains the erasure itself.
+
+```ts
+identity.accountErasure({
+  audit,
+  own, // needed here: a handler, not "nothing"
+  signInInUse: async (tx, w) => (await otherLiveAccounts(tx, w)) > 0,
+});
+```
+
+- **It is asked three times:** at the request, at the closing, and before the account is removed. **True once, and the sign-in stays for the whole erasure.** Nobody is signed out, and only what `own` names is erased.
+- **Answer true or false, never "don't know".** If you cannot tell, throw: the step stops and nothing is lost.
+- **The plan and the report say that the sign-in stays and why:** "another account of the product signs in with it". The ledger has `identity.customer.account.stays`.
+- **`own` must know which of the two accounts is meant.** `targets` holds only the person's id. Write your account's own id at `plan`, give it to the closing with `registerExtra`, and find it again in `w.extra` when the erasure is repeated after a restore.
+- **A sign-in that is in use only since the closing** opens again at the removal: the mark is taken away and the person can sign in.
+- **When a removal broke off halfway** and the sign-in is in use by then, the erasure is held, because the account is switched off at the identity service already. Switch it on there, and the next run keeps it.
+- **An account that the identity service no longer has** is in use by nobody, whatever your product answers. Its rows are erased.
+- **After a restore** a repeated erasure does what the closing did then, and does not ask you. Before the removal it asks again.
+- **The last account of the person:** answer false, and everything goes as in §7nh.

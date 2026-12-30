@@ -34,6 +34,12 @@ class Idp extends FakeCustomerIdentity {
   calls: string[] = [];
   broken: Partial<AccountErasureIdp> = {};
   keeps?: string;
+  atProvider(userId: string) {
+    return super.erasureIdp().account(A, userId);
+  }
+  removeByHand(userId: string) {
+    return super.erasureIdp().remove(A, userId);
+  }
   protected override erasureIdp(): AccountErasureIdp {
     const real = super.erasureIdp();
     const wrap =
@@ -59,6 +65,7 @@ let register: ErasureRegister;
 let erasures: Erasures;
 let records: Set<string>;
 let own: ErasureHandler | "nothing";
+let inUse: ((tx: Tx) => Promise<boolean>) | undefined;
 
 const at = (id: string): KernelContext =>
   id === OFFICER
@@ -264,6 +271,7 @@ afterAll(() => db?.end());
 beforeEach(() => {
   records = new Set();
   own = "nothing";
+  inUse = undefined;
   idp = new Idp({
     appEnv: "dev",
     store: new PgCustomerAuthStore({
@@ -295,7 +303,11 @@ const build = () => {
       authors: async () => [],
     },
     handlers: {
-      account: idp.accountErasure({ audit: db.audit, own }),
+      account: idp.accountErasure({
+        audit: db.audit,
+        own,
+        ...(inUse ? { signInInUse: inUse } : {}),
+      }),
       account_list: idp.unusedAccountErasure(),
     },
     checks: {
@@ -812,4 +824,330 @@ describe("accounts nobody ever signed in to", () => {
     });
     expect(() => bare.unusedAccountErasure()).toThrow("holdsNoRecord");
   });
+});
+
+describe("PR-UDF-176: another account of the product signs in with it", () => {
+  /** What the product keeps of the older account: one row, by the erasure. */
+  const loans = (): ErasureHandler & { left: number; calls: string[] } => {
+    const h = {
+      left: 1,
+      calls: [] as string[],
+      plan: async () => [{ place: "lending.loan", does: "erase" as const, count: h.left }],
+      async close() {
+        h.calls.push("close");
+      },
+      async reopen() {
+        h.calls.push("reopen");
+      },
+      async eraseBatch() {
+        const erased = h.left;
+        h.left = 0;
+        return { erased, finished: true };
+      },
+      remaining: async () => [{ place: "lending.loan", does: "erase" as const, count: h.left }],
+    };
+    return h;
+  };
+  /** The ledger's entries of one account, by the hash it is named with there. */
+  const actions = async (userId: string) =>
+    (
+      await db.admin.query<{ action: string }>(
+        `select action from audit.ledger where resource_id = $1
+            and action like 'identity.customer.account.%' order by seq`,
+        [sha256Hex(`customer:${userId}`)],
+      )
+    ).rows.map((r) => r.action);
+  const markOf = async (id: string) =>
+    (
+      await db.admin.query<{ erased: boolean; kept: boolean }>(
+        `select erased_at is not null as erased, kept_at is not null as kept
+           from connectors.customer_account_erasure where erasure_id = $1`,
+        [id],
+      )
+    ).rows;
+
+  it("leaves the sign-in alone from the request on: only the product's own data goes", async () => {
+    const mine = loans();
+    own = mine;
+    inUse = async () => true;
+    idp.keeps = "the event store";
+    build();
+    const me = await signIn(phone());
+    await fill(me.userId);
+    const had = await rows(me.userId);
+    const x = await closed("account", [me.userId]);
+    await me.request();
+    expect(await markOf(x.id)).toEqual([]);
+    // It never comes back to the sign-in, whatever the product says later.
+    inUse = async () => false;
+    build();
+    await started(x);
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    const report = Object.fromEntries(e.report!.report.places.map((p) => [p.place, p]));
+    expect(report["identity:account"]).toEqual({
+      place: "identity:account",
+      does: "stay",
+      erased: 0,
+      left: 1,
+      why: "another account of the product signs in with it",
+    });
+    expect(report["connectors.customer_device"]).toMatchObject({ does: "stay", left: 1 });
+    expect(report["lending.loan"]).toMatchObject({ does: "erase", erased: 1, left: 0 });
+    for (const place of [
+      "identity:account.history",
+      "connectors.customer_account_erasure",
+      "connectors.session_revocation",
+    ])
+      expect(report).not.toHaveProperty([place]);
+    expect(await rows(me.userId)).toEqual(had);
+    expect(mine.calls).toEqual(["close"]);
+    expect(idp.calls).not.toContain("disable");
+    expect(idp.calls).not.toContain("endSession");
+    expect(await actions(me.userId)).toEqual(["identity.customer.account.stays"]);
+    await me.request();
+  });
+
+  it("is asked again at the closing", async () => {
+    let used = false;
+    const mine = loans();
+    own = mine;
+    inUse = async () => used;
+    build();
+    const me = await signIn(phone());
+    const e = await erasures.request(at(ADMIN), claims(ADMIN), {
+      kind: "account",
+      tenantId: A,
+      targets: [me.userId],
+    });
+    const x = { id: e.id, tenantId: A };
+    await erasures.approve(at(CHECK), claims(CHECK), x);
+    await erasures.run(job);
+    await age(x.id, 72);
+    used = true;
+    await erasures.close(at(CHECK), claims(CHECK), x);
+    await me.request();
+    used = false;
+    await started(x);
+    await erasures.run(job);
+    const done = await state(x);
+    expect(done.state).toBe("done");
+    expect(placesOf(done.report)).toMatchObject({
+      "identity:account": [0, 1],
+      "lending.loan": [1, 0],
+    });
+    expect(idp.calls).not.toContain("remove");
+    await me.request();
+  });
+
+  it("is asked before the removal, and people sign in again when it stays", async () => {
+    let used = false;
+    own = loans();
+    inUse = async () => used;
+    build();
+    const login = phone();
+    const me = await signIn(login);
+    const x = await closed("account", [me.userId]);
+    expect(await reason(me.request())).not.toBeNull();
+    await started(x);
+    expect(await reason(signIn(login))).toBe("account_closed");
+    used = true;
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)["identity:account"]).toEqual([0, 1]);
+    expect(await markOf(x.id)).toEqual([{ erased: false, kept: true }]);
+    expect((await signIn(login)).userId).toBe(me.userId);
+  });
+
+  it("goes when nobody else uses it, and a cancellation says nothing of a sign-in that stayed", async () => {
+    own = loans();
+    inUse = async () => false;
+    build();
+    const me = await signIn(phone());
+    const x = await started(await closed("account", [me.userId]));
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)["identity:account"]).toEqual([1, 0]);
+
+    const mine = loans();
+    own = mine;
+    inUse = async () => true;
+    build();
+    const other = await signIn(phone());
+    const y = await closed("account", [other.userId]);
+    await erasures.cancel(at(ADMIN), y, claims(ADMIN));
+    expect(mine.calls).toEqual(["close", "reopen"]);
+    expect(await actions(other.userId)).toEqual(["identity.customer.account.stays"]);
+    await other.request();
+  });
+
+  it("stops without a clear answer, and needs the product's own handler", async () => {
+    const mine = loans();
+    own = mine;
+    const me = await signIn(phone());
+    const ask_ = () =>
+      erasures.request(at(ADMIN), claims(ADMIN), {
+        kind: "account",
+        tenantId: A,
+        targets: [me.userId],
+      });
+    for (const answer of [undefined, null, "no", 0]) {
+      inUse = async () => answer as never;
+      build();
+      await expect(ask_()).rejects.toThrow("did not say");
+    }
+    inUse = async () => {
+      throw new Error("no answer");
+    };
+    build();
+    await expect(ask_()).rejects.toThrow("no answer");
+    // Nothing of the older account is left: there is nothing to ask for.
+    mine.left = 0;
+    inUse = async () => true;
+    build();
+    await expect(ask_()).rejects.toThrow("holds nothing else");
+    own = "nothing";
+    expect(build).toThrow("own");
+  });
+
+  it("stays in a repetition of an erasure that had left it", async () => {
+    own = loans();
+    inUse = async () => false;
+    const h = idp.accountErasure({ audit: db.audit, own, signInInUse: inUse });
+    const me = await signIn(phone());
+    const x = await closed("account", [me.userId]);
+    const base = {
+      id: x.id,
+      tenantId: A,
+      targets: [me.userId],
+      cutoff: new Date(),
+      plan: [{ place: "identity:account", does: "erase" as const, count: 1 }],
+    };
+    const seen = await db.kernel.read(service(A), (tx) => h.registerExtra!(tx, base));
+    expect(seen).toEqual({ sign_in_stays: false });
+    // An erasure without a mark: the closing had left the sign-in.
+    const none = { ...base, id: newId("ers") };
+    expect(await db.kernel.read(service(A), (tx) => h.registerExtra!(tx, none))).toEqual({
+      sign_in_stays: true,
+    });
+    await db.kernel.mutate(
+      service(A),
+      (tx) => h.close(tx, { ...none, extra: { sign_in_stays: true } }),
+      { action: "tenancy.erasure.repeat" },
+    );
+    expect(await markOf(none.id)).toEqual([]);
+  });
+
+  it("does not ask a repetition of an erasure that had closed it: it closes again", async () => {
+    own = loans();
+    inUse = async () => true;
+    build();
+    const h = idp.accountErasure({ audit: db.audit, own, signInInUse: inUse });
+    const me = await signIn(phone());
+    for (const extra of [{ sign_in_stays: false }, {}]) {
+      const id = newId("ers");
+      const w = {
+        id,
+        tenantId: A,
+        targets: [me.userId],
+        cutoff: new Date(),
+        plan: [{ place: "identity:account", does: "erase" as const, count: 1 }],
+        extra,
+      };
+      // No erasure of this id exists, so the mark that it tries to write is refused.
+      await expect(
+        db.kernel.mutate(service(A), (tx) => h.close(tx, w), { action: "tenancy.erasure.repeat" }),
+      ).rejects.toThrow("written by an erasure only");
+    }
+  });
+
+  it("never keeps a sign-in that a broken removal has switched off, or that is gone", async () => {
+    let used = false;
+    own = loans();
+    inUse = async () => used;
+    build();
+    const login = phone();
+    const me = await signIn(login);
+    await fill(me.userId);
+    const x = await started(await closed("account", [me.userId]));
+    idp.broken.remove = async () => {
+      throw new Error("the provider is away");
+    };
+    await erasures.run(job).catch(() => undefined);
+    expect((await idp.atProvider(me.userId))?.enabled).toBe(false);
+    used = true;
+    await erasures.run(job).catch(() => undefined);
+    expect((await state(x)).endedAt).toBeNull();
+    expect(await markOf(x.id)).toEqual([{ erased: false, kept: false }]);
+    // Gone at the provider: nobody uses it, whatever the product says.
+    idp.broken = {};
+    await idp.removeByHand(me.userId);
+    await erasures.run(job);
+    const e = await state(x);
+    expect(e.state).toBe("done");
+    expect(placesOf(e.report)["identity:account"]![1]).toBe(0);
+    expect(Object.values(await rows(me.userId)).every((n) => n === 0)).toBe(true);
+  });
+
+  it("erases the rows when the account that was left is gone at the provider", async () => {
+    let used = false;
+    own = loans();
+    inUse = async () => used;
+    build();
+    const me = await signIn(phone());
+    await fill(me.userId);
+    const e = await erasures.request(at(ADMIN), claims(ADMIN), {
+      kind: "account",
+      tenantId: A,
+      targets: [me.userId],
+    });
+    const x = { id: e.id, tenantId: A };
+    await erasures.approve(at(CHECK), claims(CHECK), x);
+    await erasures.run(job);
+    await age(x.id, 72);
+    used = true;
+    await erasures.close(at(CHECK), claims(CHECK), x);
+    expect(await markOf(x.id)).toEqual([]);
+    await started(x);
+    await idp.removeByHand(me.userId);
+    await erasures.run(job);
+    expect((await state(x)).state).toBe("done");
+    expect(await markOf(x.id)).toEqual([{ erased: true, kept: false }]);
+    expect(Object.values(await rows(me.userId)).every((n) => n === 0)).toBe(true);
+  });
+
+  it.each(["closing", "removal"])(
+    "asks nobody to clear the provider's history of a live account: %s",
+    async (when) => {
+      let used = false;
+      own = loans();
+      inUse = async () => used;
+      idp.keeps = "the event store";
+      build();
+      const me = await signIn(phone());
+      const e = await erasures.request(at(ADMIN), claims(ADMIN), {
+        kind: "account",
+        tenantId: A,
+        targets: [me.userId],
+      });
+      expect(e.plan.map((p) => p.place)).toContain("identity:account.history");
+      const x = { id: e.id, tenantId: A };
+      await erasures.approve(at(CHECK), claims(CHECK), x);
+      await erasures.run(job);
+      await age(x.id, 72);
+      used = when === "closing";
+      await erasures.close(at(CHECK), claims(CHECK), x);
+      await started(x);
+      used = true;
+      await erasures.run(job);
+      const done = await state(x);
+      expect(done.state).toBe("done");
+      expect(
+        done.report!.report.places.find((p) => p.place === "identity:account.history"),
+      ).toMatchObject({ does: "stay", why: "another account of the product signs in with it" });
+    },
+  );
 });

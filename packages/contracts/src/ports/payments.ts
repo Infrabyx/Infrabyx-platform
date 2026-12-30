@@ -119,6 +119,19 @@ export interface Order {
 
 /** Why an order takes no checkout any more (`meta.reason` of `IPB-PORT-001`). */
 export const ORDER_EXPIRED = "order_expired";
+/** Somebody has paid the order (`meta.reason` of `IPB-PORT-001`). */
+export const ORDER_PAID = "order_paid";
+
+/** What the gateway answers to `cancelOrder` (PR-UDF-175). */
+export interface OrderCancellation {
+  orderId: string;
+  adapter: string;
+  /**
+   * `closed`: nobody can start a payment on it any more. `closing`: the gateway took the request and is
+   * still at work, so a payment can still come in; ask again until it is `closed`.
+   */
+  state: "closed" | "closing";
+}
 
 /** Refuses, definitely, an order whose expiry has passed. */
 export function assertNotExpired(
@@ -424,6 +437,14 @@ export interface PaymentsPort
     /** The order's expiry, when one was set: a page of your own stops offering payment at it. */
     expiresAt?: string;
   }>;
+  /**
+   * Closes an open order before its end, so that nobody can pay on it any more (PR-UDF-175). Only where
+   * the gateway has such a call and the product turned it on: `capabilities.cancelOrder` says so, and
+   * otherwise the router refuses with `unsupported`. Ask the gateway that made the order (`portFor` with
+   * `Order.adapter`). It may be called again; an order that ended by itself is `closed` too, and one that
+   * is paid is refused (`order_paid`). A payment that was under way can still arrive by webhook.
+   */
+  cancelOrder?(orderId: string): Promise<OrderCancellation>;
   /** Checkout-return signature check; the final state still comes from a webhook or a server fetch (P-09). */
   verifySignature(payload: Readonly<Record<string, string>>): Promise<boolean>;
   capture(paymentId: string, amountMinor: number): Promise<void>;

@@ -60,7 +60,7 @@ const original = (subject: string, seq: number, data?: Record<string, unknown>):
   subject,
   time: "2026-11-23T12:00:00+05:30",
   datacontenttype: "application/json",
-  dataschema: "https://registry.infrabyx.example/schemas/servicing/LoanStatusChanged/1.0.0.json",
+  dataschema: "https://registry.infrabyx.com/schemas/servicing/LoanStatusChanged/1.0.0.json",
   tenantid: "tnt_lender",
   reid: "re_01J8Y2M0PQ",
   productfamily: "PL",

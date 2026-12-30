@@ -53,7 +53,7 @@ const event = (data: Record<string, unknown>, over: Record<string, unknown> = {}
     subject: req,
     time: "2026-11-04T10:00:00+05:30",
     datacontenttype: "application/json",
-    dataschema: "https://registry.infrabyx.example/schemas/ops/TenantProvisioned/1.0.0.json",
+    dataschema: "https://registry.infrabyx.com/schemas/ops/TenantProvisioned/1.0.0.json",
     tenantid: "le_infrabyx",
     reid: "none",
     productfamily: "na",
@@ -282,7 +282,7 @@ describe("R1-D-70 the request half and the failure path (Ecosystem Spec v1.3, PR
       { provisioning_request_id: req },
       {
         type: "in.infrabyx.ops.ProvisioningFailed.v1",
-        dataschema: "https://registry.infrabyx.example/schemas/ops/ProvisioningFailed/1.0.0.json",
+        dataschema: "https://registry.infrabyx.com/schemas/ops/ProvisioningFailed/1.0.0.json",
         tenantid: provisional,
         legalbasis: undefined,
         ...over,
