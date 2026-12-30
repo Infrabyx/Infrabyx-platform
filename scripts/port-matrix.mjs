@@ -45,6 +45,7 @@ export const PORTS = [
   "PRICE_FEED",
   "STORAGE_TARGET",
   "MAILBOX",
+  "DISPATCH",
 ];
 
 export const portDir = (port) => port.toLowerCase().replace(/_/g, "-");
@@ -119,6 +120,7 @@ const EXTRA_PATHS = {
     "packages/contracts/src/ports/file-transfer.ts",
   ],
   MAILBOX: ["packages/fakes/src/ports/mailbox.ts"],
+  DISPATCH: ["packages/fakes/src/ports/dispatch.ts"],
 };
 
 export const portPaths = (port) => [

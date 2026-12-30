@@ -4288,6 +4288,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 ESTAMP; PR-UDF-054, R1-D-245 (records physical stamp paper and franking the RE holds, no external call and no purchase; off until the owner sets its evidence rules, #177)"
   },
   {
+    "key": "int.dispatch.by_hand.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 DISPATCH; ADR-0008; PR-EQ-1010, R1-D-794 (a person prints and posts the letter and writes down what the post says; no account and no external call)"
+  },
+  {
     "key": "rules.engine",
     "tier": "PLATFORM",
     "type": "enum",
@@ -8373,6 +8386,7 @@ export type SettingValueMap = {
   "int.estamp.shcil.enabled": boolean;
   "int.estamp.digio.enabled": boolean;
   "int.estamp.manual_paper.enabled": boolean;
+  "int.dispatch.by_hand.enabled": boolean;
   "rules.engine": "zen" | "json-rules";
   "rules.cel.max_cost": number;
   "rules.eval.timeout_ms": number;

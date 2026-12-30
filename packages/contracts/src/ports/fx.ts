@@ -7,6 +7,7 @@
 //   * it names its source, the time of publication and the SHA-256 of what the source published;
 //   * the rate is a decimal text, never a float. The caller decides how it rounds.
 import { z } from "zod";
+import { PortError } from "../errors.js";
 import type { Port, PortCall } from "./common.js";
 import { CURRENCY_CODES } from "./currency.js";
 import { classed } from "./payload-class.js";
@@ -61,4 +62,41 @@ export function fxRateAnswers(on: string, day: string): boolean {
 
 export interface FxPort extends Port {
   referenceRate(query: FxQuery, call?: PortCall): Promise<FxRate>;
+}
+
+/**
+ * Rupees for ONE unit of the currency, as a whole number of hundred-millionths (PR-EQ-1006;
+ * R1-D-794): `90.1234` for one USD is `9012340000n`. A rate for 100 units with more decimals than
+ * fit has no exact answer and is a `RangeError`; nothing is rounded here.
+ */
+export function fxUnitRate(rate: Pick<FxRate, "inr" | "per">): bigint {
+  const [whole = "", part = ""] = rate.inr.split(".");
+  const n = BigInt(whole + part.padEnd(8, "0"));
+  const per = BigInt(rate.per);
+  if (n % per !== 0n) throw new RangeError("the rate for one unit needs more than eight decimals");
+  return n / per;
+}
+
+/**
+ * The last rate of each currency for a day (PR-EQ-1006; R1-D-794). `missing` names the currencies
+ * that the source has no usable rate for; every other failure is thrown, so an outage is never read
+ * as "no rate".
+ */
+export async function latestFxRates(
+  port: Pick<FxPort, "referenceRate">,
+  currencies: readonly ForeignCurrency[],
+  day: string,
+  call?: PortCall,
+): Promise<{ rates: FxRate[]; missing: ForeignCurrency[] }> {
+  const rates: FxRate[] = [];
+  const missing: ForeignCurrency[] = [];
+  for (const currency of new Set(currencies)) {
+    try {
+      rates.push(await port.referenceRate({ currency, day }, call));
+    } catch (e) {
+      if (!(e instanceof PortError) || e.code !== "IPB-PORT-005") throw e;
+      missing.push(currency);
+    }
+  }
+  return { rates, missing };
 }

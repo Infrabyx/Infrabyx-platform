@@ -13,6 +13,7 @@ export * from "./dispatch.js";
 export * from "./court-data.js";
 export * from "./odr.js";
 export * from "./video-meet.js";
+export * from "./voice-agent.js";
 export * from "./bureau-aa.js";
 export * from "./statement-analysis.js";
 export * from "./aa-statement-analysis.js";
