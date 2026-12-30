@@ -3442,6 +3442,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.2 KYC; R1-D-758 (Cashfree as a second check of a PAN, a face and a photo; off until its sandbox exists)"
   },
   {
+    "key": "int.kyc.digio_ckyc.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 KYC; R1-D-776 (search and download at the CKYC registry under its version 2.0 through Digio's service on the lender's own server; off until a test entity has tried it)"
+  },
+  {
     "key": "int.bureau.cibil.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -3505,6 +3518,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ],
     "mc": "R4",
     "source": "IPB-01 §01.4.4.3 AA_FIU; R1-D-61 (Setu FIU, off until the owner's Setu sandbox exists)"
+  },
+  {
+    "key": "int.aa_fiu.cashfree.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.3 AA_FIU; R1-D-777 (Cashfree, the second provider: deposit accounts, once for each consent; off until its sandbox exists)"
   },
   {
     "key": "int.statement_analysis.platform.enabled",
@@ -8240,11 +8266,13 @@ export type SettingValueMap = {
   "int.kyc.digio.enabled": boolean;
   "int.kyc.idfy.enabled": boolean;
   "int.kyc.cashfree.enabled": boolean;
+  "int.kyc.digio_ckyc.enabled": boolean;
   "int.bureau.cibil.enabled": boolean;
   "int.bureau.experian.enabled": boolean;
   "int.bureau.equifax.enabled": boolean;
   "int.bureau.crif.enabled": boolean;
   "int.aa_fiu.setu.enabled": boolean;
+  "int.aa_fiu.cashfree.enabled": boolean;
   "int.statement_analysis.platform.enabled": boolean;
   "int.statement_analysis.http.enabled": boolean;
   "int.statement_analysis.http.host": string;

@@ -269,6 +269,12 @@ export interface AccountAggregatorFixtures {
    * stubs and the fake give it, so the malformed-artefact case is skipped without it).
    */
   sendArtefact?: (p: AccountAggregatorPort, jws: string) => Promise<void>;
+  /** What the provider gives (R1-D-777). Default: DEPOSIT and TERM_DEPOSIT. */
+  fiTypes?: readonly FiType[];
+  /** The provider has no call to revoke: the consent then says `stillOpenAtAa` (R1-D-777). */
+  revokedHereOnly?: boolean;
+  /** `schemaVersion` of a provider with a layout of its own; without it a ReBIT version is asked. */
+  layout?: string;
 }
 
 export const ACCOUNT_AGGREGATOR_FAKE_FIXTURES: AccountAggregatorFixtures = {

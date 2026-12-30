@@ -16,7 +16,8 @@
 //
 // With a choice from the settings (R1-D-760) the rule is stricter, because a workspace chose the vendor
 // that gets its customers' data: no call moves on once it may have reached one. A retry goes to the
-// adapter that has the key, and a second step (an OTP, a DigiLocker pull) to the one that began.
+// adapter that has the key, and a second step (an OTP, a DigiLocker pull, the end of a CKYC download)
+// to the one that began.
 import { PortError, isIpbError } from "@infrabyx/contracts/errors";
 import {
   KYC_MODE_UNSUPPORTED,
@@ -35,7 +36,7 @@ export const KYC_METHOD_FNS = {
   aadhaar_offline: ["verifyAadhaarOffline"],
   digilocker: ["startDigilocker", "digilockerPull", "digilockerAttributes"],
   ckyc_search: ["ckycSearch"],
-  ckyc_download: ["ckycDownload"],
+  ckyc_download: ["ckycDownload", "ckycDownloadStart", "ckycDownloadFinish"],
   vcip: ["startVcip", "launchVcip", "vcipStatus", "verifyWebhook", "handleWebhook"],
   liveness: ["livenessCheck"],
   face_match: ["faceMatch"],
@@ -91,6 +92,7 @@ export function kycTakenBy(o: {
 /** A second step of something that one adapter began: another one knows nothing of it. */
 const FOLLOWS: ReadonlySet<Fn> = new Set([
   "aadhaarOtpVerify",
+  "ckycDownloadFinish",
   "digilockerPull",
   "digilockerAttributes",
 ]);
@@ -147,7 +149,8 @@ export function kycMethodRouter(o: KycMethodRouterOptions): KycRouter {
           a !== undefined &&
           a.descriptor.capabilities?.[fn] !== "unsupported" &&
           // An optional method an adapter outside the platform does not have (startDigilocker, digilockerAttributes,
-          // aadhaarOtpRequest, aadhaarOtpVerify, launchVcip, verifyWebhook).
+          // aadhaarOtpRequest, aadhaarOtpVerify, ckycDownloadStart, ckycDownloadFinish, launchVcip,
+          // verifyWebhook).
           typeof a[fn] === "function",
       );
   };

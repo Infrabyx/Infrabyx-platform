@@ -249,6 +249,63 @@ export const CkycDownload = z
   })
   .strict();
 
+/**
+ * How the registry lets a customer agree to a download since its version 2.0 (R1-D-776): a code sent
+ * to the mobile number or e-mail address on the record, a signed form that the lender checks, or a
+ * live photo. A record without a mobile number and an e-mail address has no code.
+ */
+export const CKYC_CONSENT_MODES = ["otp", "physical", "face"] as const;
+export type CkycConsentMode = (typeof CKYC_CONSENT_MODES)[number];
+
+/** What the customer tells the lender for a signed form or a live photo; the registry compares it. */
+export const CkycFactor = z.union([
+  z.object({ dob: regulated(z.iso.date()) }).strict(),
+  z
+    .object({
+      birthYear: regulated(z.string().regex(/^(19|20)[0-9]{2}$/)),
+      pincode: regulated(z.string().regex(/^[1-9][0-9]{5}$/)),
+    })
+    .strict(),
+]);
+
+/** Step one of a download under the registry's version 2.0 (`ckycDownloadStart`). */
+export const CkycDownloadStart = z
+  .object({
+    /** The 14-digit CKYC number, or the reference that `ckycSearch` gave. */
+    ckycRef: regulated(z.string().regex(/^[A-Za-z0-9]{10,40}$/)),
+    /** The customer's recorded consent to download (KYC 23(4)); kept by the product. */
+    consentRef: z.string().min(3).max(200),
+    /** Omitted: a code where the record has a mobile number or an e-mail address. */
+    mode: z.enum(CKYC_CONSENT_MODES).optional(),
+    /** For `physical` and `face`; refused with `otp`. */
+    factors: z.array(CkycFactor).min(1).max(2).optional(),
+  })
+  .strict()
+  .refine((r) => (r.mode === "physical" || r.mode === "face") === (r.factors !== undefined), {
+    message: "factors go with physical and face, and only with them",
+  });
+
+/** Step two (`ckycDownloadFinish`): what proves the customer's consent, by the mode of step one. */
+export const CkycDownloadFinish = z
+  .object({
+    /** `downloadRef` of step one. */
+    downloadRef: regulated(z.string().min(3).max(200)),
+    /** `otp`: the code that the customer got, and where. */
+    otp: regulated(z.string().regex(/^[0-9]{4,8}$/)).optional(),
+    otpChannel: z.enum(["mobile", "email"]).optional(),
+    /** `physical`: the form that the customer signed, in STORAGE. */
+    signedForm: KycFileRef.optional(),
+    /** `face`: a live photo of the customer, in STORAGE. */
+    photo: KycFileRef.optional(),
+  })
+  .strict()
+  .refine((r) => [r.otp, r.signedForm, r.photo].filter((x) => x !== undefined).length <= 1, {
+    message: "one proof of consent: a code, a signed form or a photo",
+  })
+  .refine((r) => r.otpChannel === undefined || r.otp !== undefined, {
+    message: "a channel goes with a code",
+  });
+
 export const VcipSession = z
   .object({
     /** The product's session id; the V-CIP room is created through VIDEO_MEET. */
@@ -607,6 +664,11 @@ export const KYC_ADAPTER_RETENTION: Readonly<Record<string, KycAdapterRetention>
     source:
       "[VERIFY] against a written statement from Digio; the adapter makes no liveness or face-match call (both unsupported), though Digio receives documents that carry a photo",
   },
+  "digio-ckyc": {
+    template: "unknown",
+    source:
+      "[VERIFY] against a written statement from Digio on the live photo of a `face` consent; its CKYC service runs on the reporting entity's own server and passes the photo to the registry",
+  },
   "idfy-kyc": {
     template: "unknown",
     source:
@@ -695,6 +757,10 @@ export const KYC_ADAPTER_FUNDING: Readonly<Record<string, KycAdapterFunding>> = 
     pennyDrop: "unknown",
     source:
       "[VERIFY] against Digio's published bank account verification reference and the RE's agreement with Digio; the adapter makes pennyless checks only",
+  },
+  "digio-ckyc": {
+    pennyDrop: "unknown",
+    source: "[VERIFY] not asked: the adapter makes no bank account check at all",
   },
   "idfy-kyc": {
     pennyDrop: "unknown",
@@ -861,6 +927,28 @@ export interface CkycSearchResult extends KycEvidence {
   ckycNumber?: string;
   name?: string;
   updatedAt?: string;
+  /** The registry's reference where it gives one in place of the number (version 2.0; R1-D-776). */
+  referenceId?: string;
+  /**
+   * Every record, where the registry found more than one. The fields above are then absent: a person
+   * says which record is the customer's.
+   */
+  matches?: { referenceId: string; name?: string; updatedAt?: string }[];
+}
+
+/** The answer of `ckycDownloadStart`. */
+export interface CkycDownloadStarted extends KycEvidence {
+  /** For `ckycDownloadFinish`; not a CKYC number. */
+  downloadRef: string;
+  /**
+   * The way that was begun. Absent where none was, for example because the record has no mobile number
+   * and no e-mail address: begin again with `physical` or `face`, and their factors.
+   */
+  mode?: CkycConsentMode;
+  /** The lender has the customer's consent for this record already: finish without a proof. */
+  consentHeld: boolean;
+  /** Where the code went, as the registry masks it. Show it to the customer only. */
+  sentTo?: { mobile?: string; email?: string };
 }
 
 export interface CkycRecord extends KycEvidence {
@@ -1105,7 +1193,25 @@ export interface KycPort extends Port {
     call?: PortCall,
   ): Promise<AadhaarOtpResult>;
   ckycSearch(req: z.infer<typeof CkycSearch>, call?: PortCall): Promise<CkycSearchResult>;
+  /** The registry's version 1: one call. An adapter for version 2.0 refuses it `unsupported`. */
   ckycDownload(req: z.infer<typeof CkycDownload>, call?: PortCall): Promise<CkycRecord>;
+  /**
+   * Begin a download under the registry's version 2.0 (R1-D-776): it says how the customer agrees and,
+   * for a code, sends it. Each call begins anew and sends a new code. Optional on the interface so an
+   * implementer outside the platform does not break in a minor.
+   */
+  ckycDownloadStart?(
+    req: z.infer<typeof CkycDownloadStart>,
+    call?: PortCall,
+  ): Promise<CkycDownloadStarted>;
+  /**
+   * Give the proof and get the record, in the adapter's STORAGE. A proof that the registry does not
+   * take is refused `consent_refused`, definite. It goes to the adapter that began.
+   */
+  ckycDownloadFinish?(
+    req: z.infer<typeof CkycDownloadFinish>,
+    call?: PortCall,
+  ): Promise<CkycRecord>;
   /** Start a V-CIP session in a VIDEO_MEET room; the result is read back with `vcipStatus`. */
   startVcip(session: z.infer<typeof VcipSession>, call?: PortCall): Promise<VcipStart>;
   /**

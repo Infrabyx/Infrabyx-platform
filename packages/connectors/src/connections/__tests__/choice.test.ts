@@ -110,8 +110,8 @@ describe("the choice", () => {
       meta: { reason: "no_connection" },
     });
     expect((await connectionLine("sms", f)).inUse).toBeNull();
-    // CKYC has no vendor yet: the page says so, a call is refused.
-    await expect(connectionOrder("kyc_ckyc", facts())).rejects.toMatchObject({
+    // CKYC has one vendor: where the product has not built it, a call is refused.
+    await expect(connectionOrder("kyc_ckyc", facts({ built: new Set() }))).rejects.toMatchObject({
       meta: { reason: "no_connection" },
     });
   });
