@@ -494,7 +494,7 @@ const dlt = {
     {
       templateId: "otp",
       dltTemplateId: "1207160000000000011",
-      text: "{#var#} is your login code for LawDocs. It expires in {#var#} minutes.",
+      text: "{#numeric#} is your login code for LawDocs. It expires in {#numeric#} minutes.",
     },
   ],
 };

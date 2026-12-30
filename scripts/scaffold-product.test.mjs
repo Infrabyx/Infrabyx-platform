@@ -62,6 +62,10 @@ describe("scaffold-product", () => {
     expect(ws).not.toContain("packages/*");
     expect(ws).toContain("minimumReleaseAge: 10080");
     expect(ws).toContain('  - "@infrabyx/*"');
+    // The optional extras of the connectors stay out until the product adds one (PR-EQ-066).
+    const extras = JSON.parse(readFileSync("packages/connectors/package.json", "utf8"));
+    for (const name of Object.keys(extras.peerDependenciesMeta))
+      expect(ws).toContain(`      ${JSON.stringify(name)}: { optional: true }`);
     const npmrc = read(".npmrc");
     expect(npmrc).toContain("@infrabyx:registry=https://npm.pkg.github.com");
     expect(npmrc).not.toMatch(/_authToken=|\$\{NODE_AUTH_TOKEN\}\s*$/m);

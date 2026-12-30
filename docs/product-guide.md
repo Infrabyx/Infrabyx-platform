@@ -4367,6 +4367,7 @@ packageExtensions:
       "@hyzyla/pdfium": { optional: true }
       "@tesseract.js-data/eng": { optional: true }
       "@tesseract.js-data/hin": { optional: true }
+      openpgp: { optional: true }
       sharp: { optional: true }
       tesseract.js-core: { optional: true }
 ```
@@ -9960,7 +9961,7 @@ After `expires` Android goes back to its usual check. **iOS knows no such day:**
 
 The port `FILE_ENCRYPTION`, for a credit bureau that takes files only under its own OpenPGP key. **Off** (`int.file_encryption.openpgp.enabled`), and unproven until the bureau's test system has opened a file. No migration.
 
-1. **Install the library yourself:** `openpgp` exactly `6.3.2`, in the service that needs it and in no other. Another version is refused. Its licence is LGPL-3.0: leave it unchanged and unbundled, name it in your `NOTICE`, and never send it to a browser.
+1. **Install the library yourself:** `openpgp` exactly `6.3.2`, in the service that needs it and in no other. Another version is refused. Its licence is LGPL-3.0: leave it unchanged and unbundled, name it in your `NOTICE`, and never send it to a browser. **You do not use it? It may be there all the same** (PR-EQ-066): GitHub Packages does not pass on that it is optional, so pnpm with `autoInstallPeers` installs it. Keep it out with the `packageExtensions` lines of "Keep the packages out" (PR-UDF-153); a new product gets them from the scaffold. The service that needs it then adds it itself.
 2. **The bureau's key** goes into `org.file_encryption.recipients`: `{ "bureau_a": { "public_key": "…", "fingerprint": "…" } }`. Two people change it. **Get the fingerprint on another way than the key**, for example by telephone: whoever swaps the key can read your files.
 3. **Encrypt, then send:**
 
@@ -10430,3 +10431,23 @@ const lines = returnLines(rules, "ret", profile, { calendar, submissions });
 - **Lines of DAKSH are not in the late report,** as in the owner's tool; `returnLines` has their status.
 - **ComplyCl:** your golden files are here byte for byte (`packages/returns-kernel/test/desk-fixtures`). Before you take your own copy out, run yours against the package: it refuses or names some inputs that yours lets pass (list: `test/desk-fixtures/README.md`). Look for the same cases in yours, above all ledgers that end with the number of another loan.
 - **Operations Hub:** the calls above fit one port for each part. Change a part over when tool and package agree.
+
+## 7qn. Small requests of the products (minors of `connectors`, `fakes`, `testing`; R1-D-789)
+
+No migration, no setting, no new dependency.
+
+**Finbyx, tags in SMS templates (PR-FBX-1018):** register the text exactly as it was approved, with `{#numeric#}`, `{#alphanumeric#}`, `{#url#}`, `{#urlott#}`, `{#cbn#}`, `{#email#}` or the old `{#var#}`. `numeric` and `cbn` take digits only, `alphanumeric` at most 40 characters. A value that does not fit is refused with `variable_does_not_fit` and its place. TRAI's text could not be read from here: compare the tags with your operator's portal before you register.
+
+**Equator, the payment fake (PR-EQ-1004, PR-EQ-1007 (1)):**
+
+| You want                                      | Call                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The same numbers in every run of a test       | `new FakePayments({ seed: "a1" })`; without it every process has numbers of its own                     |
+| To refund a payment after a restart           | `remember({ paymentId, orderId, amountMinor, refundedMinor })` for each payment in your table           |
+| The entries of a settlement, with fee and tax | `settle("2026-12-31", { feeBasisPoints: 200, taxPercent: 18 })`, then `settlementEntries("2026-12-31")` |
+
+**A test that expects `pay_fake_1` now needs a seed:** the number is `pay_fake_<seed>_1`.
+
+**Equator, WhatsApp, push and receipts (PR-EQ-1009):** `RecordingWhatsapp` and `RecordingPush` stand beside those of SMS and e-mail. `receipt(messageId, "read")` gives the body and headers of the message a provider would send; give them to your own webhook. A receipt of another object, or one changed on the way, is refused.
+
+**Every product, `openpgp` without asking for it (PR-EQ-066):** see §7po, point 1.

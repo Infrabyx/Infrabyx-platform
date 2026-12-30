@@ -203,8 +203,28 @@ const rootPackage = (slug, name, pkgs, product) => {
   };
 };
 
+// GitHub Packages leaves `peerDependenciesMeta` out of its answers, so pnpm with auto-install-peers takes the
+// optional extras of a package for required and installs them: among them a library under LGPL-3.0
+// (PR-UDF-153, PR-EQ-066). Said again here, from the package itself, each stays out until the product adds it.
+const optionalExtras = () => {
+  const meta = JSON.parse(read("packages/connectors/package.json")).peerDependenciesMeta ?? {};
+  const names = Object.keys(meta).filter((n) => meta[n].optional);
+  if (names.length === 0) return "";
+  return [
+    "",
+    "# Optional extras of the connectors, installed only where the product asks for one itself (platform",
+    "# guide §7po): GitHub Packages does not pass on that they are optional.",
+    "packageExtensions:",
+    '  "@infrabyx/connectors":',
+    "    peerDependenciesMeta:",
+    ...names.map((n) => `      ${JSON.stringify(n)}: { optional: true }`),
+    "",
+  ].join("\n");
+};
+
 const workspaceYaml = () =>
-  read("pnpm-workspace.yaml").replace(/^packages:\n(?: {2}- .+\n)+/m, 'packages:\n  - "apps/*"\n');
+  read("pnpm-workspace.yaml").replace(/^packages:\n(?: {2}- .+\n)+/m, 'packages:\n  - "apps/*"\n') +
+  optionalExtras();
 
 const npmrc = (registry) =>
   [

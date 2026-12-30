@@ -4594,6 +4594,12 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (this repository is public):** companies, borrowers and figures in the tests are invented; the tool, its masters and every file of a client stay outside.
 - **Accepted:** every part is `unproven`. The rules are the owner's reading of RBI's Directions and can be wrong; a person files.
 
+### 3.445 Small requests of the products (`connectors`, `fakes`; R1-D-789)
+
+- **I (a value in a refusal):** an SMS refused for its tag names the template, the place and the tag, never the value; it can be a code.
+- **S (a receipt nobody sent):** each recording fake signs its receipts with a key of its own object and refuses a wrong signature. The fakes are refused outside `local`, `dev` and `test`.
+- **T (a payment that never was):** `remember` is a method of the fake alone; no reference adapter has it.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
