@@ -69,15 +69,15 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 **Handover, 30 Dec 2026, morning (IST).** The orders of 28, 29 and 30 December are built and released, except what is listed here:
 
-1. **Done: Keycloak 26.8.4-2** (R1-D-767; guide §7pv), released with run 882. **The order since the evening of 30 December** (owner): PR-OH-52, PR-OH-53 together with LDC-64, the other open requests of the products from the oldest on, then the bank payouts.
+1. **Done: Keycloak 26.8.4-2** (R1-D-767; guide §7pv), released with run 882. **The order since the evening of 30 December** (owner): PR-OH-52, PR-OH-53 together with LDC-64, the other open requests of the products from the oldest on (all merged, #935 to #942), one release, then the bank payouts (R1-D-796).
 
-2. **Waits for the owner:** #323, #344 and #410, beside the older list in `docs/OWNER-QUESTIONS.md`. #402 to #409 are answered (R1-D-781). The turning on of any part needs its own yes, above all PR-UDF-172 and PR-UDF-169 (that yes must name `keepYears` for Udofin).
+2. **Waits for the owner:** #323, #344, #418 and #419, beside the older list in `docs/OWNER-QUESTIONS.md`. #402 to #409 are answered (R1-D-781), and #410, #415 to #417 (R1-D-792, R1-D-796). The three invented files for the NIL DNBS-08 and DNBS-09 come from ComplyCl (#416 (2)). The turning on of any part needs its own yes, above all PR-UDF-172 and PR-UDF-169 (that yes must name `keepYears` for Udofin).
 3. **Last: bank payouts, steps 1 to 4** (step 1 is [#934](https://github.com/Infrabyx/infrabyx-platform/pull/934), open and not to be merged before its turn) of `docs/connections/bank-payouts-plan.md`, off and against stand-ins, Cashfree first, each step a pull request of its own. Step 5 and the first live payout each need a separate yes.
 4. **Texts for the next versions of both documents:** PR-092 to PR-103 are approved as proposals (#399, #407); PR-104 to PR-113 are written. Merging them needs the owner's separate yes and a new exception.
-5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); PR-EQ-1007 (2) (an answer to a disputed payment); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
+5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); PR-EQ-1007 (2) (a message about a payment that a bank asks back, and an answer to it); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
 7. **By date:** the waivers CVE-2026-91403, CVE-2026-91094 and CVE-2026-146838 end on 15 January 2027.
-8. **Numbers:** the bank payouts keep R1-D-782 to R1-D-785, #411 to #414, threat model 3.439 to 3.442 and guide §7qg to §7qj. Next free: decision R1-D-796, question #420, text request PR-114, threat model 3.450, guide §7qt, ADR-0026.
+8. **Numbers:** the bank payouts keep R1-D-782 to R1-D-785, #411 to #414, threat model 3.439 to 3.442 and guide §7qg to §7qj. Next free: decision R1-D-797, question #420, text request PR-114, threat model 3.450, guide §7qt, ADR-0026.
 
 **What was done**
 
