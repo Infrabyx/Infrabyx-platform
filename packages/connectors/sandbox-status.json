@@ -110,6 +110,11 @@
       "needs": "AWS Bedrock ap-south-1 model access; each paid run approved by the owner (PL4 plan §10)",
       "issue": 63
     },
+    "anthropic-direct": {
+      "status": "unproven",
+      "needs": "An Anthropic account of the owner with a key; each paid run approved by the owner (PL4 plan §10)",
+      "offBy": ["int.llm.anthropic_direct.enabled"]
+    },
     "gemini-vertex-asia-south1": {
       "status": "unproven",
       "needs": "Vertex AI asia-south1 project with zero data retention and an identity (#27); each paid run approved by the owner (PL4 plan §10)",

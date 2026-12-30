@@ -16,11 +16,43 @@ export interface AiStub extends VendorStub {
   token: string | null;
 }
 
-type Marker = "CALL_TOOL" | "RATE_LIMIT" | "SERVER_ERROR" | "BAD_REQUEST" | null;
+/** Bedrock with what its control plane says of the account and of the profiles (PR-OH-52). */
+export interface BedrockStub extends AiStub {
+  /** `GetAccountDataRetention` for each region; a region that is missing answers 403. */
+  retention: Record<string, string>;
+  /** `GetInferenceProfile`: the regions a profile leads to. */
+  profiles: Record<string, string[]>;
+}
+
+/** The Messages API with its batches (PR-OH-52). `token` is the key it accepts. */
+export interface AnthropicStub extends AiStub {
+  /** The geography its answers report. */
+  geo: string | null;
+  /** Whether a batch has ended. */
+  ended: boolean;
+}
+
+type Marker =
+  | "CALL_TOOL"
+  | "RATE_LIMIT"
+  | "SERVER_ERROR"
+  | "BAD_REQUEST"
+  | "REFUSE_THIS"
+  | "CUT_OFF"
+  | "MALFORMED"
+  | null;
 const marker = (text: string): Marker =>
-  (["CALL_TOOL", "RATE_LIMIT", "SERVER_ERROR", "BAD_REQUEST"] as const).find((m) =>
-    text.includes(m),
-  ) ?? null;
+  (
+    [
+      "CALL_TOOL",
+      "RATE_LIMIT",
+      "SERVER_ERROR",
+      "BAD_REQUEST",
+      "REFUSE_THIS",
+      "CUT_OFF",
+      "MALFORMED",
+    ] as const
+  ).find((m) => text.includes(m)) ?? null;
 
 const tokens = (s: string): number => Math.max(1, Math.ceil(s.length / 4));
 
@@ -64,17 +96,46 @@ function failure(m: Marker, awsType = false): StubReply | null {
 }
 
 /** Bedrock Runtime: `POST /model/{modelId}/converse` and `/invoke` (restJson1). */
-export async function startBedrockStub(): Promise<AiStub> {
+export async function startBedrockStub(): Promise<BedrockStub> {
+  const ref: { s?: BedrockStub } = {};
   const stub = await startStub((r) => {
+    const s = ref.s!;
+    const auth = r.headers.authorization ?? "";
+    const denied = {
+      status: 403,
+      body: { message: "missing SigV4" },
+      headers: { "x-amzn-errortype": "AccessDeniedException:" },
+    };
+    const signed = s.token ? auth === `Bearer ${s.token}` : auth.startsWith("AWS4-HMAC-SHA256");
+    if (r.method === "GET") {
+      if (!signed) return denied;
+      if (r.path === "/data-retention") {
+        // The region a request was signed for; with an API key the first one that is not `none`.
+        const region = /\/\d{8}\/([a-z0-9-]+)\/bedrock\//.exec(auth)?.[1];
+        const mode = region
+          ? s.retention[region]
+          : (Object.values(s.retention).find((x) => x !== "none") ?? "none");
+        return mode ? { status: 200, body: { mode, updatedAt: "2026-12-01T00:00:00Z" } } : denied;
+      }
+      const id = decodeURIComponent(/^\/inference-profiles\/([^/]+)$/.exec(r.path)?.[1] ?? "");
+      const to = s.profiles[id];
+      if (!to) return { status: 404, body: { message: "not found" } };
+      return {
+        status: 200,
+        body: {
+          inferenceProfileId: id,
+          status: "ACTIVE",
+          type: "SYSTEM_DEFINED",
+          models: to.map((x) => ({
+            modelArn: `arn:aws:bedrock:${x}::foundation-model/${id.replace(/^in\./, "")}`,
+          })),
+        },
+      };
+    }
     const m = /^\/model\/([^/]+)\/(converse|invoke)$/.exec(r.path);
     if (r.method !== "POST" || !m) return { status: 404, body: { message: "not found" } };
     const modelId = decodeURIComponent(m[1] as string);
-    if (!r.headers.authorization?.startsWith("AWS4-HMAC-SHA256"))
-      return {
-        status: 403,
-        body: { message: "missing SigV4" },
-        headers: { "x-amzn-errortype": "AccessDeniedException:" },
-      };
+    if (!signed) return denied;
     if (m[2] === "invoke") {
       const b = r.json<{ inputText: string; dimensions: number }>();
       return {
@@ -87,9 +148,10 @@ export async function startBedrockStub(): Promise<AiStub> {
     }
     const b = r.json<{
       messages: { role: string; content: { text?: string }[] }[];
-      system?: { text: string }[];
+      system?: { text?: string; cachePoint?: unknown }[];
       toolConfig?: { tools: { toolSpec: { name: string } }[] };
     }>();
+    const cached = b.system?.some((x) => x.cachePoint) ? 40 : 0;
     const last =
       b.messages
         .at(-1)
@@ -107,13 +169,135 @@ export async function startBedrockStub(): Promise<AiStub> {
       headers: { "x-amzn-requestid": "stub-req-1" },
       body: {
         output: { message: { role: "assistant", content } },
-        stopReason: tool ? "tool_use" : "end_turn",
-        usage: { inputTokens: inTok, outputTokens: 5, totalTokens: inTok + 5 },
+        stopReason: tool
+          ? "tool_use"
+          : marker(last) === "REFUSE_THIS"
+            ? "content_filtered"
+            : marker(last) === "CUT_OFF"
+              ? "max_tokens"
+              : marker(last) === "MALFORMED"
+                ? "malformed_tool_use"
+                : "end_turn",
+        usage: {
+          inputTokens: inTok,
+          outputTokens: 5,
+          totalTokens: inTok + cached + 5,
+          ...(cached ? { cacheReadInputTokens: 30, cacheWriteInputTokens: 10 } : {}),
+        },
         metrics: { latencyMs: 1 },
       },
     };
   });
-  return Object.assign(stub, { token: null });
+  ref.s = Object.assign(stub, {
+    token: null,
+    retention: { "ap-south-1": "none", "ap-south-2": "none" },
+    profiles: {},
+  });
+  return ref.s;
+}
+
+/**
+ * Anthropic's Messages API: `POST /v1/messages` and the Message Batches endpoints, in the shapes of
+ * its published pages for version 2026-10-21, on which `temperature` is a 400 for every model.
+ */
+export async function startAnthropicStub(token: string): Promise<AnthropicStub> {
+  interface Params {
+    model: string;
+    max_tokens: number;
+    system?: { text: string; cache_control?: unknown }[];
+    messages: { role: string; content: string }[];
+    tools?: { name: string }[];
+  }
+  const ref: { s?: AnthropicStub } = {};
+  const batches = new Map<string, { custom_id: string; params: Params }[]>();
+  const error = (status: number, type: string): StubReply => ({
+    status,
+    body: { type: "error", error: { type, message: `stub ${type}` } },
+    ...(status === 429 ? { headers: { "retry-after": "7" } } : {}),
+  });
+  const answer = (p: Params): StubReply => {
+    if (["temperature", "top_p", "top_k"].some((k) => k in p) || !(p.max_tokens > 0))
+      return error(400, "invalid_request_error");
+    const last = p.messages.at(-1)?.content ?? "";
+    const m = marker(last);
+    if (m === "RATE_LIMIT") return error(429, "rate_limit_error");
+    if (m === "SERVER_ERROR") return error(529, "overloaded_error");
+    if (m === "BAD_REQUEST") return error(400, "invalid_request_error");
+    const tool = m === "CALL_TOOL" ? p.tools?.[0]?.name : undefined;
+    const cached = p.system?.some((x) => x.cache_control);
+    return {
+      status: 200,
+      headers: { "request-id": "req_stub_1" },
+      body: {
+        id: "msg_stub_1",
+        type: "message",
+        role: "assistant",
+        model: p.model,
+        content: [
+          { type: "thinking", thinking: "", signature: "stub" },
+          ...(tool
+            ? [{ type: "tool_use", id: "toolu_stub_1", name: tool, input: { q: "x" } }]
+            : m === "REFUSE_THIS"
+              ? []
+              : [{ type: "text", text: `stub:${p.model}` }]),
+        ],
+        stop_reason: tool
+          ? "tool_use"
+          : m === "REFUSE_THIS"
+            ? "refusal"
+            : m === "CUT_OFF"
+              ? "max_tokens"
+              : "end_turn",
+        stop_details:
+          m === "REFUSE_THIS" ? { type: "refusal", category: "bio", explanation: null } : null,
+        usage: {
+          input_tokens: tokens(JSON.stringify(p)),
+          output_tokens: 5,
+          cache_read_input_tokens: cached ? 30 : 0,
+          cache_creation_input_tokens: cached ? 10 : 0,
+          inference_geo: ref.s!.geo,
+        },
+      },
+    };
+  };
+  const stub = await startStub((r) => {
+    const s = ref.s!;
+    if (r.headers["x-api-key"] !== s.token) return error(401, "authentication_error");
+    if (r.headers["anthropic-version"] !== "2026-10-21") return error(400, "invalid_request_error");
+    if (r.method === "POST" && r.path === "/v1/messages") return answer(r.json<Params>());
+    if (r.method === "POST" && r.path === "/v1/messages/batches") {
+      const id = `msgbatch_stub_${batches.size + 1}`;
+      batches.set(id, r.json<{ requests: { custom_id: string; params: Params }[] }>().requests);
+      return { status: 200, body: { id, type: "message_batch", processing_status: "in_progress" } };
+    }
+    const m = /^\/v1\/messages\/batches\/([^/]+)(?:\/(results|cancel))?$/.exec(r.path);
+    const items = batches.get(m?.[1] ?? "");
+    if (!m || !items) return error(404, "not_found_error");
+    if (m[2] !== "results")
+      return {
+        status: 200,
+        body: { id: m[1], processing_status: s.ended ? "ended" : "in_progress" },
+      };
+    // Results come in any order.
+    return {
+      status: 200,
+      body: [...items]
+        .reverse()
+        .map((i) => {
+          const a = answer(i.params);
+          return JSON.stringify({
+            custom_id: i.custom_id,
+            result:
+              a.status === 200
+                ? { type: "succeeded", message: a.body }
+                : { type: "errored", error: a.body },
+          });
+        })
+        .join("\n"),
+    };
+  });
+  ref.s = Object.assign(stub, { token, geo: "us", ended: false });
+  return ref.s;
 }
 
 /** Vertex AI: `…/publishers/google/models/{model}:generateContent` and `:predict`. */

@@ -5,7 +5,7 @@ import {
   SimpleSpanProcessor,
 } from "@opentelemetry/sdk-trace-base";
 import { PACKAGE_NAME } from "./index.js";
-import { assertUnderCaps, costOf, crossings } from "./meter.js";
+import { assertUnderCaps, capInTheWay, costMicros, costOf, crossings } from "./meter.js";
 import { aiTrace, CONTENT_ATTRIBUTE, SEMCONV } from "./obs.js";
 import { renderTemplate, templateVariables } from "./prompts.js";
 import { maxClass } from "./registry.js";
@@ -64,6 +64,45 @@ describe("@infrabyx/ai units (PL4 plan §4)", () => {
     ]);
     expect(crossings(caps, { minor: null, tokens: 1 })).toEqual([]);
     expect(() => assertUnderCaps([{ ...caps[0]!, used: 100 }])).toThrow(/cap/);
+  });
+
+  it("prices the cache, a long request and a batch; no price of its own is the full price (PR-OH-52)", () => {
+    const m = { priceInPerMtok: 10, priceOutPerMtok: 100, currency: "USD" };
+    const u = { inputTokens: 1000, outputTokens: 10, cachedTokens: 600, cacheWriteTokens: 200 };
+    expect(costMicros(m, u)).toBe(11_000);
+    const cache = { ...m, priceCacheReadPerMtok: 1, priceCacheWritePerMtok: 20 };
+    expect(costMicros(cache, u)).toBe(2000 + 600 + 4000 + 1000);
+    expect(costMicros({ ...cache, priceBatchFactor: 0.5 }, u)).toBe(7600);
+    expect(costMicros({ ...cache, priceBatchFactor: 0.5 }, u, { batch: true })).toBe(3800);
+    const long = { ...m, priceLongAboveTokens: 1000, priceLongFactor: 5 };
+    expect(costMicros(long, u)).toBe(11_000);
+    expect(costMicros(long, { ...u, inputTokens: 1001 })).toBe(5 * 11_010);
+    expect(costMicros({ ...m, currency: null }, u)).toBeNull();
+  });
+
+  it("names the cap that lasts longest, and says when waiting does not help (PR-OH-52)", () => {
+    const day = new Date("2026-12-31T00:00:00Z");
+    const month = new Date("2027-01-01T00:00:00Z");
+    const cap = (scope: string, used: number, resetsAt: Date) => ({
+      scope,
+      cap: 100,
+      used,
+      unit: "tokens" as const,
+      resetsAt,
+    });
+    const caps = [cap("day", 100, day), cap("month", 100, month)];
+    const meta = (add?: { minor: number | null; tokens: number }) => {
+      try {
+        assertUnderCaps(caps, add);
+      } catch (e) {
+        return (e as { meta: Record<string, unknown> }).meta;
+      }
+      return null;
+    };
+    expect(meta()).toMatchObject({ scope: "month", wait_until: month.toISOString() });
+    expect(meta({ minor: null, tokens: 101 })).not.toHaveProperty("wait_until");
+    expect(capInTheWay([cap("day", 60, day)], { minor: null, tokens: 40 })).toBeNull();
+    expect(capInTheWay([cap("day", 60, day)], { minor: null, tokens: 41 })?.scope).toBe("day");
   });
 
   it("aiTrace emits only GenAI and Infrabyx attributes, never content (IPB-03-10, 03-51; owner O-5)", async () => {

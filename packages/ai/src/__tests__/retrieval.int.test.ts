@@ -43,8 +43,8 @@ const fake = new FakeEmbedding({
 });
 /** Resources the product's AUTHZ check refuses. */
 const denied = new Set(["doc:a:board-minutes"]);
-const MODEL_V1 = "bedrock_claude_in/titan-embed-test";
-const MODEL_V2 = "bedrock_claude_in/titan-embed-test-v2";
+const MODEL_V1 = "bedrock_claude_in/amazon.titan-embed-test";
+const MODEL_V2 = "bedrock_claude_in/amazon.titan-embed-test-v2";
 
 async function approveEmbed(model: string, dims: number, asDefault: boolean): Promise<string> {
   const m = await registry.addCandidate(staff, {
@@ -344,7 +344,7 @@ describe("erasure and retired versions (OWNER-QUESTIONS #34)", () => {
       a,
       idx.id,
       [copy("doc:a:9"), copy("doc:a:8")],
-      "ai.retrieval.reembed",
+      { featureKey: "ai.retrieval.reembed" },
       readAt,
     );
     expect(stored).toHaveLength(1);

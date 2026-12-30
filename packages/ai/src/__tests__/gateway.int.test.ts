@@ -324,7 +324,7 @@ describe("@IPB-03-AT-07 model registry lifecycle", () => {
   it("promotion with scores below the DEFAULT minus the tolerance is refused", async () => {
     const m = await registry.addCandidate(staff, {
       adapterKey: "bedrock_claude_in",
-      providerModelName: "weaker-model",
+      providerModelName: "anthropic.weaker-model",
       capabilities: ["chat"],
       residency: "IN",
       retentionPolicy: "ZERO",

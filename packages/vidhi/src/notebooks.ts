@@ -486,6 +486,14 @@ export class Notebooks {
     });
     if (r.blocked)
       throw new NotebookError("the output was withheld by the output check", "invalid");
+    // Nothing half written is kept as an output.
+    if (r.answer !== "complete")
+      throw new NotebookError(
+        r.answer === "refused"
+          ? "the model refused to write the output"
+          : "the output was cut off before its end",
+        "invalid",
+      );
     const id = newId("out");
     const provenance: NotebookOutput["provenance"] = {
       run_id: r.runId,

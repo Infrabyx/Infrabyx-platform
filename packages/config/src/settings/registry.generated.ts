@@ -4711,6 +4711,51 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "token cap while model prices are unset (PL4-D-01 A-07)"
   },
   {
+    "key": "int.llm.anthropic_direct.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-03-03; PR-OH-52, R1-D-787 (Anthropic's own API, answered in the USA or anywhere: PUBLIC and INTERNAL data only; off until the owner has an account and a sandbox run)"
+  },
+  {
+    "key": "ai.cost.caller_monthly_cap.{caller}",
+    "tier": "TENANT",
+    "type": "int",
+    "default": null,
+    "min": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": false,
+    "pattern": "^ai\\.cost\\.caller_monthly_cap\\.([a-z0-9_-]+)$",
+    "source": "R1 plan; PR-OH-52 (R1-D-787)",
+    "note": "minor units in a month (UTC) for one caller, such as the position of an agent; unset is no cap of its own"
+  },
+  {
+    "key": "ai.cost.caller_monthly_token_cap.{caller}",
+    "tier": "TENANT",
+    "type": "int",
+    "default": null,
+    "min": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": false,
+    "pattern": "^ai\\.cost\\.caller_monthly_token_cap\\.([a-z0-9_-]+)$",
+    "source": "R1 plan; PR-OH-52 (R1-D-787)",
+    "note": "tokens in a month (UTC) for one caller; for a model without a price, or beside the cap in money"
+  },
+  {
     "key": "ai.byok.enabled",
     "tier": "PLAN",
     "type": "bool",
@@ -8348,6 +8393,7 @@ export type SettingValueMap = {
   "ai.routing.breaker_window_s": number;
   "ai.cost.tenant_daily_cap": number | null;
   "ai.cost.tenant_daily_token_cap": number;
+  "int.llm.anthropic_direct.enabled": boolean;
   "ai.byok.enabled": boolean;
   "ai.kill.all": boolean;
   "ai.kill.tenant": boolean;
@@ -8582,6 +8628,8 @@ export type SettingValueMap = {
   [k: `ai.routing.policy.${string}.${string}`]: JsonValue | null;
   [k: `ai.cost.feature_monthly_cap.${string}`]: number | null;
   [k: `ai.cost.feature_monthly_token_cap.${string}`]: number | null;
+  [k: `ai.cost.caller_monthly_cap.${string}`]: number | null;
+  [k: `ai.cost.caller_monthly_token_cap.${string}`]: number | null;
   [k: `ai.byok.adapter.${string}`]: string | null;
   [k: `ai.kill.adapter.${string}`]: boolean;
   [k: `ai.kill.feature.${string}`]: boolean;
