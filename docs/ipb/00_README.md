@@ -1,6 +1,6 @@
-# Infrabyx Platform Baseline Standard (IPB) v1.1
+# Infrabyx Platform Baseline Standard (IPB) v1.2
 
-**Version:** v1.1 of 28 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
+**Version:** v1.2 of 29 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
 
 A reference to "IPB v1.0" in a product pack means the current 1.x version of this standard.
 
@@ -93,6 +93,27 @@ In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specific
 | 10 | Approve the eighteen policy templates for counsel review, and the entity particulars to fill them | IPB-05 |
 
 ## 8. Change log
+
+### v1.2 (29 December 2026)
+
+A minor version, authorised by the owner's answers of 28 and 29 December 2026 (OWNER-QUESTIONS #377, #382, #388, #390, #395 and #398 of `infrabyx-platform`).
+
+| Request | File and section | Change |
+|---|---|---|
+| PR-010 | IPB-01 §01.6.3 | An operation that an adapter does not support is `IPB-PORT-001` with `reason: unsupported`; no `IPB-PORT-006` |
+| PR-020 | IPB-01 §01.4.4.2 ESIGN | Signed PDFs are checked by `verifyPadesSignatures` in `crypto`; the adapters refuse `verifySignature` until they are wired to it |
+| PR-021 | IPB-03 §03.1, IPB-03-01, §03.4.1 | The real folders of the model adapters and the real name of the lint rule |
+| PR-024 | IPB-02 IPB-02-73, IPB-02-75, §02.6.3, `@IPB-02-AT-22` | `IPB-AI` belongs to IPB-03; the codes of IPB-02 are retired |
+| PR-031 | IPB-08 IPB-08-27, IPB-08-28, IPB-08-35, §08.4, §08.4.6, `@IPB-08-AT-14` | The names of Ecosystem §6.34 prevail; without the Operations Hub a download does not work |
+| PR-041 | IPB-02 §02.4.2, `@IPB-02-AT-25` | On-behalf-of delegation to Vidhi and its limits (not built yet) |
+| PR-065 | IPB-02 §02.6.3 | `IPB-UX-011` for a refusal by role, except where `IPB-SEC-005` hides that a record exists |
+| PR-087 | IPB-01 §01.6.3; IPB-07 §07.6.3 | `IPB-PORT-001` answers 503 and `IPB-UX-007` answers 404 |
+| PR-089 | IPB-01 IPB-01-28, §01.4.4.2 STORAGE, §01.4.7, §01.4.12; IPB-02 §02.4.3.1 | The bucket class `TRANSIENT`: regulated files in process, at most 30 days, without a lock; what may go into it, and the check for a legal hold |
+| PR-090 | IPB-07 IPB-07-38 | The precedence names PRODUCT, BRANCH, ROLE and CLIENT; a limit of the law goes before every tier |
+| PR-091 | IPB-05 §05.4 (grievance policy), §05.5, `@IPB-05-AT-14` | The periods of the IT Rules as amended from 20 February 2026: 7 days, 36 hours, 3 hours after an order, 2 hours for private pictures; three keys |
+| Question #388 | IPB-03 §03.6.3 | The row `IPB-AI-032` |
+
+Dropped: PR-022, but for the row `IPB-AI-032`. Closed without a change: PR-030 (`IPB-CMS-003` and `IPB-TUT-001` keep both meanings, told apart by `reason`).
 
 ### v1.1 (28 December 2026)
 

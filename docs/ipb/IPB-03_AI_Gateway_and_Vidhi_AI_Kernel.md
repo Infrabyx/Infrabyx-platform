@@ -11,7 +11,7 @@ This file defines two shared packages that every product uses and never forks:
 1. **`packages/ai` — the AI Gateway.** The only path by which any Infrabyx code calls a language model, embedding model, image generator, speech model or reranker. It owns provider adapters, the model registry, data-class routing, prompt registry, scrubbing, retrieval, guardrails, evaluations, cost metering, BYOK, kill switches and observability.
 2. **`packages/vidhi` — the Vidhi AI kernel.** The one AI employee across all six products (IPB-D-03): persona, surfaces, skills, tasks, missions, scheduled tasks, autonomy levels, the locked human-approval list, MCP server and client, calendar and workspace actions, knowledge notebooks, the daily digest, feedback loop and QA sampling.
 
-Products add **skills** (declared in manifests), **terminology**, **autonomy ceilings** and **product-specific locked actions**. Products do not add providers, prompts outside the registry, or any direct SDK import of a model vendor. A lint rule (`@infrabyx/no-direct-llm-sdk`) fails CI if `@anthropic-ai/sdk`, `openai`, `@google-cloud/vertexai`, `@aws-sdk/client-bedrock-runtime` or similar appear outside `packages/ai/adapters/**`.
+Products add **skills** (declared in manifests), **terminology**, **autonomy ceilings** and **product-specific locked actions**. Products do not add providers, prompts outside the registry, or any direct SDK import of a model vendor. A lint rule (`ipb/vendor-import` *(v1.2, PR-021)*) fails CI if `@anthropic-ai/sdk`, `openai`, `@google-cloud/vertexai`, `@aws-sdk/client-bedrock-runtime` or similar appear outside `packages/connectors`; the model adapters are in its folders `src/llm`, `src/embedding` and `src/image-gen` *(v1.2, PR-021)*.
 
 Out of scope: the business logic that a skill calls (owned by the product module), billing of AI usage to customers (Operations Hub OH8 consumes the metering events defined here), and marketing copy about AI (IPB-04 and the Claims Register in IPB-08).
 
@@ -44,7 +44,7 @@ Out of scope: the business logic that a skill calls (owned by the product module
 
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
-| IPB-03-01 | All model calls go through `packages/ai`. No vendor SDK import outside `packages/ai/adapters/**`. | M | CI lint `@infrabyx/no-direct-llm-sdk` fails on violation. |
+| IPB-03-01 | All model calls go through `packages/ai`. No vendor SDK import outside `packages/connectors` (IPB-01-14); the model adapters are in its folders `src/llm`, `src/embedding` and `src/image-gen` *(v1.2, PR-021)*. | M | CI lint `ipb/vendor-import` fails on violation. |
 | IPB-03-02 | `LLM_PORT` exposes `chat`, `tools` (function calling), `structured` (JSON Schema output), `stream`, `batch`. Adapters that lack a capability declare it in the model record; the Gateway emulates `structured` by schema-validated retry when the provider has no native mode. | M | Contract tests per adapter; unsupported capability returns `IPB-AI-010`, never silent fallback. |
 | IPB-03-03 | Adapters shipped in v1 with these config keys: `anthropic_direct`, `bedrock_claude_in` (region `ap-south-1`), `openai`, `azure_openai_in` (region Central India), `gemini_vertex_asia_south1`, `xai_grok`, `sarvam`, `bhashini`, `self_hosted_vllm`. Each key is also the adapter folder name. | M | Registry seed lists all nine; integration tests run against sandbox credentials where available, otherwise recorded fixtures. |
 | IPB-03-04 | `EMBEDDING_PORT` exposes `embed(texts[], {model, dims, taskType})` with batching and dimension validation against the pgvector column. | M | Mismatched dimensions rejected with `IPB-AI-011`. |
@@ -204,9 +204,6 @@ Out of scope: the business logic that a skill calls (owned by the product module
 ```
 packages/ai/
   src/ports/            llm.port.ts embedding.port.ts image-gen.port.ts speech.port.ts rerank.port.ts
-  src/adapters/         anthropic_direct/ bedrock_claude_in/ openai/ azure_openai_in/ gemini_vertex_asia_south1/
-                        xai_grok/ sarvam/ bhashini/ self_hosted_vllm/ openai_images/ gemini_imagen/ stability/
-                        flux_replicate/ flux_self_hosted/ azure_speech_in/ google_speech_asia_south1/ ...
   src/registry/         model registry, lifecycle, promotion
   src/routing/          data-class policy, provider_routing, breaker, caps
   src/prompts/          registry client, templating (Mustache-safe), versions
@@ -217,6 +214,7 @@ packages/ai/
   src/meter/            tokens, costs, caps, events
   src/obs/              aiTrace(), semconv attribute map
   src/kill/             switches, pub/sub
+packages/connectors/    the model adapters (v1.2, PR-021): src/llm/ src/embedding/ src/image-gen/
 packages/vidhi/
   src/persona/          vidhi.persona@1, voice rules, reserved-advice policy
   src/skills/           manifest schema, loader, validator
@@ -551,6 +549,7 @@ All keys are registered in `packages/config` and the settings tree (IPB-07) befo
 | `IPB-AI-023` | Provider rate limit, all candidates exhausted | 429 | "Vidhi is busy. Try again in a minute." |
 | `IPB-AI-030` | Forbidden image use case | 400 | "That kind of image can't be generated here." |
 | `IPB-AI-031` | SGI label missing on publish | 422 | editor |
+| `IPB-AI-032` | Generated image not approved for publishing | 422 | editor |
 | `IPB-AI-040` | Disallowed tool call by model | 500 | "Vidhi stopped this task for safety." |
 | `IPB-AI-041` | Output failed schema validation after repair | 502 | "Vidhi couldn't produce a valid result." |
 | `IPB-AI-042` | Output blocked by classifier | 200 with `blocked=true` | "Part of this answer was withheld." |
