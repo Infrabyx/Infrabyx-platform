@@ -400,7 +400,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 
 ### Template 7 — Grievance Redressal Policy
 
-**Purpose.** Publish the grievance mechanism and officer required by IT Rules 2021 r.3(2) and r.4(1)(c) (where applicable) [LAW], DPDP Act s.13 [LAW], Consumer Protection (E-Commerce) Rules 2020 r.4(4)–(5) where a product is an e-commerce entity [LAW; INTERP], RBI Digital Lending Directions 2025 (UDF, lenders via FBX) [LAW] and sector ombudsman references. **Where displayed.** Footer officers line; `/grievance`; Settings › Tutorials & help; every notice email footer. **Extra parameters.** `{{ack_hours}}` (default 48; 24 for intermediary complaints), `{{resolve_days}}` (default 30; 15 for IT Rules complaints), `{{escalation_table}}`.
+**Purpose.** Publish the grievance mechanism and officer required by IT Rules 2021 r.3(2) and r.4(1)(c) (where applicable) [LAW], DPDP Act s.13 [LAW], Consumer Protection (E-Commerce) Rules 2020 r.4(4)–(5) where a product is an e-commerce entity [LAW; INTERP], RBI Digital Lending Directions 2025 (UDF, lenders via FBX) [LAW] and sector ombudsman references. **Where displayed.** Footer officers line; `/grievance`; Settings › Tutorials & help; every notice email footer. **Extra parameters.** `{{ack_hours}}` (default 48; 24 for intermediary complaints), `{{resolve_days}}` (default 30; 7 for IT Rules complaints), `{{escalation_table}}`.
 
 **Template text.**
 
@@ -411,7 +411,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 >
 > **2. How to complain.** In-app: Help › Raise a grievance (gives you a reference number); web form at {{domain}}/grievance; email; post. Include your account email, what happened, when, and what outcome you seek. You may complain about content, privacy, service, billing, accessibility or conduct.
 >
-> **3. Timelines.** We acknowledge within {{ack_hours}} hours with a reference number. We resolve within {{resolve_days}} days. Where the law sets a shorter time we follow it: complaints about unlawful content as an intermediary are acknowledged within 24 hours and disposed of within 15 days; certain classes of content are removed within 72 hours or, for unlawful synthetically generated content, within 3 hours of a complaint or order [LAW: IT Rules 2021 r.3(2)(a)–(b) as amended; VERIFY current text and the 2026 amendment]. Data-principal requests under the DPDP Act are answered within the period the Rules prescribe [VERIFY r.13/14 period once in force; default 30 days]. Lending grievances (Udofin and lender services) are resolved within 30 days, after which you may approach the RBI Integrated Ombudsman [LAW: RBI Integrated Ombudsman Scheme 2021; VERIFY].
+> **3. Timelines.** We acknowledge within {{ack_hours}} hours with a reference number. We resolve within {{resolve_days}} days. Where the law sets a shorter time we follow it: complaints about unlawful content as an intermediary are acknowledged within 24 hours and disposed of within 7 days; most requests to remove content are answered within 36 hours; content is removed within 3 hours of an order of a court or a notice of the government, and within 2 hours of a complaint about private pictures by the person shown or somebody for them [LAW: IT Rules 2021 r.3(1)(d) and r.3(2)(a)–(b) as amended by G.S.R. 120(E) of 10 February 2026, in force from 20 February 2026; VERIFY: counsel]. Data-principal requests under the DPDP Act are answered within the period the Rules prescribe [VERIFY r.13/14 period once in force; default 30 days]. Lending grievances (Udofin and lender services) are resolved within 30 days, after which you may approach the RBI Integrated Ombudsman [LAW: RBI Integrated Ombudsman Scheme 2021; VERIFY].
 >
 > **4. Escalation.** If you are not satisfied: (a) ask for review by {{escalation_officer}} within 7 days; (b) use mediation through {{odr_provider_name}} at no cost to you for consumer disputes [OWNER]; (c) approach the external bodies in the table below. {{escalation_table}}.
 >
@@ -791,7 +791,9 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 | `pol.billing.grace_days` | BRAND | int | 14 | OH8 admin | yes |
 | `pol.grievance.ack_hours` | BRAND | int | 48 | PLT_GRIEVANCE_OFFICER | no |
 | `pol.grievance.resolve_days` | BRAND | int | 30 | PLT_GRIEVANCE_OFFICER | no |
-| `pol.grievance.intermediary_ack_hours` / `resolve_days` | PLATFORM | int | 24 / 15 | — (locked to law) | — |
+| `pol.grievance.intermediary_ack_hours` / `resolve_days` | PLATFORM | int | 24 / 7 | — (locked to law) | — |
+| `pol.grievance.intermediary_removal_hours` | PLATFORM | int | 36 | — (locked to law) | — |
+| `pol.grievance.intermediary_order_hours` / `intermediary_urgent_removal_hours` | PLATFORM | int | 3 / 2 (1 to the limit of the law; a shorter time only) | PLT_LEGAL_REVIEWER | yes |
 | `pol.dpa.exit_assistance_days` | PLAN | int | 90 | PLT_LEGAL_REVIEWER | yes |
 | `pol.dpa.subprocessor_notice_days` | PLATFORM | int | 30 | PLT_DPO | yes |
 | `pol.vdp.bounty` | BRAND | enum | `none` | PLT_SECURITY_OFFICER | yes |
@@ -910,7 +912,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 
 @IPB-05-AT-14 Grievance timelines
   Given an intermediary content complaint
-  Then the ticket SLA is 24 h acknowledgement and 15 days disposal regardless of pol.grievance.ack_hours
+  Then the ticket SLA is 24 h acknowledgement and 7 days disposal regardless of pol.grievance.ack_hours
 ```
 
 ## 05.9 Open items
