@@ -10283,3 +10283,11 @@ identity.accountErasure({
 - **An account that the identity service no longer has** is in use by nobody, whatever your product answers. Its rows are erased.
 - **After a restore** a repeated erasure does what the closing did then, and does not ask you. Before the removal it asks again.
 - **The last account of the person:** answer false, and everything goes as in §7nh.
+
+## 7qk. A name in Devanagari at the bank (patches of `connectors`, `fakes`; R1-D-786). **Security: look at your old checks**
+
+`bankAccountVerify` (`digio-kyc`, `idfy-kyc`) and `verifyPan` (`cashfree-kyc`) compared Latin letters only. **Two different names without any Latin letter were a `match`.** Now the letters of every script count, and a name without a letter matches nothing.
+
+- **Nothing to change in your code.** Install the patch.
+- **Look through your old checks:** where the name you asked with has no Latin letter and the answer was `match`, or where it was `match` and the name at the bank has none, check again before money goes to that account.
+- **The same name in two scripts is a `mismatch`,** as before: a person looks.
