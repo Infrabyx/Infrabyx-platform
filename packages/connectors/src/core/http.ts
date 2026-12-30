@@ -117,11 +117,12 @@ export function createEgress(o: EgressOptions) {
         throw err("IPB-PORT-002", `${o.adapter} response exceeded the size cap`);
       });
       if (res.status === 429 || res.status >= 500) {
+        const ra = Number(res.headers.get("retry-after"));
         last = err("IPB-PORT-002", `${o.adapter} answered ${res.status}`, {
           vendorStatus: res.status,
+          ...(Number.isFinite(ra) && ra > 0 ? { retryAfterMs: ra * 1000 } : {}),
         });
         if (i + 1 < attempts) {
-          const ra = Number(res.headers.get("retry-after"));
           await sleep(
             Number.isFinite(ra) && ra > 0
               ? Math.min(ra * 1000, 60_000)

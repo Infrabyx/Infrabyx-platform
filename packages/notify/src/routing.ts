@@ -59,6 +59,22 @@ export function effectiveChannels(
 }
 
 /**
+ * The one channel a request names, or none (PR-EQ-1011). The class must have a template for it; it need
+ * not be a default channel. The organisation's routing and the person's choice apply as always.
+ */
+export function namedChannel(
+  cls: NotificationClass,
+  channel: NotifyChannel,
+  orgRouting: Readonly<Record<string, unknown>> = {},
+  userPrefs: ChannelMatrix = {},
+): NotifyChannel[] {
+  const able = NOTIFY_CHANNELS.filter((c) => cls.templates[c] || cls.default_channels.includes(c));
+  return effectiveChannels({ ...cls, default_channels: able }, orgRouting, userPrefs).filter(
+    (c) => c === channel,
+  );
+}
+
+/**
  * The channels while the organisation's routing or the person's choices cannot be read (R1-D-631): a
  * mandatory class has the catalogue's own, since it must arrive; any other only in-app, which leaves
  * nobody's phone ringing; none where the catalogue has no in-app for it.

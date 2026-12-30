@@ -29,6 +29,7 @@ setInterval(() => notify.dispatchDue(), 60_000); // queued, deferred and digest 
 - **Push:** `PgPushTokenStore` seals device tokens with FieldCrypto for the PUSH adapters in `@infrabyx/connectors/push`.
 - **Delivery reports:** `handleEmailEvents`, `handleSmsReports` and `handleWhatsappEvents` take the events the adapters verified.
 - **Workflow:** `notifyApprovalNotifier(notify, members)` is the `ApprovalNotifier` for `createWorkflow`. Reminders and escalations are recorded inside the timer's transaction and delivered by the dispatcher.
+- **A last question** (`mayDeliver`), **one named channel** (`channel`), **a legal review of a text** (`TenantTemplateStore`, `review`) and **the registered SMS and WhatsApp texts** (`TemplateRegistrations`): PR-EQ-1011, R1-D-793, product guide §7qs.
 
 ## Migration
 

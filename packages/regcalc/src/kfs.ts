@@ -4,7 +4,7 @@
 // equal periods, two decimals of a percent half-up, on the cash flows the borrower actually pays
 // (the rounded instalments by the product's rule, every recurring charge), net of the one-time
 // charges. The figure on the unrounded instalment is computed beside it, and the higher of the two
-// is the one disclosed: the lower is never shown ([VERIFY: counsel], R1-D-306).
+// is the one disclosed: the lower is never shown ([OWNER-DECIDED 30 Dec 2026, on research], R1-D-306).
 import {
   aprEqualPeriods,
   aprNominalOnDates,

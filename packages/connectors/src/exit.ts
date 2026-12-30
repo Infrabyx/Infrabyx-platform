@@ -296,6 +296,16 @@ export const PORT_EXIT: readonly PortExit[] = [
       "NeSL is the information utility that offers Digital Document Execution: documents in execution at cut-over finish at NeSL, and without it products fall back to eSign on the stamped document (R1-D-62)",
   },
   {
+    port: "DISPATCH",
+    primary: "by-hand",
+    exitTarget: "fake-dispatch",
+    dataMove:
+      "Configuration swap for new letters; the letters, their numbers and the scans are in the product's own table and STORAGE",
+    volumeClass: "S",
+    lockIn:
+      "None by hand. A letter that is on its way is finished by the person who sent it (R1-D-794)",
+  },
+  {
     port: "VIDEO_MEET",
     primary: "livekit",
     exitTarget: "none",

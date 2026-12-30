@@ -71,16 +71,16 @@ export interface GupshupSmsStub extends VendorStub {
   readonly sent: StubSms[];
   userId: string;
   password: string;
-  /** DLT template id → approved text with {#var#} placeholders. */
+  /** DLT template id → approved text with its tagged variables. */
   templates: Map<string, string>;
 }
 
 const matches = (template: string, text: string) =>
   new RegExp(
     `^${template
-      .split(/\{#var#\}/i)
+      .split(/\{#(?:var|numeric|alphanumeric|url|urlott|cbn|email)#\}/i)
       .map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
-      .join(".{1,30}")}$`,
+      .join(".{1,40}")}$`,
     "s",
   ).test(text);
 

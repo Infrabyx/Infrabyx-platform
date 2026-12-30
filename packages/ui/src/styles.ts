@@ -38,6 +38,13 @@ body:not(:has(#navigation :is(a, button, summary, input, [tabindex]))) .ibx-skip
   border-bottom: 1px solid var(--color-border); background: var(--color-surface); }
 .ibx-header__brand { font-weight: 700; font-size: var(--text-lg); color: var(--color-text); text-decoration: none; }
 .ibx-header__logo { height: 2rem; width: auto; }
+.ibx-header__logo--dark { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) .ibx-header__logo--light { display: none; }
+  :root:not([data-theme]) .ibx-header__logo--dark { display: revert; }
+}
+:root:is([data-theme="dark"], [data-theme="hc_dark"]) .ibx-header__logo--light { display: none; }
+:root:is([data-theme="dark"], [data-theme="hc_dark"]) .ibx-header__logo--dark { display: revert; }
 .ibx-nav__list { display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-4); list-style: none; margin: 0; padding: 0; }
 .ibx-nav__link { display: inline-block; min-height: 1.5rem; padding: var(--space-2) var(--space-1); color: var(--color-text); }
 .ibx-nav__link[aria-current="page"] { font-weight: 700; text-decoration-thickness: 3px; }
@@ -181,7 +188,7 @@ button.ibx-switcher__item { width: 100%; border: 0; background: none; font: inhe
   background-color: var(--color-text); color: var(--color-bg); border-radius: var(--radius-sm); font-size: var(--text-sm); font-weight: 400; }
 
 .ibx-button { display: inline-flex; align-items: center; justify-content: center; min-height: var(--control-min, 2.75rem); min-width: var(--control-min, 2.75rem);
-  padding: var(--space-2) var(--space-4); border-radius: var(--radius-md); border: 2px solid var(--color-border-strong);
+  padding: var(--space-2) var(--space-4); border-radius: var(--radius-button, var(--radius-md)); border: 2px solid var(--color-border-strong);
   background: var(--color-surface); color: var(--color-text); font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; }
 .ibx-button--primary { background: var(--color-primary); color: var(--color-on-primary); border-color: var(--color-primary); }
 .ibx-button--danger { background: var(--color-danger-bg); color: var(--color-danger); border-color: var(--color-danger); }

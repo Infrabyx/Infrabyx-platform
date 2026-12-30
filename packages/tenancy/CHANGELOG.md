@@ -1,5 +1,23 @@
 # @infrabyx/tenancy
 
+## 1.66.0
+
+### Minor Changes
+
+- 67e0c35: The OpenAPI document of a product from its Zod schemas (PR-FBX-47): `@infrabyx/contracts/openapi` has the contract of a route, the OpenAPI 3.1 document made from a set of them, the drift check against the committed file, the scope check, the check of a request with the place of each error, and the answer of `/v1/meta`. `@infrabyx/tenancy/nest` puts a handler on its contract (`@Contract`, `@ContractInput`), finds handlers without one and serves `/v1/openapi.json` and `/v1/meta`. Nothing changes for a product that does not use it. R1-D-790; guide §7qo.
+
+### Patch Changes
+
+- 5f40da2: Points that waited for counsel or a chartered accountant are decided by the owner and marked `[OWNER-DECIDED 30 Dec 2026, on research]`. Comments, notes and source texts only; no behaviour changes and nothing is switched on. R1-D-792.
+- Updated dependencies [c2a132f]
+- Updated dependencies [67e0c35]
+- Updated dependencies [5f40da2]
+- Updated dependencies [f8f79a2]
+- Updated dependencies [1ab1591]
+  - @infrabyx/contracts@1.124.0
+  - @infrabyx/config@1.60.0
+  - @infrabyx/crypto@1.32.0
+
 ## 1.65.0
 
 ### Minor Changes

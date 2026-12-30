@@ -250,6 +250,8 @@ export const SHAPE_TOKENS = [
   "radius-sm",
   "radius-md",
   "radius-lg",
+  /** Buttons, where they differ from other controls (PR-UDF-148): "999px" for a pill. */
+  "radius-button",
   /** Status chips. */
   "radius-chip",
   /** Dialogs, and the top corners of sheets. */
@@ -494,6 +496,7 @@ export interface ProductLook {
   >;
   named?: Readonly<Record<string, NamedColour>>;
   fonts?: Readonly<Partial<TokenSet["fonts"]>>;
+  languageFonts?: LanguageFonts;
   /** In place of the product's own shape. */
   shape?: Shape;
   /**
@@ -504,11 +507,21 @@ export interface ProductLook {
   keeps?: readonly "panel"[];
 }
 
+/**
+ * The typefaces of a language, by its tag ("hi", "ta"; PR-UDF-148 (1)): whole stacks, used where the page
+ * says `lang`. What a language leaves out stays the set's own; Hindi then gets Noto Sans Devanagari, as before.
+ */
+export type LanguageFonts = Readonly<
+  Record<string, Readonly<Partial<Pick<TokenSet["fonts"], "body" | "heading">>>>
+>;
+
 export interface TokenSet {
   product: Product;
   theme: Theme;
   colours: Readonly<Record<ColourToken, string>>;
   fonts: { body: string; heading: string; mono: string };
+  /** Read from the light set. */
+  languageFonts?: LanguageFonts;
   /** The product's own shape, read from the light set; the styles' defaults apply where absent. */
   shape?: Shape;
   /** Every pair a component may place together, with the floor it must meet. */
@@ -900,6 +913,7 @@ export function buildTheme(
     theme,
     colours,
     fonts: { body: id.body, heading: id.heading, mono: id.mono },
+    ...(look?.languageFonts ? { languageFonts: look.languageFonts } : {}),
     ...(shape ? { shape } : {}),
     pairs: DECLARED_PAIRS,
     ...(look ? lookNamed(look, theme, gone) : {}),

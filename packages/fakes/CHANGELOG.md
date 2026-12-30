@@ -1,5 +1,25 @@
 # @infrabyx/fakes
 
+## 1.42.0
+
+### Minor Changes
+
+- 4b267dd: Small requests of Finbyx and Equator. DLT templates of SMS take the tags of TRAI's direction of 18 November 2025 (PR-FBX-1018); the payment fake has numbers that no two processes share, takes back a payment after a restart and settles a day (PR-EQ-1004, PR-EQ-1007 (1)); WhatsApp and push have recording fakes, and all four give the receipt a provider would send (PR-EQ-1009). R1-D-789; guide §7qn.
+- f8f79a2: Two ways to Claude (PR-OH-52): `anthropic_direct` (US or GLOBAL, public and internal data only; off), and `bedrock_claude_in` for profiles that begin with `in.`, which starts only when the account keeps no data in both Indian regions. A monthly limit for each caller, prices with their day, the cost of cached tokens and batches, `effort`, and a refusal or a cut-off answer as results of their own. **Changed for Bedrock:** only a model id with its maker or an `in.` profile is accepted, no ARN, and the role needs two more read permissions. Migration `ai/0008`; three settings. A notebook no longer keeps an output that was refused or cut off. R1-D-787; guide §7ql.
+- 1ab1591: **`contracts`:** the port `VOICE_AGENT` for a call that an AI holds (PR-EQ-1008; ADR-0025), with `FakeVoiceAgent` and `voiceAgentContractCases` and no provider; `latestFxRates` and `fxUnitRate` for the FX port (PR-EQ-1006); `borrowerStep` on `PledgeRecord` and `LienRecord` while the borrower's code is awaited (PR-UDF-1005 (2)). **`connectors`:** `@infrabyx/connectors/dispatch` with `ByHandDispatch`: a person prints and posts a letter and writes down its number, the news and the scans (PR-EQ-1010). **`config`:** `int.dispatch.by_hand.enabled`, off. **`crypto`:** `DocumentAddresses` gives a short-lived address for a text or PDF that is no stored object, for one client (PR-FBX-2002). R1-D-794; guide §7qr.
+
+### Patch Changes
+
+- 5f40da2: Points that waited for counsel or a chartered accountant are decided by the owner and marked `[OWNER-DECIDED 30 Dec 2026, on research]`. Comments, notes and source texts only; no behaviour changes and nothing is switched on. R1-D-792.
+- Updated dependencies [c2a132f]
+- Updated dependencies [67e0c35]
+- Updated dependencies [5f40da2]
+- Updated dependencies [f8f79a2]
+- Updated dependencies [1ab1591]
+  - @infrabyx/contracts@1.124.0
+  - @infrabyx/config@1.60.0
+  - @infrabyx/crypto@1.32.0
+
 ## 1.41.0
 
 ### Minor Changes

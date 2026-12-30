@@ -109,11 +109,15 @@ export function pledgeDepContractCases<P extends PledgeDepPort>(
     const r = await p.requestPledge(req);
     wellFormed(p, r);
     expect(r.state).toBe("PENDING_BORROWER_OTP");
+    // A provider without a page of its own leaves it out (PR-UDF-1005 (2)).
+    if (r.borrowerStep)
+      expect(Date.parse(r.borrowerStep.expiresAt)).toBeGreaterThan(Date.parse(r.updatedAt));
     for (const s of ["PENDING_DP_APPROVAL", "ACCEPTED", "CONFIRMED"] as const)
       await fx.advance(p, req.pledgeRequestId, s);
     const c = await p.pledgeStatus(req.pledgeRequestId);
     wellFormed(p, c);
     expect(c.state).toBe("CONFIRMED");
+    expect(c.borrowerStep).toBeUndefined();
     expect(c.pledgeRef).toBeDefined();
     return { req, ref: c.pledgeRef as string };
   };

@@ -104,6 +104,21 @@ export class PromptRegistry {
     });
   }
 
+  /** One version by its number, in any state: what an earlier request was made with. */
+  async version(ctx: KernelContext, promptKey: string, version: string): Promise<PromptVersion> {
+    return this.o.kernel.read(ctx, async (tx) => {
+      const r = await tx.query<Row>(
+        `select * from ai.prompt_version
+          where prompt_key = $1 and version = $2 and tenant_id in ($3, $4)
+          order by (tenant_id = $4) asc limit 1`,
+        [promptKey, version, ctx.tenantId, PLATFORM_TENANT_ID],
+      );
+      if (!r.rows[0])
+        throw new IpbError("IPB-AI-050", { detail: `no version ${promptKey}@${version}` });
+      return toVersion(r.rows[0]);
+    });
+  }
+
   /** Store a DRAFT version in the caller's tenant (platform prompts: a platform context). */
   async saveDraft(
     ctx: KernelContext,

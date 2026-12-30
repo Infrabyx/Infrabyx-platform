@@ -1,6 +1,11 @@
 import { canonicalDigest } from "@infrabyx/crypto";
 import { describe, expect, it } from "vitest";
-import { PACK_MANIFEST, shippedFormatPacks } from "./index.js";
+import {
+  DESK_PACK_MANIFEST,
+  PACK_MANIFEST,
+  shippedDeskPacks,
+  shippedFormatPacks,
+} from "./index.js";
 
 describe("@infrabyx/returns-packs", () => {
   it("lists every shipped pack in the manifest, once, with its SHA-256", () => {
@@ -144,5 +149,20 @@ describe("@infrabyx/returns-packs", () => {
     expect(II).toContain("para 5(15)");
     expect(II).toContain("the product gates Annex II by layer");
     expect(II).toContain("SFTP delivery to the CICs is the product's");
+  });
+});
+
+describe("the desk packs", () => {
+  it("are in a manifest of their own, once, with their SHA-256", () => {
+    const shipped = shippedDeskPacks();
+    expect(shipped).toHaveLength(2);
+    expect(
+      shipped.map((p) => {
+        const { id, packVersion } = p.data as { id: string; packVersion: string };
+        return { file: p.file, id, packVersion, sha256: canonicalDigest(p.data) };
+      }),
+    ).toEqual(DESK_PACK_MANIFEST.packs);
+    // a kernel from before the desk packs reads the other manifest only
+    for (const p of shipped) expect(PACK_MANIFEST.packs.map((m) => m.file)).not.toContain(p.file);
   });
 });

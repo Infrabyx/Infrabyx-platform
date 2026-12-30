@@ -9,7 +9,7 @@
 // - **SEC-ERBA (paras 29 to 51)** on FinbyxCl's interface (`domain-kernel/src/capital/sec-erba.ts`),
 //   so its kernel can be swapped for this one: the same names and fields, its tests ported. The
 //   figures are exact `Dec`s; the product rounds for display (owner decision 1). Para 47's senior
-//   floor is applied to STC as well (owner decision 3) `[VERIFY: CA]`.
+//   floor is applied to STC as well (owner decision 3) `[OWNER-DECIDED 30 Dec 2026, on research]`.
 // - **CAP 18's risk-weighted assets** over a book's lines: on-balance rows (18(1), 18(2)(i) to
 //   (iii)), credit-guarantee cover (18(2)(iv)), non-market off-balance items (18(3) to (5)) and the
 //   current exposure method (18(7) to (9)). The product supplies a scheme's maximum permissible
@@ -666,7 +666,7 @@ export function secErba(i: ErbaInput, pack?: CapitalPack): ErbaResult {
       adjusted = interpolate(w.nonSenior1, w.nonSenior5, mt, e.maturity);
       thick = adjusted.times(ONE.minus(minOf(t, new D(e.thicknessCap))));
       // CAP 47: never below the senior tranche of the same securitisation with the same rating and
-      // maturity; applied to STC as well (owner decision 3) [VERIFY: CA].
+      // maturity; applied to STC as well (owner decision 3) [OWNER-DECIDED 30 Dec 2026, on research].
       seniorFloor = senior;
       citations.splice(1, 0, "CAP 45(ii)");
     }

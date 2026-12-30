@@ -15,6 +15,8 @@
 //   reviewer) are read-only to tenants. Tenant notebooks are private, shared with named users or
 //   roles of the tenant; sharing with another tenant is a locked action (external sharing) that
 //   waits for an approval, and reading without one is `IPB-VID-060`.
+// - A source can be put aside or taken out (PR-OH-51): nothing reads it again, and every output that
+//   used it is old from then on. Who may read and add is set by name or role, or by the product's rule.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
   AuditSink,
@@ -28,7 +30,7 @@ import { NotebookOutputCreatedData, VIDHI_EVENTS } from "@infrabyx/contracts";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { internalEvent } from "@infrabyx/config/events";
 import { FIELD_ALG, newId, sha256Hex, type SealedField } from "@infrabyx/crypto";
-import { maxClass, type LlmGateway, type SettingsReader } from "@infrabyx/ai";
+import { hasOrders, maxClass, type LlmGateway, type SettingsReader } from "@infrabyx/ai";
 import { KERNEL_LOCKED_LIST } from "./locked.js";
 import type { TaskApprovals } from "./tasks.js";
 
@@ -59,6 +61,7 @@ export class NotebookError extends Error {
       | "unsupported_source"
       | "confirm_class"
       | "no_sources"
+      | "orders_found"
       | "invalid",
   ) {
     super(message);
@@ -84,6 +87,32 @@ export interface NotebookSealer {
 export interface Acl {
   users: string[];
   roles: string[];
+}
+
+/** `in`: used. `aside`: not used until it is put back. `out`: never used again. */
+export type SourceState = "in" | "aside" | "out";
+
+/** A source as a page lists it, without its text. */
+export interface NotebookSource {
+  sourceId: string;
+  kind: "upload" | "record" | "url";
+  title: string;
+  dataClass: DataClass;
+  state: SourceState;
+  addedBy: string;
+  addedAt: Date;
+  /** Who put it aside, took it out or put it back last, and when. */
+  stateBy: string | null;
+  stateAt: Date | null;
+}
+
+/** What a product's rule about people is asked with. */
+export interface NotebookForRule {
+  notebookId: string;
+  ownerId: string;
+  dataClass: DataClass;
+  readers: Acl;
+  writers: Acl;
 }
 
 export type SourceInput =
@@ -115,6 +144,23 @@ export interface NotebooksOptions {
   ) => Promise<{ text: string; dataClass: DataClass } | null>;
   /** The egress fetcher for URL sources (robots rules, allow-list); none: URLs are refused. */
   egress?: (url: string) => Promise<{ text: string; contentType: string; fetchedAt: Date }>;
+  /**
+   * The product's own rule about who may read a notebook of this organisation or add to it, such as
+   * "whoever works on the case". `true` allows, `false` refuses, an administrator too, and `undefined`
+   * leaves it to the owner, the named people and the roles. Never asked about a notebook of the
+   * platform or of another organisation. An error refuses.
+   */
+  access?: (
+    ctx: KernelContext,
+    notebook: NotebookForRule,
+    what: "read" | "add",
+  ) => boolean | undefined | Promise<boolean | undefined>;
+  /**
+   * What happens to a paper with words that give the AI orders. `take_out` (the default): the words
+   * are taken out and the rest is used. `refuse`: `addSource` refuses the whole paper, and a source
+   * that holds such words now, a record for example, is left out (`provenance.excluded`).
+   */
+  orders?: "take_out" | "refuse";
 }
 
 interface NotebookRow {
@@ -124,6 +170,7 @@ interface NotebookRow {
   owner_id: string;
   data_class: DataClass;
   acl: Acl;
+  writers: Acl;
   review_date: string | null;
   reviewer_id: string | null;
 }
@@ -136,6 +183,12 @@ interface SourceRow {
   ref: string | null;
   hash: string;
   data_class: DataClass;
+  acl: Acl;
+  state: SourceState;
+  created_by: string;
+  created_at: Date;
+  state_by: string | null;
+  state_at: Date | null;
   text_enc: Buffer | null;
   text_key_id: string | null;
 }
@@ -154,13 +207,24 @@ export interface NotebookOutput {
     excluded: string[];
     generated_at: string;
   };
-  /** A source it used has changed or gone since: regenerate (IPB-03-80). */
+  /** A source it used has changed, was put aside or taken out since: regenerate (IPB-03-80). */
   stale: boolean;
 }
 
 const at = (table: string, rowId: string) => ({ table, column: "text_enc", rowId });
 const isAdmin = (ctx: KernelContext) =>
   ctx.principal.roles.includes("ORG_ADMIN") || ctx.principal.roles.includes("ORG_OWNER");
+const named = (ctx: KernelContext, a: Acl) =>
+  a.users.includes(ctx.principal.id) || a.roles.some((r) => ctx.principal.roles.includes(r));
+const people = (a: Partial<Acl> | undefined, what: string): Acl => {
+  const list = (v: readonly string[] | undefined) => {
+    const out = [...new Set(v ?? [])];
+    if (out.length > 500 || out.some((x) => typeof x !== "string" || !/^\S{1,120}$/.test(x)))
+      throw new NotebookError(`${what}: at most 500 ids or roles, each without a space`, "invalid");
+    return out;
+  };
+  return { users: list(a?.users), roles: list(a?.roles) };
+};
 const isAgent = (ctx: KernelContext) =>
   ctx.principal.type === "agent" || ctx.principal.roles.some((r) => r.startsWith("AGT_"));
 
@@ -181,11 +245,12 @@ export class Notebooks {
   /** A tenant notebook, or a platform notebook made by PLT_CONTENT_EDITOR in the platform tenant. */
   async create(
     ctx: KernelContext,
-    i: { title: string; acl?: Partial<Acl>; reviewDate?: string },
+    i: { title: string; acl?: Partial<Acl>; writers?: Partial<Acl>; reviewDate?: string },
   ): Promise<{ notebookId: string }> {
     const title = i.title.trim();
     if (!title || title.length > 200)
       throw new NotebookError("a title of 1 to 200 characters", "invalid");
+    const writers = people(i.writers, "writers");
     if (ctx.tenantId === PLATFORM_TENANT_ID && !ctx.principal.roles.includes("PLT_CONTENT_EDITOR"))
       throw new NotebookError("platform notebooks are kept by PLT_CONTENT_EDITOR", "forbidden");
     return this.o.kernel.mutate(
@@ -193,8 +258,8 @@ export class Notebooks {
       async (tx) => {
         const id = newId("nbk");
         await tx.query(
-          `insert into vidhi.notebook (id, tenant_id, title, owner_id, acl, review_date, reviewer_id)
-           values ($1, $2, $3, $4, $5, $6, $7)`,
+          `insert into vidhi.notebook (id, tenant_id, title, owner_id, acl, review_date, reviewer_id, writers)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)`,
           [
             id,
             ctx.tenantId,
@@ -203,6 +268,7 @@ export class Notebooks {
             JSON.stringify({ users: i.acl?.users ?? [], roles: i.acl?.roles ?? [] }),
             i.reviewDate ?? null,
             i.reviewDate ? ctx.principal.id : null,
+            JSON.stringify(writers),
           ],
         );
         await this.o.audit.record(tx, {
@@ -219,22 +285,58 @@ export class Notebooks {
 
   private async load(tx: Tx, id: string): Promise<NotebookRow | null> {
     const r = await tx.query<NotebookRow>(
-      `select id, tenant_id, title, owner_id, data_class, acl, review_date::text, reviewer_id
+      `select id, tenant_id, title, owner_id, data_class, acl, writers, review_date::text, reviewer_id
          from vidhi.notebook where id = $1`,
       [id],
     );
     return r.rows[0] ?? null;
   }
 
-  /** Who may read: platform notebooks everyone; tenant notebooks the owner, the ACL and admins. */
-  private canRead(ctx: KernelContext, n: NotebookRow): boolean {
+  private async rule(ctx: KernelContext, n: NotebookRow, what: "read" | "add") {
+    return this.o.access?.(
+      ctx,
+      {
+        notebookId: n.id,
+        ownerId: n.owner_id,
+        dataClass: n.data_class,
+        readers: n.acl,
+        writers: n.writers,
+      },
+      what,
+    );
+  }
+
+  /**
+   * Who may read: platform notebooks everyone; tenant notebooks by the product's rule, else the
+   * owner, administrators, and the named readers and writers.
+   */
+  private async canRead(ctx: KernelContext, n: NotebookRow): Promise<boolean> {
     if (n.tenant_id === PLATFORM_TENANT_ID) return true;
     if (n.tenant_id !== ctx.tenantId) return true; // visible only through an active share (RLS)
+    const said = await this.rule(ctx, n, "read");
+    if (typeof said === "boolean") return said;
     return (
+      n.owner_id === ctx.principal.id || isAdmin(ctx) || named(ctx, n.acl) || named(ctx, n.writers)
+    );
+  }
+
+  /** Who may add a source: the product's rule, else the owner, administrators and the writers. */
+  private async assertMayAdd(ctx: KernelContext, n: NotebookRow): Promise<void> {
+    if (n.tenant_id !== ctx.tenantId || n.tenant_id === PLATFORM_TENANT_ID)
+      return this.assertEditor(ctx, n);
+    const said = await this.rule(ctx, n, "add");
+    if (said === false) throw new NotebookError("you cannot add to this notebook", "forbidden");
+    if (said !== true && !named(ctx, n.writers)) this.assertEditor(ctx, n);
+  }
+
+  /** A source with people of its own is for them, whoever added it, the owner and administrators. */
+  private maySee(ctx: KernelContext, n: NotebookRow, s: Pick<SourceRow, "acl" | "created_by">) {
+    return (
+      (!s.acl.users.length && !s.acl.roles.length) ||
+      s.created_by === ctx.principal.id ||
       n.owner_id === ctx.principal.id ||
       isAdmin(ctx) ||
-      n.acl.users.includes(ctx.principal.id) ||
-      n.acl.roles.some((r) => ctx.principal.roles.includes(r))
+      named(ctx, s.acl)
     );
   }
 
@@ -254,7 +356,7 @@ export class Notebooks {
   private async readable(ctx: KernelContext, notebookId: string): Promise<NotebookRow> {
     const n = await this.o.kernel.read(ctx, (tx) => this.load(tx, notebookId));
     if (!n) throw new NotebookError(`notebook ${notebookId} not found`, "not_found");
-    if (!this.canRead(ctx, n))
+    if (!(await this.canRead(ctx, n)))
       throw new NotebookError("you cannot read this notebook", "forbidden");
     return n;
   }
@@ -269,7 +371,7 @@ export class Notebooks {
       throw new IpbError("IPB-VID-060", {
         detail: `notebook ${notebookId} is not shared with this organisation`,
       });
-    if (!this.canRead(ctx, n))
+    if (!(await this.canRead(ctx, n)))
       throw new NotebookError("you cannot read this notebook", "forbidden");
     return n;
   }
@@ -282,7 +384,8 @@ export class Notebooks {
     o: { confirmClass?: boolean; acl?: Partial<Acl> } = {},
   ): Promise<{ sourceId: string; notebookClass: DataClass }> {
     const n = await this.readable(ctx, notebookId);
-    this.assertEditor(ctx, n);
+    await this.assertMayAdd(ctx, n);
+    const acl = people(o.acl, "the people of a source");
     let text: string | null = null;
     let cls: DataClass;
     let mime: string | null = null;
@@ -337,6 +440,24 @@ export class Notebooks {
         `a source may hold at most ${MAX_SOURCE_CHARS} characters`,
         "invalid",
       );
+    if (this.o.orders === "refuse" && hasOrders(text)) {
+      const hash = sha256Hex(text);
+      await this.o.kernel.mutate(
+        ctx,
+        (tx) =>
+          this.o.audit.record(tx, {
+            action: "vidhi.notebook.refuse_source",
+            resourceType: "vidhi_notebook",
+            resourceId: notebookId,
+            after: { kind: src.kind, hash, reason: "orders_found" },
+          }),
+        { action: "vidhi.notebook.refuse_source" },
+      );
+      throw new NotebookError(
+        "this paper holds words that give the AI orders, so it was not added",
+        "orders_found",
+      );
+    }
     const title = (src.title ?? ref ?? "source").trim().slice(0, 200) || "source";
     const nextClass = maxClass(n.data_class, cls);
     const id = newId("src");
@@ -368,7 +489,7 @@ export class Notebooks {
             sha256Hex(text!),
             fetchedAt,
             cls,
-            JSON.stringify({ users: o.acl?.users ?? [], roles: o.acl?.roles ?? [] }),
+            JSON.stringify(acl),
             sealed ? Buffer.from(sealed.enc) : null,
             sealed?.keyId ?? null,
             text!.length,
@@ -398,13 +519,143 @@ export class Notebooks {
     );
   }
 
+  /** Every source the caller may see, with its state; no text. */
+  async listSources(ctx: KernelContext, notebookId: string): Promise<NotebookSource[]> {
+    const n = await this.open(ctx, notebookId);
+    if (n.tenant_id !== ctx.tenantId && n.tenant_id !== PLATFORM_TENANT_ID)
+      throw new NotebookError(
+        "a shared notebook's sources stay with its organisation",
+        "read_only",
+      );
+    return (await this.sources(ctx, notebookId))
+      .filter((s) => this.maySee(ctx, n, s))
+      .map((s) => ({
+        sourceId: s.id,
+        kind: s.kind,
+        title: s.title,
+        dataClass: s.data_class,
+        state: s.state,
+        addedBy: s.created_by,
+        addedAt: s.created_at,
+        stateBy: s.state_by,
+        stateAt: s.state_at,
+      }));
+  }
+
+  /**
+   * Put a source aside, put it back, or take it out for good (PR-OH-51). From then on nothing reads a
+   * source that is not `in`, and every output that used it is old. Whoever added it may do this while
+   * they may add, and the owner and administrators. Nothing is deleted.
+   */
+  async setSourceState(
+    ctx: KernelContext,
+    notebookId: string,
+    sourceId: string,
+    state: SourceState,
+  ): Promise<{ oldOutputs: number }> {
+    if (!["in", "aside", "out"].includes(state))
+      throw new NotebookError(`unknown state ${String(state)}`, "invalid");
+    const n = await this.readable(ctx, notebookId);
+    await this.assertMayAdd(ctx, n);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const s = (
+          await tx.query<{ state: SourceState; created_by: string; acl: Acl }>(
+            `select state, created_by, acl from vidhi.notebook_source
+              where id = $1 and notebook_id = $2 and tenant_id = $3 for update`,
+            [sourceId, notebookId, ctx.tenantId],
+          )
+        ).rows[0];
+        if (!s || !this.maySee(ctx, n, s))
+          throw new NotebookError(`source ${sourceId} not found`, "not_found");
+        if (s.created_by !== ctx.principal.id) this.assertEditor(ctx, n);
+        if (s.state === "out" && state !== "out")
+          throw new NotebookError("a source that was taken out does not come back", "invalid");
+        if (s.state !== state)
+          await tx.query(
+            `update vidhi.notebook_source set state = $2, state_by = $3, state_at = now() where id = $1`,
+            [sourceId, state, ctx.principal.id],
+          );
+        const uses =
+          "provenance @> jsonb_build_object('sources', jsonb_build_array(jsonb_build_object('id', $2::text)))";
+        const r =
+          state === "in"
+            ? await tx.query(
+                `update vidhi.notebook_output o set old_since = null
+                  where o.notebook_id = $1 and o.old_since is not null and ${uses}
+                    and not exists (
+                      select 1 from vidhi.notebook_source s
+                       where s.notebook_id = $1 and s.state <> 'in'
+                         and o.provenance @> jsonb_build_object('sources', jsonb_build_array(jsonb_build_object('id', s.id))))`,
+                [notebookId, sourceId],
+              )
+            : await tx.query(
+                `update vidhi.notebook_output set old_since = now()
+                  where notebook_id = $1 and old_since is null and ${uses}`,
+                [notebookId, sourceId],
+              );
+        const oldOutputs = state === "in" ? 0 : (r.rowCount ?? 0);
+        await this.o.audit.record(tx, {
+          action: "vidhi.notebook.source_state",
+          resourceType: "vidhi_notebook",
+          resourceId: notebookId,
+          before: { source_id: sourceId, state: s.state },
+          after: { source_id: sourceId, state, old_outputs: oldOutputs },
+        });
+        return { oldOutputs };
+      },
+      { action: "vidhi.notebook.source_state" },
+    );
+  }
+
+  /**
+   * Say who may read a notebook and who may add to it (PR-OH-51). A list that is given takes the place
+   * of the one before; one that is not given stays. A writer may read as well.
+   */
+  async setPeople(
+    ctx: KernelContext,
+    notebookId: string,
+    p: { readers?: Partial<Acl>; writers?: Partial<Acl> },
+  ): Promise<void> {
+    const n = await this.readable(ctx, notebookId);
+    this.assertEditor(ctx, n);
+    const readers = p.readers ? people(p.readers, "readers") : n.acl;
+    const writers = p.writers ? people(p.writers, "writers") : n.writers;
+    await this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        await tx.query(
+          "update vidhi.notebook set acl = $2, writers = $3, updated_at = now() where id = $1",
+          [notebookId, JSON.stringify(readers), JSON.stringify(writers)],
+        );
+        await this.o.audit.record(tx, {
+          action: "vidhi.notebook.people",
+          resourceType: "vidhi_notebook",
+          resourceId: notebookId,
+          before: { readers: n.acl, writers: n.writers },
+          after: { readers, writers },
+        });
+      },
+      { action: "vidhi.notebook.people" },
+    );
+  }
+
+  /** The sources the caller may use now: in the notebook, and not kept for other people. */
+  private async usable(ctx: KernelContext, n: NotebookRow): Promise<SourceRow[]> {
+    return (await this.sources(ctx, n.id)).filter(
+      (s) => s.state === "in" && this.maySee(ctx, n, s),
+    );
+  }
+
   private async sources(ctx: KernelContext, notebookId: string): Promise<SourceRow[]> {
     return this.o.kernel.read(
       ctx,
       async (tx) =>
         (
           await tx.query<SourceRow>(
-            `select id, tenant_id, kind, title, ref, hash, data_class, text_enc, text_key_id
+            `select id, tenant_id, kind, title, ref, hash, data_class, acl, state, created_by, created_at,
+                    state_by, state_at, text_enc, text_key_id
                from vidhi.notebook_source where notebook_id = $1 order by created_at, id`,
             [notebookId],
           )
@@ -440,6 +691,10 @@ export class Notebooks {
           ),
         );
       }
+      if (this.o.orders === "refuse" && hasOrders(text)) {
+        excluded.push(s.id);
+        continue;
+      }
       blocks.push({
         kind: s.kind === "url" ? "web" : s.kind === "record" ? "record" : "document",
         sourceId: s.id,
@@ -470,7 +725,7 @@ export class Notebooks {
       );
     if (n.tenant_id === PLATFORM_TENANT_ID && ctx.tenantId !== PLATFORM_TENANT_ID)
       throw new NotebookError("platform notebooks are read-only to organisations", "read_only");
-    const { blocks, used, excluded } = await this.blocks(ctx, await this.sources(ctx, notebookId));
+    const { blocks, used, excluded } = await this.blocks(ctx, await this.usable(ctx, n));
     if (!blocks.length)
       throw new NotebookError("the notebook has no source you can read", "no_sources");
     const cls = maxClass(n.data_class, ...blocks.map((b) => b.dataClass));
@@ -486,6 +741,14 @@ export class Notebooks {
     });
     if (r.blocked)
       throw new NotebookError("the output was withheld by the output check", "invalid");
+    // Nothing half written is kept as an output.
+    if (r.answer !== "complete")
+      throw new NotebookError(
+        r.answer === "refused"
+          ? "the model refused to write the output"
+          : "the output was cut off before its end",
+        "invalid",
+      );
     const id = newId("out");
     const provenance: NotebookOutput["provenance"] = {
       run_id: r.runId,
@@ -501,13 +764,20 @@ export class Notebooks {
       r.text,
       at("vidhi.notebook_output", id),
     );
-    await this.o.kernel.mutate(
+    const old = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
+        // A source may have been put aside while the model wrote. The lock keeps that from happening
+        // between this look and the insert.
+        const states = await tx.query<{ state: SourceState }>(
+          "select state from vidhi.notebook_source where id = any($1::text[]) order by id for share",
+          [used.map((u) => u.id)],
+        );
+        const old = states.rows.some((s) => s.state !== "in");
         await tx.query(
           `insert into vidhi.notebook_output
-             (id, tenant_id, notebook_id, kind, run_id, provenance, data_class, text_enc, text_key_id, created_by)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+             (id, tenant_id, notebook_id, kind, run_id, provenance, data_class, text_enc, text_key_id, created_by, old_since)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, case when $11 then now() end)`,
           [
             id,
             ctx.tenantId,
@@ -519,6 +789,7 @@ export class Notebooks {
             Buffer.from(sealed.enc),
             sealed.keyId,
             ctx.principal.id,
+            old,
           ],
         );
         await this.o.audit.record(tx, {
@@ -543,6 +814,7 @@ export class Notebooks {
               }),
             }),
           });
+        return old;
       },
       { action: "vidhi.notebook.output" },
     );
@@ -553,11 +825,14 @@ export class Notebooks {
       text: r.text,
       dataClass: cls,
       provenance,
-      stale: false,
+      stale: old,
     };
   }
 
-  /** Read an output, marked stale when a source it used changed or is gone. */
+  /**
+   * Read an output, marked stale when a source it used changed, was put aside or is gone. One that used
+   * a source kept for other people is theirs alone.
+   */
   async output(ctx: KernelContext, outputId: string): Promise<NotebookOutput> {
     const row = await this.o.kernel.read(ctx, async (tx) => {
       const r = await tx.query<{
@@ -569,8 +844,9 @@ export class Notebooks {
         data_class: DataClass;
         text_enc: Buffer;
         text_key_id: string;
+        old_since: Date | null;
       }>(
-        `select id, tenant_id, notebook_id, kind, provenance, data_class, text_enc, text_key_id
+        `select id, tenant_id, notebook_id, kind, provenance, data_class, text_enc, text_key_id, old_since
            from vidhi.notebook_output where id = $1`,
         [outputId],
       );
@@ -581,18 +857,18 @@ export class Notebooks {
         detail: `output ${outputId} is not shared with this organisation`,
       });
     const n = await this.open(ctx, row.notebook_id);
-    // Sources are append-only, so an output goes stale when a record it used now reads differently,
-    // or when the caller can no longer read a source it used. Shared notebooks' sources stay with
-    // their organisation, so staleness is the owner's to see.
-    let stale = false;
+    // An output goes stale when a source it used is not in any more, when a record it used now reads
+    // differently, or when the caller can no longer read one. A shared notebook's sources stay with
+    // their organisation, so only the first is the other organisation's to see.
+    let stale = row.old_since !== null;
     if (n.tenant_id === ctx.tenantId || n.tenant_id === PLATFORM_TENANT_ID) {
       const ids = new Set(row.provenance.sources.map((p) => p.id));
-      const { used } = await this.blocks(
-        ctx,
-        (await this.sources(ctx, row.notebook_id)).filter((s) => ids.has(s.id)),
-      );
+      const from = (await this.sources(ctx, row.notebook_id)).filter((s) => ids.has(s.id));
+      if (from.some((s) => !this.maySee(ctx, n, s)))
+        throw new NotebookError("this output used a source that is not for you", "forbidden");
+      const { used } = await this.blocks(ctx, from);
       const live = new Map(used.map((u) => [u.id, u.hash]));
-      stale = row.provenance.sources.some((p) => live.get(p.id) !== p.hash);
+      stale ||= row.provenance.sources.some((p) => live.get(p.id) !== p.hash);
     }
     const text = new TextDecoder().decode(
       await this.o.sealer.decryptField(
@@ -713,6 +989,6 @@ export class Notebooks {
         "a shared notebook's sources stay with its organisation",
         "read_only",
       );
-    return (await this.blocks(ctx, await this.sources(ctx, notebookId))).blocks;
+    return (await this.blocks(ctx, await this.usable(ctx, n))).blocks;
   }
 }

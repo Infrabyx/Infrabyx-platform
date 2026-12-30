@@ -1,8 +1,9 @@
 // DISPATCH port (Finbyx PR-FBX-41; ADR-0008; R1-D-104): sending a document (a recovery notice, a
 // demand letter) to a person by post, with tracking and the proof of booking and of delivery or
 // return kept as evidence in the tenant's own STORAGE. India Post Speed Post first; couriers,
-// print-to-post and newspaper publication later. Interfaces, the in-memory fake and the contract
-// cases only; an adapter waits for a tenant's choice and the owner's word (an external account).
+// print-to-post and newspaper publication later. There is an adapter for a person who does it by
+// hand (`by-hand`, R1-D-794); one for a contracted service waits for a tenant's choice and the owner's
+// word (an external account).
 // The rules every adapter keeps:
 //   * a dispatch is made by a person (or the product's service on a person's behalf), never an agent;
 //   * it is idempotent on its key: the same request again is the same dispatch; another request

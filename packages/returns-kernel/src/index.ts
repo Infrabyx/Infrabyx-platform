@@ -105,3 +105,4 @@ export {
   type WdldRecord,
   type WdldSuit,
 } from "./wdld/write.js";
+export * from "./desk/index.js";

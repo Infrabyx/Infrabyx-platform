@@ -98,7 +98,7 @@ export function themeCss(
     typeof source === "string"
       ? built(source)
       : checked("product" in source ? built(source) : source);
-  const { product, fonts } = sets.light;
+  const { product, fonts, languageFonts = {} } = sets.light;
   // Print shows every chart in the light palette; a colour that is not the palette's own reaches it
   // by this name (`charts.css`).
   const palette: Readonly<Record<string, string>> = buildTheme("GRP", "light").colours;
@@ -136,10 +136,20 @@ export function themeCss(
     `@media (pointer: coarse) { :root, [data-density] { --control-min: ${rem(SCALES.target.touch)}; --target-min: ${rem(SCALES.target.touch)}; } }`,
   );
   out.push(`[data-density="spacious"] { ${spacious} }`);
-  // Devanagari (PR-FBX-977): Noto after the brand family wherever the language is Hindi.
-  out.push(
-    `:lang(hi) { --font-body: ${devanagariStack(fonts.body)}; --font-heading: ${devanagariStack(fonts.heading)}; }`,
-  );
+  // Devanagari (PR-FBX-977): Noto after the brand family wherever the language is Hindi, unless the set
+  // has typefaces of its own for it (PR-UDF-148).
+  const hindi = { body: devanagariStack(fonts.body), heading: devanagariStack(fonts.heading) };
+  for (const [lang, own] of Object.entries({
+    ...languageFonts,
+    hi: { ...hindi, ...languageFonts.hi },
+  })) {
+    if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})*$/i.test(lang))
+      throw new Error(`themeCss: ${lang} is not a language tag`);
+    const lines = (["body", "heading"] as const).flatMap((k) =>
+      own[k] === undefined ? [] : [`--font-${k}: ${cssValue(`font-${k} of ${lang}`, own[k])};`],
+    );
+    if (lines.length) out.push(`:lang(${lang}) { ${lines.join(" ")} }`);
+  }
   out.push(
     "@media (prefers-reduced-motion: reduce) { :root:not([data-motion]) { --duration-fast: 0ms; --duration-base: 0ms; --duration-slow: 0ms; } }",
   );

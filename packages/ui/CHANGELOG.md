@@ -1,5 +1,21 @@
 # @infrabyx/ui
 
+## 1.38.0
+
+### Minor Changes
+
+- 67e0c35: `HorizontalBarChart` takes the words at the end of a bar (PR-FBX-1007). A token set has typefaces for a language and a corner for buttons, and the header a second logo for dark themes (PR-UDF-148). R1-D-791; guide §7qp.
+
+### Patch Changes
+
+- Updated dependencies [c2a132f]
+- Updated dependencies [67e0c35]
+- Updated dependencies [5f40da2]
+- Updated dependencies [f8f79a2]
+- Updated dependencies [1ab1591]
+  - @infrabyx/contracts@1.124.0
+  - @infrabyx/crypto@1.32.0
+
 ## 1.37.4
 
 ### Patch Changes

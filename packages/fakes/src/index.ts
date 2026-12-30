@@ -39,6 +39,7 @@ export * from "./ports/rules.js";
 export * from "./ports/statement-analysis.js";
 export * from "./ports/telephony.js";
 export * from "./ports/video-meet.js";
+export * from "./ports/voice-agent.js";
 export * from "./ports/web-snapshot.js";
 export * from "./lender.js";
 export * from "./product-channel.js";

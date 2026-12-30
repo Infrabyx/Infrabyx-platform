@@ -1100,7 +1100,7 @@ export function lenderContractCases(
           byName(l.outbox(), "LoanDisbursed").at(-1)!.event.data,
         );
         // Owner, R1-D-347 (5)(c): the re-payout carries its own cooling_off_end, so the look-up
-        // period restarts [VERIFY: the lender's counsel].
+        // period restarts [OWNER-DECIDED 30 Dec 2026, on research].
         expect(
           Date.parse(repaid.cooling_off_end),
           "its own cooling-off end, from the re-payout",

@@ -399,7 +399,7 @@ export class FileLocks {
     if (!c.periods.every((p) => p.confirmed))
       throw refused(
         "IPB-SEC-022",
-        "counsel has not confirmed every period of this class",
+        "nobody has confirmed every period of this class",
         "period_not_confirmed",
       );
     return c;

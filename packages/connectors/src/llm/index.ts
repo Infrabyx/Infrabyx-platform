@@ -7,6 +7,13 @@ export {
   BEDROCK_REGION,
   type BedrockOptions,
 } from "./bedrock_claude_in.js";
+export { BedrockIndia, type BedrockIndiaOptions, type BedrockSecret } from "./bedrock-india.js";
+export {
+  AnthropicDirectLlm,
+  ANTHROPIC_ADAPTER_KEY,
+  ANTHROPIC_VERSION,
+  type AnthropicDirectOptions,
+} from "./anthropic_direct.js";
 export {
   VertexGeminiLlm,
   vertexObservedRegion,

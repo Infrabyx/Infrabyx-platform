@@ -28,7 +28,7 @@ import { internalEvent } from "@infrabyx/config/events";
 import { newId, sha256Hex } from "@infrabyx/crypto";
 import { ImageLabelError, labelImage, readXmp } from "./image-label.js";
 import { KillSwitches, type SettingsReader } from "./kill.js";
-import { assertUnderCaps, capUse } from "./meter.js";
+import { assertCaller, assertUnderCaps, capUse } from "./meter.js";
 import { aiTrace } from "./obs.js";
 import type { ModelRegistry } from "./registry.js";
 import { Breaker, Router } from "./routing.js";
@@ -105,6 +105,8 @@ export function forbiddenImageSubject(prompt: string): string | null {
 
 export interface ImageRequest {
   featureKey: string;
+  /** Who asks, for the monthly cap of a caller (`LlmRequest.callerKey`). */
+  callerKey?: string;
   use: ImageUse;
   prompt: string;
   /** `WIDTHxHEIGHT`. */
@@ -173,6 +175,7 @@ export class ImageService {
   }
 
   async generate(ctx: KernelContext, req: ImageRequest): Promise<GeneratedImage[]> {
+    assertCaller(req.callerKey);
     const started = this.now().getTime();
     const runId = newId("run");
     const run = {
@@ -221,7 +224,9 @@ export class ImageService {
     if (n < 1 || n > 4) return fail(new IpbError("IPB-AI-030", { detail: "n must be 1 to 4" }));
     try {
       assertUnderCaps(
-        await this.o.kernel.read(ctx, (tx) => capUse(tx, this.o.settings, ctx, req.featureKey)),
+        await this.o.kernel.read(ctx, (tx) =>
+          capUse(tx, this.o.settings, ctx, req.featureKey, req.callerKey),
+        ),
       );
     } catch (e) {
       return fail(e as IpbError);
@@ -238,6 +243,7 @@ export class ImageService {
       plan = await this.router.plan(ctx, await this.o.registry.routingSnapshot(ctx), {
         featureKey: req.featureKey,
         band: "open",
+        dataClass: "INTERNAL",
         capabilities: ["image"],
         primary: "image",
         ...(req.modelPin ? { modelPin: req.modelPin } : {}),
@@ -272,6 +278,10 @@ export class ImageService {
             }),
         );
       } catch (e) {
+        if (e instanceof AiProviderError && e.nothingSent) {
+          run.candidates.push({ model_id: c.model.modelId, reason: `not available: ${e.message}` });
+          continue;
+        }
         await this.breaker.failure(c.model.modelId);
         const status = e instanceof AiProviderError ? e.status : null;
         run.candidates.push({ model_id: c.model.modelId, reason: `failed ${status ?? "error"}` });
@@ -394,8 +404,9 @@ export class ImageService {
       `insert into ai.run
          (id, tenant_id, feature_key, principal_id, principal_type, operation, data_class, band,
           model_id, adapter_key, outcome, error_code, route_reason, candidates, guard_flags,
-          duration_ms)
-       values ($1, $2, $3, $4, $5, 'image', 'INTERNAL', 'open', $6, $7, $8, $9, $10, $11, $12, $13)`,
+          duration_ms, caller_key)
+       values ($1, $2, $3, $4, $5, 'image', 'INTERNAL', 'open', $6, $7, $8, $9, $10, $11, $12, $13,
+               $14)`,
       [
         runId,
         ctx.tenantId,
@@ -410,6 +421,7 @@ export class ImageService {
         JSON.stringify(run.candidates),
         run.flags,
         durationMs,
+        req.callerKey ?? null,
       ],
     );
     await this.o.audit.record(tx, {

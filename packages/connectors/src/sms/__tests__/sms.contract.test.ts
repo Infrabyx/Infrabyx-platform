@@ -24,7 +24,7 @@ const ENTITY = "1201160000000000001";
 const OTP: DltTemplate = {
   templateId: "otp",
   dltTemplateId: "1207160000000000011",
-  text: "{#var#} is your login code for LawDocs. It expires in {#var#} minutes.",
+  text: "{#numeric#} is your login code for LawDocs. It expires in {#numeric#} minutes.",
 };
 const RECEIPT: DltTemplate = {
   templateId: "receipt",

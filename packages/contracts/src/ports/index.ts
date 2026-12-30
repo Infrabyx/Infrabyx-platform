@@ -23,6 +23,7 @@ export * from "./web.js";
 export * from "./media.js";
 export * from "./kyc.js";
 export * from "./telephony.js";
+export * from "./voice-agent.js";
 export * from "./dispatch.js";
 export * from "./court-data.js";
 export * from "./currency.js";

@@ -24,7 +24,7 @@ Owner order of 29 December 2026, group D. **No code until a second product needs
 2. **A jailbroken or rooted phone is a sign, not a verdict.** The server decides what such a phone may still do.
 3. **An update over the air never changes a right, a pin or the lock.** Those need the store.
 4. No full account number, PAN or Aadhaar in a notice or in the list of open apps.
-5. Permissions only at the moment of use. For lending, no access to contacts, call list, files or media `[VERIFY: counsel]`.
+5. Permissions only at the moment of use. For lending, no access to contacts, call list, files or media `[OWNER-DECIDED 30 Dec 2026, on research]`.
 
 ## Steps
 

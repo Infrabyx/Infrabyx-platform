@@ -66,7 +66,7 @@ _Added on 30 December 2026 (R1-D-775). The owner's order of that day: where a re
 | ----------------------------------- | ------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | `CollateralSaleNoticeGiven`, signed | FX → UD             | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); the amount due on the day of the notice; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
 
-- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [VERIFY: counsel, also what is reasonable]. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
+- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [OWNER-DECIDED 30 Dec 2026, on research]: the lender sets the day. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
 - **Signed (§3.6),** because it tells a person that their property will be sold. An unsigned one is never shown.
 - `sale_not_before` is later than `notice_given_on`. The lender decides how much later; the consumer computes no period and shows the lender's day.
 - `notice_ref` is the same as in the `CollateralInvoked` that follows. After `WITHDRAWN` the consumer takes the notice off the page. A new notice has a new reference.
@@ -84,7 +84,7 @@ Two optional fields, only with the basis `CONCILIATION_INVITATION`, beside `answ
 - Only the lender fills them, as its invitation says. The borrower's view of the referral carries both.
 - Without them the consumer names no cost and says that the lender's invitation has it.
 - The amount is an upper limit: a later bill may be lower and never higher without a new invitation. No message here asks for a payment.
-- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [VERIFY: counsel, also what the Mediation Act, 2023 changed].
+- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [OWNER-DECIDED 30 Dec 2026, on research]: the same for a mediation.
 
 ## PR-101: data to a lender's recovery system, and its answer (§6.8)
 
@@ -122,7 +122,7 @@ Built this way (R1-D-772), off. `modules` keep their order. `end` is `null` for 
 
 ## PR-104: an answer that was reviewed at the lender (`GrievanceUpdated`, §6.12)
 
-Asked for by Udofin (PR-UDF-171). A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [VERIFY: counsel]). The message says nothing about it today, so the product holds such an answer until a second person has read it. **Not built.**
+Asked for by Udofin (PR-UDF-171). A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [OWNER-DECIDED 30 Dec 2026, on research]). The message says nothing about it today, so the product holds such an answer until a second person has read it. **Not built.**
 
 Three optional fields, **all or none**:
 
@@ -136,8 +136,94 @@ Three optional fields, **all or none**:
 - **What a receiver does with it:** with the three fields it may show a partial yes or a no at once. Without them it goes on as today. A full yes never needs them.
 - **What it does not say:** that the review was right. It is the lender's own statement, signed with the message as today.
 - `reviewed_at` is not after `time`, and `reviewed_on` is not after the day of `time` in India.
-- **Open:** a lender that has no Internal Ombudsman at all. The three reasons do not name that case. Proposed: a fourth reason, `NOT_REQUIRED`, if counsel confirms that such lenders exist among the receivers.
+- **Open:** a lender that has no Internal Ombudsman at all. The three reasons do not name that case. Proposed: a fourth reason, `NOT_REQUIRED` [OWNER-DECIDED 30 Dec 2026, on research].
 
 ## PR-105: the host of the schemas (§3.3, Annex A)
 
 ADR-0024 (owner, 30 December 2026, #403) fixes the host that Annex A leaves to an ADR. Three places change from `registry.infrabyx.example` to `registry.infrabyx.com`: the sentence at the start of Annex A, which then says "the registry host, ADR-0024", and `dataschema` in both examples. §3.2 keeps `[registry-base]` and gets one line: "`[registry-base]` is `https://registry.infrabyx.com`. A receiver does not fetch it."
+
+## PR-109: the signed picture of a loan (§3.5, §3.6, §6.3)
+
+Asked for by Udofin (PR-UDF-136). §3.5 says that an owner exposes `GET /v1/[aggregate]/{id}` with the last `seq`, and no such answer has fields. **Not built.**
+
+**`GET /v1/loans/{loan_id}?min_seq=`**, producer the lender, consumer the LSP that the loan came through. Answer:
+
+| Field                       | Form                                                                                               |
+| --------------------------- | -------------------------------------------------------------------------------------------------- |
+| `loan_id`, `application_id` | As in `LoanDisbursed`; `application_id` where the lender sent it                                   |
+| `seq`                       | The number of the last message of this `loan_id` that the picture holds                            |
+| `as_of`                     | When the picture was taken                                                                         |
+| `status`                    | `ACTIVE`, `CLOSED`, `CANCELLED`; open                                                              |
+| `disbursements[]`           | As told: `utr`, `amount`, `value_date`, `kind`, `cooling_off_end`, `returned_at` (if it came back) |
+| `schedule`                  | The `ScheduleIssued` or `ScheduleChanged` that counts, with its `schedule_version`                 |
+| `position`                  | The position of `PaymentReceived`, with its date                                                   |
+| `dpd`, `classification`     | Each with its `as_of`, in the wording that the lender approved                                     |
+| `charges[]`                 | The highest version of each `ChargePosted`                                                         |
+| `closed_on`, `noc_document` | Once told                                                                                          |
+
+- **It repeats messages and says nothing new.** A field that no message told is not in it.
+- **Signed** by detached JWS (§3.6) over the canonical form of the answer, in `X-Infrabyx-JWS`. An unsigned one is refused.
+- **What the consumer does:** it takes the picture, drops waiting messages with a `seq` up to that number and goes on with the next. A picture older than what it has is refused.
+- `min_seq` higher than what the lender has: `409`, and the consumer asks again later.
+- A loan of another LSP answers as an unknown one.
+
+## PR-110: who receives what in `consent_purposes` (`ApplicationSubmitted`, §6.2)
+
+Asked for by Finbyx (PR-FBX-2001). Today each entry has `purpose` and `consent_ref`. **Not built.** Two optional fields for each entry, and four codes:
+
+| Field           | Form                                                                                                                                                            |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `purpose` codes | `SHARE_APPLICATION_STATUS`, `SHARE_REPAYMENT_STATUS`, `SHARE_ARREARS_STATUS`, `SHARE_COLLATERAL_STATUS`, for what the lender tells the LSP; the list stays open |
+| `recipient`     | {`party_ref`, `role`: `LENDER`, `LSP` or `OTHER`}. `party_ref` is the id of §4.1, never a name                                                                  |
+| `valid_until`   | A date, where the consent ends by itself                                                                                                                        |
+
+- The lender tells an LSP only what an entry covers whose recipient is that LSP. Without an entry a person at the lender records the consent, as today.
+- `ConsentWithdrawn` (§6.14) with the same `consent_ref` ends it.
+- A message of today stays valid.
+
+## PR-111: the loan that another one replaces (`LoanDisbursed`, §6.3)
+
+Asked for by Finbyx (PR-FBX-2010). One optional field, `replaces_loan_id`: the loan whose only payout came back and in whose place this one stands. **Not built.**
+
+- It is never the same as `loan_id`. The earlier loan was told by a `LoanDisbursed`, and by `DisbursementFailed` with `returned_utr`.
+- It does not close the earlier loan: the lender's own closure messages do.
+- §6.3 says that a new payout keeps the `loan_id`. The field is for a lender that has to book a new loan.
+- The consumer shows both as one loan, with the new figures.
+
+## PR-112: the totals of a month that a product invoiced itself (`billing`, §6.27)
+
+Asked for by Equator (PR-EQ-1005). **Not built.**
+
+| Message                            | Producer → consumer | Trigger                                                                  | Fields                                                                                                                                                                                             | Key                                  |
+| ---------------------------------- | ------------------- | ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `InvoiceMonthTotalled`, not signed | EQ → OH             | A product closes a month in which it wrote documents of its own invoices | `tenantid`, `month`, `currency`, `version` (from 1), `totals[]` {`document_type`: `INVOICE`, `CREDIT_NOTE` or `RECEIPT_VOUCHER`; `count`, `taxable`, `cgst`, `sgst`, `igst`, `total`}, `closed_at` | (tenantid, month, currency, version) |
+
+- **Closed:** no party, no case, no number of a document. An unknown field is refused.
+- `total` is the sum of the four amounts, in paise or the smallest unit of the currency. A credit note counts with its own positive amounts.
+- A month with nothing is told with an empty list. A correction is a higher `version` with the whole month.
+- **Small numbers:** a month with one or two documents tells the amount of a single case. The Hub shows it to the people of the group's accounts only.
+
+## PR-113: loans against securities (§6.2, §6.3, §6.5, Part 7.3)
+
+Asked for by Udofin (PR-UDF-1005 (1), (3), (4)). **Not built.** The lender decides each figure; the LSP shows them.
+
+**The lender's list of securities.** `ProductCatalogPublished` names its version only. Proposed: `GET /v1/securities-lists/{version}`, signed by detached JWS, never changed under the same version.
+
+| Field                                     | Form                                                                                           |
+| ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `haircut_table_version`, `effective_from` | The version of `ProductCatalogPublished`                                                       |
+| `items[]`                                 | {`isin` or `scheme_code`, `group`, `haircut_pct`, `max_units` or `max_value` (optional)}       |
+| `limits`                                  | {`minimum_loan`, `maximum_loan`, `maximum_share_pct` of one security in the pledge}            |
+| `margin`                                  | {`permitted_ltv_pct`, `call_at_ltv_pct`, `cure_working_days`}, as `MarginCallRaised` uses them |
+| `price_max_age_working_days`              | From when on a price is too old for a drawdown                                                 |
+
+**A drawdown.** `POST /v1/facilities/{loan_id}/drawdowns`, with `Idempotency-Key`:
+
+| Side   | Fields                                                                                                                                                                |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Asks   | `amount`, `requested_at`, `acr`, `auth_time`. No account: the lender pays to the verified account that it holds                                                       |
+| Answer | `drawdown_id`, `decision` (`ACCEPTED`, `REJECTED`), `reason_code` with `REJECTED`: `ABOVE_AVAILABLE`, `FROZEN`, `PRICES_TOO_OLD`, `NOT_ACTIVE`, `OTHER`; `decided_at` |
+
+`ACCEPTED` is no payout. The money is told by `LoanDisbursed` with `kind` `DRAWDOWN`, which then also carries `drawdown_id`.
+
+**The figures of the facility.** `GET /v1/facilities/{loan_id}/summary`: `loan_id`, `limit`, `utilised`, `drawing_power`, `available`, `frozen`, `freeze_reason` (a code, where frozen), `prices_as_of`, `as_of`. The LSP shows `available` as it is and works out none of its own.

@@ -10,6 +10,7 @@ import {
   type LlmChunk,
   type LlmPortRequest,
   type LlmPortResult,
+  type RefusableParameter,
   type Residency,
 } from "@infrabyx/contracts";
 
@@ -25,6 +26,8 @@ export function aiDescriptor(o: {
   observedRegion: string | null;
   maxDataClass: DataClass;
   capabilities?: Record<string, "native" | "emulated" | "unsupported">;
+  processingRegions?: readonly string[];
+  refusedParameters?: readonly RefusableParameter[];
 }): AiAdapterDescriptor {
   return {
     port: o.port,
@@ -36,6 +39,8 @@ export function aiDescriptor(o: {
     region: o.region,
     observedRegion: o.observedRegion,
     ...(o.capabilities ? { capabilities: o.capabilities } : {}),
+    ...(o.processingRegions ? { processingRegions: o.processingRegions } : {}),
+    ...(o.refusedParameters ? { refusedParameters: o.refusedParameters } : {}),
   };
 }
 
@@ -50,7 +55,13 @@ export function toProviderError(e: unknown, adapter: string): AiProviderError {
     const status = (e.meta?.vendorStatus as number | undefined) ?? null;
     // IPB-SEC-018 (host or redirect refused) is never retried.
     const retryable = e.code === "IPB-PORT-002" && retryableStatus(status);
-    return new AiProviderError(`${adapter}: ${e.code}`, status, retryable);
+    const wait = e.meta?.retryAfterMs;
+    return new AiProviderError(
+      `${adapter}: ${e.code}`,
+      status,
+      retryable,
+      typeof wait === "number" ? wait : undefined,
+    );
   }
   const x = e as {
     name?: string;
@@ -66,6 +77,10 @@ export function toProviderError(e: unknown, adapter: string): AiProviderError {
     status === null ? Boolean(x?.$retryable) : retryableStatus(status),
   );
 }
+
+/** The model may not or cannot be used now, and nothing was sent to it: the gateway takes the next. */
+export const unavailable = (adapter: string, why: string): AiProviderError =>
+  new AiProviderError(`${adapter}: ${why}`, null, false, null, true);
 
 /** A refusal that must never fail over (the request itself is not allowed here). */
 export const refuse = (adapter: string, why: string): AiProviderError =>
@@ -92,6 +107,7 @@ export async function* emulatedStream(
     type: "end",
     usage: r.usage,
     stopReason: r.stopReason,
+    ...(r.refusal ? { refusal: r.refusal } : {}),
     providerRequestId: r.providerRequestId,
     responseModel: r.responseModel,
   };

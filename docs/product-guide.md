@@ -3069,7 +3069,7 @@ if (d.returned_utr) {
 
 - **Signed (PR-053 §1, owner-approved 29 Nov 2026):** `DisbursementFailed` is a regulated message. A lender signs it as it signs `LoanDisbursed`; a consumer refuses it unsigned or wrongly signed with `signature-invalid` and never acts on it.
 - **A returned payout (§3, option a):** the same event with `returned_utr` (the UTR of the `LoanDisbursed` whose payout came back) and `returned_at` (when the lender learnt of it), both or neither. `attempt` continues the loan's count. Without them it is a payout that never settled.
-- **The re-payout:** a new `LoanDisbursed` for the same `loan_id` with a new UTR and **its own `cooling_off_end`**, counted from the re-payout: the look-up period restarts (the owner's reading until counsel says otherwise; [VERIFY: the lender's counsel]). The application's status stays `DISBURSED`.
+- **The re-payout:** a new `LoanDisbursed` for the same `loan_id` with a new UTR and **its own `cooling_off_end`**, counted from the re-payout: the look-up period restarts ([OWNER-DECIDED 30 Dec 2026, on research]; an official text that says otherwise wins). The application's status stays `DISBURSED`.
 - **Order of adoption:** the schema is strict, so a consumer on 1.59.0 refuses the two new fields. **Consumers (UdofinCl) move to 1.60.0 first**; a lender sends `returned_utr` and `returned_at` only after its LSPs have moved. Signing needs no wait: a 1.59.0 consumer ignores the JWS on a message it does not list.
 - **Mock lender:** `FakeLender.returnDisbursement(applicationId)` returns a settled payout; `disburse` then pays it out again. The origination contract cases verify the signature and run the return when your lender has `returnDisbursement`.
 - **UdofinCl:** you may now take a failure after `DISBURSED` when it carries `returned_utr` (your `U10-DSB-02` hold), and keep requiring the JWS (now the rule).
@@ -3471,7 +3471,7 @@ const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposur
 - **`exposureMonitor` is unchanged** (the EXP-M01 workbook, byte for byte 1.6.0). Use `exposureMonitorDirections` where the Directions differ from the workbook. FinbyxCl drops the shims of its WP7 plan §2.
 - **No default for a Board setting:** a blank Base Layer single or group limit, trigger, internal limit (twenty largest, unsecured, capital market, commercial real estate, group companies) or sector or state limit is `NOT_SET`, listed in `notSet`. Show it as "Board limit not recorded". A blank trigger means no AMBER. Middle and Upper Layer single and group limits keep the Directions' figures.
 - **Base Layer:** the Board's single and group limits from 0 to 100 %; infrastructure room only if the Board sets one.
-- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[VERIFY: counsel]` for the Upper Layer IFC).
+- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[OWNER-DECIDED 30 Dec 2026, on research]` for the Upper Layer IFC).
 - **Upper Layer** (paras 33 to 35, 39): single 20 % (Board 25 %), IFC 25 % (Board 30 %), infrastructure +5 within 25 %; groups 25 %, IFC 45 %, infrastructure +10.
 - **A whole book:** up to 1,000,000 borrowers and 100,000 groups in one call; no chunking.
 - **Contract cases:** give your calculator `exposureMonitorDirections`; `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` (R1 to R5).
@@ -3623,7 +3623,7 @@ exposureMonitorDirections({
 
 - **Mismatch limits (owner #262 (b)):** the base is the statement's cumulative cash outflows to the end of each bucket, which the model works out. The 1–7, 8–14 and 15–30 day buckets are held to para 39's 10, 10 and 20 per cent (a stricter figure still goes in `regulatoryLimits`); `boardMismatchLimits` must be blank there. The other buckets take your Board's internal prudential limits (para 40), measured the same way, from your settings: a blank one up to one year (buckets 4 to 7) is `NOT_SET` and listed in `notSet`; after one year it is `NO_LIMIT`. Where `boardMismatchLimits` is blank, a figure you already entered in `regulatoryLimits` for that bucket stands as the Board's. `NO_DATA` when no outflow is entered at all. `structural`, `dashboard` and the ALM-M01 worked example are unchanged.
 - **Para 52's rate gap limits** (`setup.gapLimits`, §7hh) are a different limit: para 52 relates them to total assets, earning assets or equity, which the statements do not carry, so you still give that base's amount.
-- **Upper Layer IFC (owner #259):** `setup.upperLayerIfcInfrastructureRoom` (default off). On, an Upper Layer IFC's infrastructure part gets 5 points of room for a single counterparty, the limit never above 30 per cent (CON para 34, second proviso), and 10 points for a group (CON para 35, second proviso; no cap stated) `[VERIFY: counsel]`. Off, it gets none, as the para 39 table shows. It does nothing for a Middle Layer IFC (CON 14) or any other company, and the report says whether it applied. Keep it as a tenant setting with no default.
+- **Upper Layer IFC (owner #259):** `setup.upperLayerIfcInfrastructureRoom` (default off). On, an Upper Layer IFC's infrastructure part gets 5 points of room for a single counterparty, the limit never above 30 per cent (CON para 34, second proviso), and 10 points for a group (CON para 35, second proviso; no cap stated) `[OWNER-DECIDED 30 Dec 2026, on research]`. Off, it gets none, as the para 39 table shows. It does nothing for a Middle Layer IFC (CON 14) or any other company, and the report says whether it applied. Keep it as a tenant setting with no default.
 - **Contract cases:** `@infrabyx/testing` adds `ALM_MISMATCH_CASES`, which run when a calculator has `almMismatchLimits` (para 39's base worked out with no setting; the Board's limits from settings, a blank one not set).
 - **FinbyxCl:** your `risk/rules.ts` gap-limit results can read `mismatchLimits` for the liquidity limits. A Base Layer tenant is unaffected by the IFC setting.
 - **Adopt:** move to the new minors. No migration or environment variable; two optional inputs, which you hold as settings with no default.
@@ -3681,7 +3681,7 @@ const report = capitalRiskWeights(
 ```
 
 - **Exact figures (owner decision 1):** every weight, exposure and RWA is an exact `Dec`. Round for display yourself; FinbyxCl's kernel rounded the weight to six decimals of a per cent and the RWA to four decimals of a rupee.
-- **SEC-ERBA:** `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES` and the grade lists take FinbyxCl's names and fields; results are `Dec` instead of strings, and refusals are `RegcalcError` (422, `field` named) instead of `RangeError`. `securitisationCapital`'s options are `originatorPoolCharge` and `implicitSupportPoolCharge` (no `Inr` suffix). Para 47's senior floor also applies to STC `[VERIFY: CA]`.
+- **SEC-ERBA:** `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES` and the grade lists take FinbyxCl's names and fields; results are `Dec` instead of strings, and refusals are `RegcalcError` (422, `field` named) instead of `RangeError`. `securitisationCapital`'s options are `originatorPoolCharge` and `implicitSupportPoolCharge` (no `Inr` suffix). Para 47's senior floor also applies to STC `[OWNER-DECIDED 30 Dec 2026, on research]`.
 - **On-balance lines:** `row` is the 18(1) serial number (`"1"` to `"6(e)"`, as `CAP_ON_BALANCE_ROWS` lists). `provisions` (18(2)(i)), `setOff` (18(2)(iii)) and `deductedFromOwnedFund` (18(2)(ii), 0 %) are optional. For rows 2(e)(i) and (ii), `extant: { weightPct, nextReviewOn }` keeps the lower weight under the third proviso until the next review or renewal, or 31 Mar 2027, whichever is earlier; after that it is refused, so stop passing it.
 - **Guarantee cover (18(2)(iv)):** pass the scheme's `maxPermissibleClaim` (0 % up to it, the rest at the row's weight) and any `firstLoss` (deducted in full; then `crarMinPct` is required, and a line whose charge would exceed the unguaranteed one is taken as unguaranteed, (c)). You work out the claim from the scheme's terms (owner decision 4). CAP's examples (CGFSF, CGFSD, CGFMU, CGTMSE) and ECLGS 5.0 (75 % of the guaranteed portion) are in `CAPITAL_CASES`.
 - **Off-balance lines:** `instrument` is the 18(4) serial number (`"9(i)"` up to one year, `"9(ii)"` over); `cashMargin` is deducted first (18(5)(i)); for an undrawn facility pass the most that could still be drawn (18(5)(ii)). The counterparty is `GOVERNMENT` (0 %), `BANK` (20 %) or `OTHER` (100 %).
@@ -4367,6 +4367,7 @@ packageExtensions:
       "@hyzyla/pdfium": { optional: true }
       "@tesseract.js-data/eng": { optional: true }
       "@tesseract.js-data/hin": { optional: true }
+      openpgp: { optional: true }
       sharp: { optional: true }
       tesseract.js-core: { optional: true }
 ```
@@ -4971,7 +4972,7 @@ For every product in which people publish something that others see. No migratio
   | `pol.grievance.intermediary_order_hours`          | 3     | An order of a court or a notice of the government, rule 3(1)(d); was 36 |
   | `pol.grievance.intermediary_urgent_removal_hours` | 2     | A complaint about private pictures, rule 3(2)(b); was 24                |
 
-  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[VERIFY: counsel]`.
+  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[OWNER-DECIDED 30 Dec 2026, on research]`.
 
 - **When a law changes, the key gets one more line** with its first day, and you take a release. The registry answers with the line in force on that day in India, so you change no code. For a key of your own use `lawLines` in place of `default`, `citation` and `floor`.
 
@@ -5088,7 +5089,7 @@ countDays("2027-01-30", "2027-03-02", { ends: "last" }); // 31
 daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 in February, 2 in March
 ```
 
-- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is a question for counsel for each period: `[VERIFY: counsel]`. Keep the rule with its source as data.
+- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is part of the rule of each period: keep it with its source as data. **Where the text does not say:** a duty of yours ends on the earlier day, a right of the customer on the later one `[OWNER-DECIDED 30 Dec 2026, on research]`.
 - **A year that is missing is refused** (`calendar_year_missing`, 422) and never read as a year without holidays. Enter the next year's list before its first period ends in it. A list says in `years` which years it is complete for.
 - **`unconfirmed`** names the lists that nobody has confirmed. Say so beside the day.
 - **Store the day you worked out.** A list that changes later changes no day that you have stored; with `asOf` you can work it out again as it stood.
@@ -5103,11 +5104,11 @@ Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or 
 
 **1. Your classes of records.** `recordClasses([...])` from `@infrabyx/contracts/keeping`. Each class has its periods; each period has:
 
-- its source and the day somebody read it there, and `confirmed: null` until counsel has confirmed it;
+- its source and the day somebody read it there, and `confirmed: null` until somebody in your product takes it over, as `{ by: "owner, on research", on: "2026-12-30" }` where the owner decided it;
 - the event it counts from (`filing`, `last_entry`, `completion`, `redemption`), on that day or from the end of its financial year;
 - if needed, the day from which the rule applies.
 
-`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [VERIFY: counsel]. Give `last_processing` as a fact.
+`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [OWNER-DECIDED 30 Dec 2026, on research]. Give `last_processing` as a fact.
 
 What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
 
@@ -5121,7 +5122,7 @@ What stands under `atEnd` is a word for a screen. A person decides, and the eras
 
 An erasure stops at any open hold of the tenant. If your product can tell that a hold is about something else, give `erasureCheck` a function that says so.
 
-**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that counsel has not confirmed is refused.
+**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that nobody has confirmed is refused.
 
 - Then write the files with `put` into `REGULATED` or `AUDIT`, and take in older ones with `take`. Ask `isOn` first.
 - **Run `extendDue` every day for each tenant** (`TenantSweep`). A lock lasts 366 days at most, and is lengthened 60 days before it ends. Look at `failed` and `notLocked`: a file named there may lose its lock.
@@ -6342,7 +6343,7 @@ service left a stored value out. Only "nobody set it" and an unregistered key gi
 | `vidhi` feedback            | `vidhi.feedback.enabled`                                                                                           | on                                                             | refused                                                                                                        |
 | `vidhi` name                | `vidhi.brand.display_name`                                                                                         | default                                                        | default, logged (looks only)                                                                                   |
 | `ai` limits                 | `ai.limits.user_runs_per_hour`, `.max_input_tokens`, `ai.guard.input_threshold.*`                                  | default                                                        | run refused                                                                                                    |
-| `ai` cost                   | the four `ai.cost.*` caps                                                                                          | **no cap**                                                     | run refused                                                                                                    |
+| `ai` cost                   | the six `ai.cost.*` caps                                                                                           | **no cap**                                                     | run refused                                                                                                    |
 | `ai` output                 | `ai.guard.output_policy.*`                                                                                         | redact                                                         | refuse                                                                                                         |
 | `ai` routing                | `ai.routing.policy.*`                                                                                              | default order of models                                        | run refused                                                                                                    |
 | `ai` pictures               | `ai.image.enabled`                                                                                                 | on                                                             | off                                                                                                            |
@@ -6506,7 +6507,7 @@ await consents.draftNoticeSet(officer, {
 
 - **`noticeMakerRoles`** names roles of yours that may draft notices and notice sets, beside `ORG_OWNER`, `ORG_ADMIN` and `ORG_MAKER`. They only draft. Nobody approves their own draft, so with `legalApproval` a data protection officer who drafts needs a second officer to approve `as: "dpo"`, or somebody else drafts.
 - **`requiredFor` on an item** counts for that set only: your own code when the item is required, `null` when it is optional. Without it the purpose's own `requiredFor` counts, as before. The approvers see it, and the set's hash covers it.
-- Show an item as required only when `requiredFor` is not `null`. DPDP Act, 2023, s. 6(1) limits consent to the data that the purpose needs: ask counsel before you make a consent a condition [VERIFY: counsel].
+- Show an item as required only when `requiredFor` is not `null`. DPDP Act, 2023, s. 6(1) limits consent to the data that the purpose needs: make a consent a condition only where the purpose cannot be done without it [OWNER-DECIDED 30 Dec 2026, on research].
 - **Adopt:** no migration. Published sets do not change; draft a new version to use this. EquatorCl: `privacy.notice_sets` and the rule that only an administrator drafts can then go. Operations Hub: name `PLT_DPO`, and remove the work-around that adds `ORG_MAKER` for the call.
 
 ## 7ln. The client's address in an app without a database (`@infrabyx/tenancy` minor; PR-EQ-045)
@@ -7388,8 +7389,8 @@ const receipt = await consents.record(ctx, receiptId); // the record with its ev
   turn the option on or off, draft open sets again. So publish your sets first, then
   turn it on for the service that records grants.
 - **A guardian** is another person than the one the data is about. Their consent must say how and when they were
-  verified (DPDP Act 2023, s. 9(1)); a withdrawal need not. Which way of verifying is enough is your own matter
-  [VERIFY: counsel]. Put your record of the check in `ref`, never a document number.
+  verified (DPDP Act 2023, s. 9(1)); a withdrawal need not. The guardian is
+  an adult whom you have identified; a statement alone is not enough [OWNER-DECIDED 30 Dec 2026, on research]. Put your record of the check in `ref`, never a document number.
 - **Expiry:** from `expiresAt`, `consentState` answers `granted: false`. No event is sent at that moment.
 - **Keep personal data out of `surface.copy`:** the words are kept once per text and are never deleted. `details` goes
   with its record under the purge rule you have now, which has not changed.
@@ -9427,7 +9428,7 @@ const { id, number } = await incidents.open(ctx, {
 });
 ```
 
-- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`: **`[VERIFY: counsel]`**. Take those that are yours, let counsel confirm each, and add your own, such as the hours in a contract or the rule of a regulator.
+- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`; the times themselves stand as the Standard names them `[OWNER-DECIDED 30 Dec 2026, on research]`. Take those that are yours, write who took each over, and add your own, such as the hours in a contract or the rule of a regulator.
 
   | Clock         | Counts from         | Ends after     |
   | ------------- | ------------------- | -------------- |
@@ -9960,7 +9961,7 @@ After `expires` Android goes back to its usual check. **iOS knows no such day:**
 
 The port `FILE_ENCRYPTION`, for a credit bureau that takes files only under its own OpenPGP key. **Off** (`int.file_encryption.openpgp.enabled`), and unproven until the bureau's test system has opened a file. No migration.
 
-1. **Install the library yourself:** `openpgp` exactly `6.3.2`, in the service that needs it and in no other. Another version is refused. Its licence is LGPL-3.0: leave it unchanged and unbundled, name it in your `NOTICE`, and never send it to a browser.
+1. **Install the library yourself:** `openpgp` exactly `6.3.2`, in the service that needs it and in no other. Another version is refused. Its licence is LGPL-3.0: leave it unchanged and unbundled, name it in your `NOTICE`, and never send it to a browser. **You do not use it? It may be there all the same** (PR-EQ-066): GitHub Packages does not pass on that it is optional, so pnpm with `autoInstallPeers` installs it. Keep it out with the `packageExtensions` lines of "Keep the packages out" (PR-UDF-153); a new product gets them from the scaffold. The service that needs it then adds it itself.
 2. **The bureau's key** goes into `org.file_encryption.recipients`: `{ "bureau_a": { "public_key": "…", "fingerprint": "…" } }`. Two people change it. **Get the fingerprint on another way than the key**, for example by telephone: whoever swaps the key can read your files.
 3. **Encrypt, then send:**
 
@@ -10314,3 +10315,369 @@ identity.accountErasure({
 - **Nothing to change in your code.** Install the patch.
 - **Look through your old checks:** where the name you asked with has no Latin letter and the answer was `match`, or where it was `match` and the name at the bank has none, check again before money goes to that account.
 - **The same name in two scripts is a `mismatch`,** as before: a person looks.
+
+## 7ql. Two ways to Claude, and a limit for each caller (minors of `contracts`, `connectors`, `ai`, `config`, `fakes`, `testing`; patch of `vidhi`; PR-OH-52; R1-D-787)
+
+Migration `ai/0008`; then `infrabyx-migrate --settings` for three settings. Both adapters are unproven, so staging and above still refuse them.
+
+|                         | `anthropic_direct`                                                              | `bedrock_claude_in`                                                   |
+| ----------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| Answered in             | the USA (`residency: "US"`) or anywhere (`"GLOBAL"`)                            | `ap-south-1`; a profile with `in.` also in `ap-south-2`, nowhere else |
+| Data                    | PUBLIC and INTERNAL only, and only where the tenant allows AI across the border | up to REGULATED                                                       |
+| What the provider keeps | 30 days, or zero with a link to the proof                                       | nothing: checked with AWS in both regions                             |
+| Many requests at once   | yes, half the price at Anthropic                                                | no; write why in `batchNote`                                          |
+| Switch                  | `int.llm.anthropic_direct.enabled`, **off**                                     | the model record                                                      |
+
+```ts
+const direct = new AnthropicDirectLlm({
+  enabled: () => settings.get(ctx, "int.llm.anthropic_direct.enabled"),
+  residency: "US",
+  secrets, // the SECRETS port; `clear()` too, where your adapter has it
+  keyPath: `secrets/${env}/ai/anthropic/api_key`,
+});
+const india = new BedrockClaudeLlm({
+  // Only outside AWS. On AWS leave it out: the role of the server is used.
+  secret: { secrets, path: `secrets/${env}/ai/bedrock/key` },
+});
+await india.start(); // at boot: it throws unless both regions keep nothing
+```
+
+- **The Bedrock key** is an API key of Bedrock, or JSON with `accessKeyId`, `secretAccessKey` and, if there is one, `sessionToken`. Both adapters read their key for every call, so a new key needs no restart.
+- **Changed for a product that uses Bedrock already:**
+  - The role needs `bedrock:GetAccountDataRetention` and `bedrock:GetInferenceProfile` in both regions, beside `bedrock:InvokeModel` (and `bedrock:CallWithBearerToken` for an API key).
+  - Set the account's data retention to `none` in `ap-south-1` **and** `ap-south-2`. With any other answer, or none, nothing is sent. A change is noticed within 15 minutes.
+  - A model id must begin with its maker (`anthropic.…`) or with `in.anthropic.claude-`. An ARN, a bare name and every other prefix are refused. Change such names in your tests and seeds too.
+  - A model that has to keep data for 30 days cannot be used this way.
+
+**The model record** (`ModelRegistry`)
+
+```ts
+await registry.recordPrice(staff, modelId, {
+  inPerMtok,
+  outPerMtok,
+  currency: "USD",
+  asOf: "2026-12-30",
+  sourceUrl, // the day and the page you read them on
+  cacheReadPerMtok,
+  cacheWritePerMtok,
+  batchFactor: 0.5,
+  longAboveTokens,
+  longFactor, // only where long requests cost more
+});
+await registry.recordTraits(staff, modelId, {
+  refusedParameters: ["temperature", "tool_choice"],
+  effortLevels: ["low", "medium", "high"],
+  batchNote: "the India profile takes no batch",
+});
+```
+
+- **The platform ships no price.** Read them at the provider: Anthropic's pricing page, and Bedrock's for the India profiles, which differ. Without a price only the limits in tokens work.
+- **`capabilities`:** name `batch` only where the model takes it. Name `structured` only if every object in your schemas has `additionalProperties: false`; else leave it out, and the gateway checks the answer as before.
+
+**In a request**
+
+- **`effort`** goes only to a model whose record names the level. **`cache: true`** marks the fixed instructions, and goes only where both cache prices are recorded. `temperature`, `stop` and a forced tool are left out where the model refuses them. `result.notSent` names what was left out. The gateway has never had `top_p` or `top_k`.
+- **Read `result.answer` before the text:** `"complete"`, `"refused"` (with `refusal.category`, if the provider gives one) or `"cut_off"` (also when the adapter does not know why the answer ended). Only a complete answer has tool calls. `structured` throws `IPB-AI-041` with `meta.answer` and pays for no second turn.
+- **`result.costMicros`** is the cost in millionths of the currency's unit. `cost.minorUnits` is rounded, and is often 0 for a cheap call.
+- **A model that is off or has no key** is passed over, and the next one of the route serves. `candidatesConsidered` says why.
+- **`gateway.estimateCost(ctx, request)`** tells the cost before the call, with the day of the price, and for a batch the lower price or the reason why there is none. The output is counted at the most that the request allows.
+
+**A limit for each caller**
+
+- Give `callerKey` with every request, also to `EmbeddingGateway.embed`, `ImageService.generate`, `RetrievalService.search` and `addChunks`: the key of a position, such as `credit_reader`. **Never a person's name.**
+- `ai.cost.caller_monthly_cap.{caller}` is in minor units, `ai.cost.caller_monthly_token_cap.{caller}` in tokens. The owner of the organisation sets them. Empty means no limit of its own; those of the feature and the tenant stay.
+- **Work that waits:** `gateway.room(ctx, { featureKey, callerKey })` says `free`, or `waitUntil`: the first day of the next month (UTC). A call that is stopped has the same moment in `meta.wait_until` of `IPB-AI-022`. `waitUntil: null` means that waiting does not help, because the work is larger than the whole limit.
+- `usageSummary(…, { callerKey })` gives the use of one caller.
+
+**Batches**
+
+```ts
+const { batchId } = await gateway.batch(ctx, {
+  featureKey,
+  callerKey,
+  dataClass: "INTERNAL",
+  promptRef,
+  items: [
+    { key: "case-1", variables },
+    { key: "case-2", variables },
+  ],
+});
+// With a `schema` in the batch, give the same one here: `batchResults(ctx, batchId, { schema })`.
+const r = await gateway.batchResults(ctx, batchId); // "open", "ended", "failed" or "gone"
+```
+
+- Up to 1,000 requests to one model, answered within a day. **PUBLIC and INTERNAL data only, and nothing with personal data in it:** one such item, and the whole batch is refused.
+- All of them must fit under the limits together. Their estimate counts until you collect the answers, so do collect them.
+- **The platform keeps no answer.** Ask again and the answers come again, for as long as the provider keeps them (29 days at Anthropic); after that the state is `"gone"`, and what was never collected counts as it was estimated. The cost is counted once.
+- Each item has its own `answer`; beside the three above there are `"failed"` and, with a schema, `"invalid"`.
+- `"failed"` for the whole batch: submit it again. A batch whose submission broke off is given up after an hour. It is possible that the provider got it all the same and bills it.
+
+## 7qm. The calculation of returns, once for the group (minors of `returns-kernel`, `returns-packs`; PR-OH-53 with PR-LDC-64; R1-D-788)
+
+No migration, no setting, no new dependency. Every part is **`unproven`**: compare it with the owner's tool before you file with it (`RETURNS_DESK_PROOF` says what each part was compared with).
+
+```ts
+import { canonicalDigest } from "@infrabyx/crypto";
+import { loadDeskPacks, returnLines, selectDeskPack } from "@infrabyx/returns-kernel";
+
+const packs = loadDeskPacks(canonicalDigest); // checks the SHA-256 of each pack
+const rules = selectDeskPack(packs, "rules", "2026-12-31");
+const lines = returnLines(rules, "ret", profile, { calendar, submissions });
+```
+
+| You want                                      | Function                                                    | Note                                                                                             |
+| --------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Which return applies                          | `returnApplicability`                                       | names the questions that nobody answered; a person's decision wins                               |
+| Due date and status of each line              | `returnLines`, `broughtForwardStatus`                       | four books: `ret`, `daksh`, `pravaah`, `cic`                                                     |
+| Days of credit reporting                      | `creditCycleDates`, `nextCreditDue`                         | the change on 1 July 2026 is in the pack                                                         |
+| An event                                      | `returnEventState`                                          | working days need your list of holidays                                                          |
+| The late and unfiled report                   | `lateReportRows`, `lateReport`, `LATE_REPORT_COLUMNS`       |                                                                                                  |
+| Source data into segments                     | `importSourceData`, `applyImportAnswers`, `openImportLines` | you give the mapping; no file while `openImportLines` is not empty                               |
+| A filled segment workbook, the balances sheet | `readCommercialWorkbook`, `balancesSheet`                   | you read and write the Excel file; numbers as `Decimal`                                          |
+| DNBS-02                                       | `dnbs02Working`, `dnbs02Cells`                              | you give the limit of leverage; without one there is a ratio and no verdict                      |
+| A NIL return from the last filed file         | `nilRollForward` (`DNBS-13`, `DNBS-08`, `DNBS-09`)          | refuses a file that is not NIL, a wrong or earlier date, and a stray sign in a signatory's field |
+| The consumer form before the bureau's utility | `consumerPrecheck`                                          | by row and account                                                                               |
+
+- **Dates are texts (`2026-12-31`), and every function takes its day from you.** Amounts are texts or `Decimal`; a JavaScript number is refused.
+- **An unknown word is refused, not read as "no":** give a layer and a category by its code (`BL`, `ICC`; the pack holds the words).
+- **Findings hold no value.** Show the person the cell from your own file.
+- **NIL DNBS-08 and DNBS-09 were never compared with a filed file.** Check their first files by hand, their names too. A NIL file only on the client's written word.
+- **An answer does what the import does:** days give the class and its day, an overdue amount its bucket, a State goes to the related party too. `applyImportAnswers(pack, source, answers)` takes the whole result of `importSourceData`.
+- **`carried` of a NIL return** lists the fields that were not changed. Show them to the person who signs.
+- **Lines of DAKSH are not in the late report,** as in the owner's tool; `returnLines` has their status.
+- **ComplyCl:** your golden files are here byte for byte (`packages/returns-kernel/test/desk-fixtures`). Before you take your own copy out, run yours against the package: it refuses or names some inputs that yours lets pass (list: `test/desk-fixtures/README.md`). Look for the same cases in yours, above all ledgers that end with the number of another loan.
+- **Operations Hub:** the calls above fit one port for each part. Change a part over when tool and package agree.
+
+## 7qn. Small requests of the products (minors of `connectors`, `fakes`, `testing`; R1-D-789)
+
+No migration, no setting, no new dependency.
+
+**Finbyx, tags in SMS templates (PR-FBX-1018):** register the text exactly as it was approved, with `{#numeric#}`, `{#alphanumeric#}`, `{#url#}`, `{#urlott#}`, `{#cbn#}`, `{#email#}` or the old `{#var#}`. `numeric` and `cbn` take digits only, `alphanumeric` at most 40 characters. A value that does not fit is refused with `variable_does_not_fit` and its place. TRAI's text could not be read from here: compare the tags with your operator's portal before you register.
+
+**Equator, the payment fake (PR-EQ-1004, PR-EQ-1007 (1)):**
+
+| You want                                      | Call                                                                                                    |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| The same numbers in every run of a test       | `new FakePayments({ seed: "a1" })`; without it every process has numbers of its own                     |
+| To refund a payment after a restart           | `remember({ paymentId, orderId, amountMinor, refundedMinor })` for each payment in your table           |
+| The entries of a settlement, with fee and tax | `settle("2026-12-31", { feeBasisPoints: 200, taxPercent: 18 })`, then `settlementEntries("2026-12-31")` |
+
+**A test that expects `pay_fake_1` now needs a seed:** the number is `pay_fake_<seed>_1`.
+
+**Equator, WhatsApp, push and receipts (PR-EQ-1009):** `RecordingWhatsapp` and `RecordingPush` stand beside those of SMS and e-mail. `receipt(messageId, "read")` gives the body and headers of the message a provider would send; give them to your own webhook. A receipt of another object, or one changed on the way, is refused.
+
+**Every product, `openpgp` without asking for it (PR-EQ-066):** see §7po, point 1.
+
+## 7qo. The OpenAPI document from your schemas (minors of `contracts`, `tenancy`; PR-FBX-47; R1-D-790)
+
+No migration, no setting. A product that does not use it changes nothing.
+
+```ts
+import { routeContract, type RouteInput } from "@infrabyx/contracts/openapi";
+import { Contract, ContractInput } from "@infrabyx/tenancy/nest";
+
+export const getLoan = routeContract({
+  method: "GET",
+  path: "/v1/loans/{loan_id}",
+  operationId: "getLoan",
+  summary: "One loan",
+  scope: "lending.loans:read",
+  params: z.object({ loan_id: z.string().regex(/^lon_[0-9A-Z]{26}$/) }),
+  query: z.object({ limit: z.coerce.number().int().max(500).default(50) }),
+  responses: { 200: { description: "The loan", body: Loan } },
+});
+
+@Controller()
+export class LoanController {
+  @Contract(getLoan)
+  get(@ContractInput() { params, query }: RouteInput<typeof getLoan>) {}
+}
+```
+
+1. **Write a contract for each route** and put it on the handler in place of `@Get("…")`. The controller has no path of its own. With a global prefix `/v1`, give `@Contract(getLoan, { prefix: "/v1" })`.
+2. **Your guard asks for the scope of the contract:** `contractOf(context.getHandler())?.scope`. The platform puts the scope in the document but does not check it for you. `Idempotency-Key` and `If-Match` are in the document too; `IdempotencyKeyInterceptor` and your own code ask for them.
+3. **Your problem filter** adds `requestErrorsOf(err)` as `errors`; see `apps/reference/api/src/http/problem.ts`.
+4. **Serve the two describing routes:** put `describingController({ routes, openapi, meta })` among the controllers, outside your guard. It does not start with a wrong contract.
+5. **One test for the two CI checks:**
+
+```ts
+const { routes, without } = contractsOf(ALL_CONTROLLERS);
+expect(without).toEqual([]); // every handler has a contract, so also a scope
+const doc = openApiOf(routes, { title: "Lending", version: "1.0.0" }); // throws on a wrong contract
+expect(openApiDrift(doc, readFileSync("docs/api/openapi.json", "utf8"))).toEqual([]);
+```
+
+Write the file with `openApiText(doc)`.
+
+- **Name a schema** with `.meta({ id: "Loan" })`; then it stands once under `components`. Where the form that is sent and the form that is answered differ (a default), the one that is sent is named `LoanInput`.
+- **A schema with a date object or a transform has no JSON form** and is refused by name. Use `z.iso.date()` and text in the contract.
+- **A field that is not known in the body** is refused only where the schema is `.strict()`. A query parameter that is not known is always refused.
+- **A route or version that ends:** `deprecated: { since, sunset, docs }` sends `Deprecation`, `Sunset` and `Link`.
+
+## 7qp. Bars with a unit, and a token set of a product (minor of `ui`; PR-FBX-1007, PR-UDF-148; R1-D-791)
+
+No migration, no setting, no new dependency.
+
+**Finbyx, bars with a unit (PR-FBX-1007):** `valueLabel` gives the words at the end of a bar. The value is the datum's own, so paise for an amount. The room follows the longest; words longer than a third of the chart are refused.
+
+```tsx
+<HorizontalBarChart {...common} valueLabel={(paise) => `${crore(paise)} crore`} />
+```
+
+**Udofin, a token set of its own (PR-UDF-148):**
+
+```ts
+const look = {
+  // …
+  languageFonts: { hi: { body: '"Mukta", sans-serif', heading: '"Mukta", sans-serif' } },
+  shape: { "radius-button": "999px" },
+};
+<Header brand={{ name, href: "/", logoSrc: "/logo.svg", logoSrcDark: "/logo-dark.svg" }} />;
+```
+
+Take your own rules out when you use these: the language stacks after `themeCss`, the pill and the logo.
+
+## 7qs. A last question before a message leaves, and sources taken out of a notebook (minors of `contracts`, `notify`, `vidhi`, `ai`; PR-EQ-1011, PR-OH-51; R1-D-793)
+
+Migrations `notify/0015` and `vidhi/0007`. No setting. Nothing changes until you use it, with one exception: see "The people of one source" below.
+
+**Equator, may this still go?**
+
+```ts
+new NotifyService({
+  // …
+  mayDeliver: async (ctx, d) => (await caseIsOpen(ctx, d.vars.id)) || { refused: "case_closed" },
+});
+```
+
+- It is asked once for each delivery, last of all, for a digest as well (`digest.daily`). It is not asked for a class of the category `security`, nor for `sendSecretTo` and codes.
+- Answer `true`, or a code of small letters (`case_closed`). The code stands in `lastErrorCode` of the delivery, which is `suppressed`. Put no name in it.
+- Where it throws, nothing is sent and the delivery is asked about again five minutes later.
+
+**One channel:** `notify.send(ctx, { …, channel: "sms" })`. The class needs a template for the channel; it need not be a default one. Nobody left to send to: `IPB-NTF-003` with `reason: "channel"`.
+
+**A legal review by language:**
+
+```ts
+const review = { roles: ["ORG_LEGAL"], needed: (_ctx, t) => t.locale !== "en" };
+const texts = new TemplateRegistrations({ kernel, audit, review });
+const store = new TenantTemplateStore({
+  kernel,
+  audit,
+  catalogue,
+  registry: texts.registry,
+  review,
+});
+await store.review(ctx, templateId, { outcome: "clear" });
+```
+
+- The approval of `notify.template.change` fails with a conflict until the text is cleared. It stays an approval by another person.
+- `texts` keeps the SMS and WhatsApp texts: `draft`, `review`, `submitted`, `registeredAs` (with the ids that came back), `refused`, `withdraw`, `list`. Your own `TemplateRegistry` is not needed any more.
+- **WhatsApp choices of an organisation** failed with a database error before `notify/0015`. Apply the migration before you offer them.
+
+**Operations Hub, notebooks:**
+
+```ts
+const notebooks = new Notebooks({
+  // …
+  orders: "refuse", // a paper with orders to the AI is not added
+  access: async (ctx, n, what) => (what === "add" ? worksOn(ctx, n.notebookId) : undefined),
+});
+await notebooks.setSourceState(ctx, notebookId, sourceId, "aside"); // "in" puts it back, "out" is for good
+await notebooks.setPeople(ctx, notebookId, { readers: { users }, writers: { roles } });
+```
+
+- `listSources` gives every source with its state, without text. `stale` of an output is true while a source it used is not in.
+- `access` answers `true`, `false` or `undefined` (the owner, the named people and the roles decide). `false` refuses an administrator too. An error refuses.
+- A source is changed by whoever added it, by the owner of the notebook or by an administrator. Nothing is deleted.
+- **The people of one source:** `addSource(…, { acl })` was stored and never used. Now a source with a list is only for those people, the person who added it, the owner and administrators; an output made from it is refused to the others. If you never gave `acl`, nothing changes.
+- `hasOrders(text)` of `@infrabyx/ai` tells whether a text holds such words. It knows English patterns only, as before: it is a help and no guarantee.
+
+## 7qr. A call held by an AI, letters by hand, the last rates, the borrower's step, and an address for a sealed text (minors of `config`, `connectors`, `contracts`, `crypto`, `fakes`, `testing`; PR-EQ-1008, PR-EQ-1010, PR-EQ-1006, PR-UDF-1005 (2), PR-FBX-2002; R1-D-794)
+
+No migration. One setting, `int.dispatch.by_hand.enabled`, off. Nothing is switched on.
+
+**Equator, a call held by an AI.** `VoiceAgentPort` takes the place of your own port. There is a stand-in and no provider yet:
+
+```ts
+const voice = new FakeVoiceAgent();
+const { callId } = await voice.placeCall({
+  orderedBy: { type: "service", id: "svc_reminders" },
+  approvalRef, // the decision of a person
+  to,
+  subjectRef: caseId,
+  purpose: "case.reminder",
+  script: { id: "reminder@3", sha256 },
+  language: "hi-IN",
+  disclosureId: "ai_voice_notice@1",
+  tools: [{ tool: "confirm_time", permission, expiresAt }],
+  startBefore, // at most 15 minutes from now
+  maxSeconds: 300,
+  idempotencyKey,
+});
+await voice.play(
+  callId,
+  [{ who: "person" }, { says: "Tuesday is fine" }, { tool: "confirm_time", input: { slot: 2 } }],
+  (delivery) => yourWebhook(delivery),
+);
+```
+
+- **Your webhook** gives a delivery to `receiveEvent` or `receiveToolCall`. For a tool, check your own `permission` first and answer with the result.
+- **"Answered" proves nobody's identity.** The AI may ask for a time that suits. It may not tell anything about a case to a person who only said yes.
+- **`permission` is yours:** sign it with a key you have, for this call and this tool. It ends with the call.
+- `somebody_else` and `machine` close the tools. `no_more_calls` is an objection: write it down and call no more.
+- Hours, consent and the register of people who want no calls are yours to check before `placeCall`.
+- What was said is nowhere: not in an event, not in the stand-in, not at a provider.
+
+**Equator, letters by post.** The port `DISPATCH` was there already, with `FakeDispatch`. New is an adapter for a person who does it by hand; it can take the place of your list:
+
+```ts
+const letters = new ByHandDispatch({ enabled, storage, store }); // @infrabyx/connectors/dispatch
+const { dispatchId } = await letters.dispatch(request); // the PDF is in STORAGE, with its SHA-256
+await letters.waiting(); // what is to be printed, with the addresses
+const { body, addressee } = await letters.letter(dispatchId);
+const by = { type: "user", id: userId } as const;
+await letters.booked(dispatchId, { by, trackingId, receipt: { file, contentType: "image/jpeg" } });
+await letters.moved(dispatchId, { by, code: "IT", description: "Left Pune", at });
+await letters.delivered(dispatchId, { by, at, proof }); // or returned(…, reason), notSent(…, reason)
+await letters.addProof(dispatchId, "proof_of_delivery", { by, proof }); // when the scan comes later
+```
+
+- `store` is a table of yours: `add` with a unique index on the key, `get`, `replace` with the version, `waiting`. Call the methods inside your kernel mutation, so that the ledger entry comes with it.
+- Upload a scan first, under the `evidencePrefix` of the request. Its SHA-256 is compared.
+- Only a person writes something down. Switched off, no new letter is taken; the older ones can be finished.
+- An adapter for a contracted service would answer the same port. It waits for a choice and an account.
+
+**Equator, rates of exchange.** The port `FX` was there already. New beside it:
+
+```ts
+const { rates, missing } = await latestFxRates(fx, ["USD", "EUR"], day);
+const units = fxUnitRate(rates[0]); // rupees for one unit, in hundred-millionths (bigint)
+```
+
+`rate.on` is the day it was published for, `rate.source` and `rate.sha256` are its proof. A currency in `missing` has no rate of the last ten days. An outage throws. Decide what to do with either; do not take an older rate by yourself.
+
+**Udofin, the borrower's own step.** `pledgeStatus` and `lienStatus` may carry `borrowerStep: { url, expiresAt }` while the code is awaited. Show it to the signed-in borrower only, open it in a window of its own, and never log or keep it. It can be missing: then the borrower uses the depository's own message. The stand-ins fill it; the adapters do so once a depository's papers can be read. The other three points of PR-UDF-1005 are text (PR-113): keep your own shapes behind their switch.
+
+**Finbyx, an address for a sealed text or PDF:**
+
+```ts
+const addresses = new DocumentAddresses({ store, base: "https://api.…/v1/document-files" });
+const address = await addresses.issue({
+  tenantId,
+  documentId,
+  version,
+  clientId,
+  sha256,
+  mediaType,
+});
+// GET /v1/document-files/{token}, behind the same sign-in of the client:
+const row = await addresses.open(token, clientId);
+if (!row) return notFound();
+return addresses.answer(row, await unsealed(row));
+```
+
+- `store` is a table of yours with `put` and `find`, under row security. It holds the SHA-256 of the random part, never the address.
+- Your own code works and may stay. If you change, the pinned contract stays the same.
+
+**Texts, no code** (R1-D-795, `docs/phases/R1-next-messages-proposal.md`): the signed picture of a loan (PR-109), who receives what in `consent_purposes` (PR-110), `replaces_loan_id` (PR-111), the totals of a month (PR-112), loans against securities (PR-113). Keep what you have until the Specification says it.

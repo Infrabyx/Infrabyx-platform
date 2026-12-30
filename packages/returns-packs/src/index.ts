@@ -9,6 +9,9 @@ import consumer374 from "./packs/ucrf-consumer-3.74.json" with { type: "json" };
 import consumer375 from "./packs/ucrf-consumer-3.75.json" with { type: "json" };
 import wdld358 from "./packs/rbi-wdld-358.json" with { type: "json" };
 import manifest from "./manifest.json" with { type: "json" };
+import dnbs02 from "./packs/dnbs02-working-1.json" with { type: "json" };
+import nbfcRules from "./packs/nbfc-returns-rules-1.json" with { type: "json" };
+import deskManifest from "./desk-manifest.json" with { type: "json" };
 
 export const PACKAGE_NAME = "@infrabyx/returns-packs";
 
@@ -43,6 +46,32 @@ export const PACK_MANIFEST = manifest as PackManifest;
 /** Every shipped format pack, with a deep copy of its data so that a caller cannot change the shipped one. */
 export function shippedFormatPacks(): ShippedPack[] {
   return Object.entries(FILES).map(([file, data]) => ({
+    file,
+    data: structuredClone(data),
+  }));
+}
+
+/** The manifest of the desk packs: the same entries as `PackManifest`, under a schema of its own. */
+export interface DeskPackManifest {
+  readonly schema: "infrabyx.returns-packs.desk-manifest/1";
+  readonly packs: PackManifest["packs"];
+}
+
+const DESK_FILES: Readonly<Record<string, unknown>> = {
+  "packs/nbfc-returns-rules-1.json": nbfcRules,
+  "packs/dnbs02-working-1.json": dnbs02,
+};
+
+/** The manifest shipped with the desk packs. */
+export const DESK_PACK_MANIFEST = deskManifest as DeskPackManifest;
+
+/**
+ * Every shipped desk pack, copied: the rules that say which return applies and when it is due, and the
+ * lines of the DNBS-02 working (PR-OH-53). They are not format packs, so `shippedFormatPacks` does not
+ * hold them; the kernel reads them with `loadDeskPacks`.
+ */
+export function shippedDeskPacks(): ShippedPack[] {
+  return Object.entries(DESK_FILES).map(([file, data]) => ({
     file,
     data: structuredClone(data),
   }));

@@ -701,7 +701,7 @@ const payoutWords = linkFreeText(500).refine((v) => !/\d{9}/.test(v), "no accoun
  * event with `returned_utr` (the UTR of that `LoanDisbursed`, same `loan_id`) and `returned_at`
  * (when the lender learnt of the return), both or neither; `attempt` continues the loan's count.
  * Without them it is a payout that never settled. A re-payout is a new `LoanDisbursed` with a new
- * UTR and its own `cooling_off_end` (the look-up period restarts; [VERIFY: the lender's counsel]).
+ * UTR and its own `cooling_off_end` (the look-up period restarts; [OWNER-DECIDED 30 Dec 2026, on research]).
  */
 export const DisbursementFailedData = z
   .object({

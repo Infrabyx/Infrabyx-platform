@@ -726,7 +726,7 @@ export class FakeLender {
     const coolingOffEnd = new Date(this.now().getTime() + (this.o.coolingOffMs ?? 3 * 86_400_000));
     const disbursedAt = this.now();
     // A re-payout after a return has its own cooling-off end, from its own payout (owner, R1-D-347
-    // (5)(c): the look-up period restarts; [VERIFY: the lender's counsel]).
+    // (5)(c): the look-up period restarts; [OWNER-DECIDED 30 Dec 2026, on research]).
     app.loanId = loanId;
     app.coolingOffEnd = coolingOffEnd;
     app.disbursedAt = disbursedAt;

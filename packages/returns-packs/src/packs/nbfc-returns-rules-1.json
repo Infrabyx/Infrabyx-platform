@@ -1,0 +1,2595 @@
+{
+  "schema": "infrabyx.returns-packs.desk/1",
+  "kind": "rules",
+  "id": "nbfc-returns-rules-1",
+  "packVersion": "1.0.0",
+  "title": "RBI returns, submissions and intimations of an NBFC: which apply, and when each is due",
+  "proof": "unproven",
+  "citation": {
+    "basis": "The rules files of the owner's Returns Desk, compiled from RBI's Directions; each line names the paragraph it comes from",
+    "takenOn": "2026-12-30",
+    "sources": [
+      {
+        "file": "ret rules.json",
+        "sha256": "d5a31ea5c3f5fdd477180f5e8ecbb89caf0e2e6266e254fdd313dd1901304331"
+      },
+      {
+        "file": "daksh rules.json",
+        "sha256": "3b1191d1729919c5e02bdf207a923a4bbe47cf76768548cf5bcf3a06310b70ba"
+      },
+      {
+        "file": "pravaah rules.json",
+        "sha256": "a0234aeadd5e4e06785a8f7f1444f8aa08c5844354af4b72e770534b14d39fa7"
+      },
+      {
+        "file": "cic rules.json",
+        "sha256": "017ce2991fe640357c5cfc50b7dd46a609c1de8223713d79507dcf6c32f51f14"
+      },
+      {
+        "file": "RBI's letter: the ad hoc call for data, a line added by a decision of the owner",
+        "sha256": null
+      }
+    ]
+  },
+  "effective": {
+    "from": "2026-04-01",
+    "until": null,
+    "verify": "The rules were read for the financial year from 1 April 2026. The day each Direction of 2026 came into force is not in the source files."
+  },
+  "layers": {
+    "UL": "Upper Layer",
+    "ML": "Middle Layer",
+    "BL": "Base Layer"
+  },
+  "categories": {
+    "CICC": "Core Investment Company",
+    "HFC": "Housing Finance Company",
+    "P2P": "Peer to Peer Lending Platform",
+    "SPD": "Standalone Primary Dealer",
+    "ICC": "Investment and Credit Company",
+    "MFIC": "Microfinance Institution",
+    "FAC": "Factor",
+    "NOF": "Non-Operative Financial Holding Company",
+    "AA": "Account Aggregator",
+    "MGC": "Mortgage Guarantee Company"
+  },
+  "creditCycles": [
+    {
+      "from": null,
+      "until": "2026-06-30",
+      "referenceDays": {
+        "W1": 9,
+        "W2": 15,
+        "W3": 23
+      },
+      "dueDays": {
+        "W1": 7,
+        "W2": 7,
+        "W3": 7,
+        "ME": 7
+      },
+      "notUsed": ["W1", "W3"],
+      "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025, para 10(2) before 1 July 2026"
+    },
+    {
+      "from": "2026-07-01",
+      "until": null,
+      "referenceDays": {
+        "W1": 9,
+        "W2": 16,
+        "W3": 23
+      },
+      "dueDays": {
+        "W1": 4,
+        "W2": 4,
+        "W3": 4,
+        "ME": 5
+      },
+      "notUsed": [],
+      "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), paras 9 and 10(2)"
+    }
+  ],
+  "books": [
+    {
+      "kind": "ret",
+      "model": "RET-M01",
+      "name": "RBI Supervisory Returns Tracker",
+      "answers": {
+        "PF": "Avails public funds",
+        "CUST": "Has customer interface"
+      },
+      "required": ["PF", "CUST"],
+      "outside": "HFC",
+      "items": [
+        {
+          "code": "DNBS01",
+          "name": "DNBS01 – Important Financial Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Upper Layer and Middle Layer NBFCs, except Core Investment Companies",
+          "test": "UL and not CICC or ML and not CICC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Assets and liabilities, profit and loss account, exposure to sensitive sectors, sectoral credit, asset classification, portfolio delinquency, foreign sources of funds"
+        },
+        {
+          "code": "DNBS02",
+          "name": "DNBS02 – Important Financial Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Base Layer NBFCs, except Peer to Peer Lending Platforms",
+          "test": "BL and not P2P",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Components of assets and liabilities, profit and loss account, and prudential norms"
+        },
+        {
+          "code": "DNBS03",
+          "name": "DNBS03 – Important Prudential Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Upper Layer NBFCs except Core Investment Companies; Middle Layer NBFCs except Core Investment Companies and Standalone Primary Dealers",
+          "test": "UL and not CICC or ML and not CICC and not SPD",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Prudential norms such as capital adequacy and provisioning"
+        },
+        {
+          "code": "DNBS04A",
+          "name": "DNBS04A – Short Term Dynamic Liquidity (STDL)",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Upper Layer; Middle Layer except Standalone Primary Dealers; Base Layer with asset size of ₹100 crore and above solely or at Group level (excluding NBFCs not availing public funds and not having any customer interface, NOFHCs, P2Ps, Account Aggregators and Mortgage Guarantee Companies)",
+          "test": "UL or ML and not SPD or BL and A100G and not NOPF and not NOF and not P2P and not AA and not MGC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Short-term dynamic liquidity: projected inflows and outflows"
+        },
+        {
+          "code": "DNBS04B",
+          "name": "DNBS04B – Structural Liquidity and Interest Rate Sensitivity",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days",
+          "where": "CIMS",
+          "who": "Same as DNBS04A",
+          "test": "UL or ML and not SPD or BL and A100G and not NOPF and not NOF and not P2P and not AA and not MGC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Asset liability mismatches by time bucket and interest rate sensitivity"
+        },
+        {
+          "code": "CRILC",
+          "name": "CRILC Main – Central Repository of Information on Large Credits (DNBS08)",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days",
+          "where": "CIMS",
+          "who": "Upper Layer and Middle Layer NBFCs except Core Investment Companies; Base Layer Investment and Credit Companies (except those not availing public funds and not having any customer interface), Microfinance Institutions and Factors having asset size of ₹500 crore and above",
+          "test": "UL and not CICC or ML and not CICC or BL and A500 and ICC and not NOPF or BL and A500 and MFIC or BL and A500 and FAC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Credit information of borrowers with aggregate fund-based and non-fund-based exposure of ₹5 crore and above; NIL return if there is none"
+        },
+        {
+          "code": "DNBS09",
+          "name": "DNBS09 – Return on Defaulted Borrowers (CRILC RDB)",
+          "type": "Periodic",
+          "periodicity": "W",
+          "rule": "week",
+          "days": 5,
+          "timeline": "On or before Wednesday of the following week",
+          "where": "CIMS",
+          "who": "Same as CRILC Main",
+          "test": "UL and not CICC or ML and not CICC or BL and A500 and ICC and not NOPF or BL and A500 and MFIC or BL and A500 and FAC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Large borrowers that moved into default and out of default during the week; NIL return if there is none"
+        },
+        {
+          "code": "DNBS10",
+          "name": "DNBS10 – Statutory Auditor Certificate (SAC)",
+          "type": "Periodic",
+          "periodicity": "Y",
+          "rule": "audit_report",
+          "days": 5,
+          "timeline": "Within 5 working days from the date of signing of the Auditor's report, but not later than 31 December of the same year",
+          "where": "CIMS",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Certificate based on the audited books of account for the preceding financial year; compiled, generated and filed by the Statutory Auditor using login credentials created by the NBFC"
+        },
+        {
+          "code": "DNBS11",
+          "name": "DNBS11 – CICs – Important Financial Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Core Investment Companies",
+          "test": "CICC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Assets and liabilities, profit and loss account, exposure to sensitive sectors, sectoral credit, asset classification, portfolio delinquency, foreign sources of funds"
+        },
+        {
+          "code": "DNBS12",
+          "name": "DNBS12 – CICs – Important Prudential Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Core Investment Companies",
+          "test": "CICC",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Adjusted Net Worth, provisioning, risk-weighted assets, investments in and advances to group companies and other NBFCs"
+        },
+        {
+          "code": "DNBS13",
+          "name": "DNBS13 – Overseas Investment Details",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "All NBFCs (NIL return if there is no overseas investment)",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Information on overseas investment; NIL return where there is none"
+        },
+        {
+          "code": "DNBS14",
+          "name": "DNBS14 – P2Ps – Important Financial and Prudential Parameters",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Peer to Peer Lending Platforms",
+          "test": "P2P",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Assets and liabilities, profit and loss account and prudential parameters of the platform"
+        },
+        {
+          "code": "LEF",
+          "name": "Large Exposure Framework return",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Upper Layer NBFCs",
+          "test": "UL",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "20 largest exposures to counterparties, exposures of 10 per cent or more of Tier 1 capital, other exposures and exempted exposures"
+        },
+        {
+          "code": "PDR3",
+          "name": "PDR III – Statement on Capital Adequacy",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Standalone Primary Dealers",
+          "test": "SPD",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Capital funds and risk-weighted assets for credit risk and market risk"
+        },
+        {
+          "code": "PDR4",
+          "name": "PDR IV – Statement on Select Financial and Balance Sheet Indicators",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 21,
+          "timeline": "Within 21 days",
+          "where": "CIMS",
+          "who": "Standalone Primary Dealers",
+          "test": "SPD",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Balance sheet data and profit and loss position"
+        },
+        {
+          "code": "STRESS",
+          "name": "Stress Test (Standalone Primary Dealers)",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days",
+          "where": "CIMS",
+          "who": "Standalone Primary Dealers",
+          "test": "SPD",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Assessment of market risk and liquidity aspects of market disturbances"
+        },
+        {
+          "code": "IRS",
+          "name": "IRS Test – Interest Rate Sensitivity Test (Standalone Primary Dealers)",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days",
+          "where": "CIMS",
+          "who": "Standalone Primary Dealers",
+          "test": "SPD",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Sensitivity of the entire portfolio to movements in interest rates"
+        },
+        {
+          "code": "FMR",
+          "name": "Fraud Monitoring Return (FMR) – NBFCs",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 14,
+          "timeline": "Within 14 days",
+          "where": "CIMS",
+          "who": "Upper Layer and Middle Layer NBFCs; Base Layer NBFCs having asset size of ₹500 crore and above",
+          "test": "UL or ML or BL and A500",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Report on actual frauds in the NBFC"
+        },
+        {
+          "code": "FUA",
+          "name": "FMR Update Application (FUA) – NBFCs",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "I",
+          "days": 0,
+          "timeline": "Immediate",
+          "where": "CIMS",
+          "who": "Same as FMR",
+          "test": "UL or ML or BL and A500",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Progress report on frauds; filed as and when any development occurs"
+        },
+        {
+          "code": "FMR4",
+          "name": "Fraud Monitoring Return 4 (FMR4 / RBR)",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days",
+          "where": "CIMS",
+          "who": "Same as FMR",
+          "test": "UL or ML or BL and A500",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Consolidated information on dacoities, robberies, theft and burglaries"
+        },
+        {
+          "code": "FORMA",
+          "name": "Form A Certificate – appointment of Statutory Auditor",
+          "type": "Periodic",
+          "periodicity": "Y",
+          "rule": "auditor_appointed",
+          "days": 1,
+          "timeline": "Within one month from the date of appointment of the Statutory Central Auditor / Statutory Auditor",
+          "where": "CIMS",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 21 to 23",
+          "what": "Information on appointment of the Statutory Central Auditor or Statutory Auditor in the format of the Statutory Audit Directions, 2026"
+        },
+        {
+          "code": "ADHOC",
+          "name": "Ad hoc call for data",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the day given in RBI's letter",
+          "where": "As RBI's letter says",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, paras 22 (note 2) and 25; RBI's letter",
+          "what": "The data RBI asked for",
+          "internalTarget": false,
+          "letter": true
+        }
+      ],
+      "calendar": [
+        {
+          "row": 7,
+          "code": "DNBS01",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 8,
+          "code": "DNBS01",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 9,
+          "code": "DNBS01",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 10,
+          "code": "DNBS01",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 11,
+          "code": "DNBS02",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 12,
+          "code": "DNBS02",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 13,
+          "code": "DNBS02",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 14,
+          "code": "DNBS02",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 15,
+          "code": "DNBS03",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 16,
+          "code": "DNBS03",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 17,
+          "code": "DNBS03",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 18,
+          "code": "DNBS03",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 19,
+          "code": "DNBS04A",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 20,
+          "code": "DNBS04A",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 21,
+          "code": "DNBS04A",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 22,
+          "code": "DNBS04A",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 23,
+          "code": "DNBS04B",
+          "period": 1,
+          "label": "April"
+        },
+        {
+          "row": 24,
+          "code": "DNBS04B",
+          "period": 2,
+          "label": "May"
+        },
+        {
+          "row": 25,
+          "code": "DNBS04B",
+          "period": 3,
+          "label": "June"
+        },
+        {
+          "row": 26,
+          "code": "DNBS04B",
+          "period": 4,
+          "label": "July"
+        },
+        {
+          "row": 27,
+          "code": "DNBS04B",
+          "period": 5,
+          "label": "August"
+        },
+        {
+          "row": 28,
+          "code": "DNBS04B",
+          "period": 6,
+          "label": "September"
+        },
+        {
+          "row": 29,
+          "code": "DNBS04B",
+          "period": 7,
+          "label": "October"
+        },
+        {
+          "row": 30,
+          "code": "DNBS04B",
+          "period": 8,
+          "label": "November"
+        },
+        {
+          "row": 31,
+          "code": "DNBS04B",
+          "period": 9,
+          "label": "December"
+        },
+        {
+          "row": 32,
+          "code": "DNBS04B",
+          "period": 10,
+          "label": "January"
+        },
+        {
+          "row": 33,
+          "code": "DNBS04B",
+          "period": 11,
+          "label": "February"
+        },
+        {
+          "row": 34,
+          "code": "DNBS04B",
+          "period": 12,
+          "label": "March"
+        },
+        {
+          "row": 35,
+          "code": "CRILC",
+          "period": 1,
+          "label": "April"
+        },
+        {
+          "row": 36,
+          "code": "CRILC",
+          "period": 2,
+          "label": "May"
+        },
+        {
+          "row": 37,
+          "code": "CRILC",
+          "period": 3,
+          "label": "June"
+        },
+        {
+          "row": 38,
+          "code": "CRILC",
+          "period": 4,
+          "label": "July"
+        },
+        {
+          "row": 39,
+          "code": "CRILC",
+          "period": 5,
+          "label": "August"
+        },
+        {
+          "row": 40,
+          "code": "CRILC",
+          "period": 6,
+          "label": "September"
+        },
+        {
+          "row": 41,
+          "code": "CRILC",
+          "period": 7,
+          "label": "October"
+        },
+        {
+          "row": 42,
+          "code": "CRILC",
+          "period": 8,
+          "label": "November"
+        },
+        {
+          "row": 43,
+          "code": "CRILC",
+          "period": 9,
+          "label": "December"
+        },
+        {
+          "row": 44,
+          "code": "CRILC",
+          "period": 10,
+          "label": "January"
+        },
+        {
+          "row": 45,
+          "code": "CRILC",
+          "period": 11,
+          "label": "February"
+        },
+        {
+          "row": 46,
+          "code": "CRILC",
+          "period": 12,
+          "label": "March"
+        },
+        {
+          "row": 47,
+          "code": "DNBS09",
+          "period": 1,
+          "label": "Week 1"
+        },
+        {
+          "row": 48,
+          "code": "DNBS09",
+          "period": 2,
+          "label": "Week 2"
+        },
+        {
+          "row": 49,
+          "code": "DNBS09",
+          "period": 3,
+          "label": "Week 3"
+        },
+        {
+          "row": 50,
+          "code": "DNBS09",
+          "period": 4,
+          "label": "Week 4"
+        },
+        {
+          "row": 51,
+          "code": "DNBS09",
+          "period": 5,
+          "label": "Week 5"
+        },
+        {
+          "row": 52,
+          "code": "DNBS09",
+          "period": 6,
+          "label": "Week 6"
+        },
+        {
+          "row": 53,
+          "code": "DNBS09",
+          "period": 7,
+          "label": "Week 7"
+        },
+        {
+          "row": 54,
+          "code": "DNBS09",
+          "period": 8,
+          "label": "Week 8"
+        },
+        {
+          "row": 55,
+          "code": "DNBS09",
+          "period": 9,
+          "label": "Week 9"
+        },
+        {
+          "row": 56,
+          "code": "DNBS09",
+          "period": 10,
+          "label": "Week 10"
+        },
+        {
+          "row": 57,
+          "code": "DNBS09",
+          "period": 11,
+          "label": "Week 11"
+        },
+        {
+          "row": 58,
+          "code": "DNBS09",
+          "period": 12,
+          "label": "Week 12"
+        },
+        {
+          "row": 59,
+          "code": "DNBS09",
+          "period": 13,
+          "label": "Week 13"
+        },
+        {
+          "row": 60,
+          "code": "DNBS09",
+          "period": 14,
+          "label": "Week 14"
+        },
+        {
+          "row": 61,
+          "code": "DNBS09",
+          "period": 15,
+          "label": "Week 15"
+        },
+        {
+          "row": 62,
+          "code": "DNBS09",
+          "period": 16,
+          "label": "Week 16"
+        },
+        {
+          "row": 63,
+          "code": "DNBS09",
+          "period": 17,
+          "label": "Week 17"
+        },
+        {
+          "row": 64,
+          "code": "DNBS09",
+          "period": 18,
+          "label": "Week 18"
+        },
+        {
+          "row": 65,
+          "code": "DNBS09",
+          "period": 19,
+          "label": "Week 19"
+        },
+        {
+          "row": 66,
+          "code": "DNBS09",
+          "period": 20,
+          "label": "Week 20"
+        },
+        {
+          "row": 67,
+          "code": "DNBS09",
+          "period": 21,
+          "label": "Week 21"
+        },
+        {
+          "row": 68,
+          "code": "DNBS09",
+          "period": 22,
+          "label": "Week 22"
+        },
+        {
+          "row": 69,
+          "code": "DNBS09",
+          "period": 23,
+          "label": "Week 23"
+        },
+        {
+          "row": 70,
+          "code": "DNBS09",
+          "period": 24,
+          "label": "Week 24"
+        },
+        {
+          "row": 71,
+          "code": "DNBS09",
+          "period": 25,
+          "label": "Week 25"
+        },
+        {
+          "row": 72,
+          "code": "DNBS09",
+          "period": 26,
+          "label": "Week 26"
+        },
+        {
+          "row": 73,
+          "code": "DNBS09",
+          "period": 27,
+          "label": "Week 27"
+        },
+        {
+          "row": 74,
+          "code": "DNBS09",
+          "period": 28,
+          "label": "Week 28"
+        },
+        {
+          "row": 75,
+          "code": "DNBS09",
+          "period": 29,
+          "label": "Week 29"
+        },
+        {
+          "row": 76,
+          "code": "DNBS09",
+          "period": 30,
+          "label": "Week 30"
+        },
+        {
+          "row": 77,
+          "code": "DNBS09",
+          "period": 31,
+          "label": "Week 31"
+        },
+        {
+          "row": 78,
+          "code": "DNBS09",
+          "period": 32,
+          "label": "Week 32"
+        },
+        {
+          "row": 79,
+          "code": "DNBS09",
+          "period": 33,
+          "label": "Week 33"
+        },
+        {
+          "row": 80,
+          "code": "DNBS09",
+          "period": 34,
+          "label": "Week 34"
+        },
+        {
+          "row": 81,
+          "code": "DNBS09",
+          "period": 35,
+          "label": "Week 35"
+        },
+        {
+          "row": 82,
+          "code": "DNBS09",
+          "period": 36,
+          "label": "Week 36"
+        },
+        {
+          "row": 83,
+          "code": "DNBS09",
+          "period": 37,
+          "label": "Week 37"
+        },
+        {
+          "row": 84,
+          "code": "DNBS09",
+          "period": 38,
+          "label": "Week 38"
+        },
+        {
+          "row": 85,
+          "code": "DNBS09",
+          "period": 39,
+          "label": "Week 39"
+        },
+        {
+          "row": 86,
+          "code": "DNBS09",
+          "period": 40,
+          "label": "Week 40"
+        },
+        {
+          "row": 87,
+          "code": "DNBS09",
+          "period": 41,
+          "label": "Week 41"
+        },
+        {
+          "row": 88,
+          "code": "DNBS09",
+          "period": 42,
+          "label": "Week 42"
+        },
+        {
+          "row": 89,
+          "code": "DNBS09",
+          "period": 43,
+          "label": "Week 43"
+        },
+        {
+          "row": 90,
+          "code": "DNBS09",
+          "period": 44,
+          "label": "Week 44"
+        },
+        {
+          "row": 91,
+          "code": "DNBS09",
+          "period": 45,
+          "label": "Week 45"
+        },
+        {
+          "row": 92,
+          "code": "DNBS09",
+          "period": 46,
+          "label": "Week 46"
+        },
+        {
+          "row": 93,
+          "code": "DNBS09",
+          "period": 47,
+          "label": "Week 47"
+        },
+        {
+          "row": 94,
+          "code": "DNBS09",
+          "period": 48,
+          "label": "Week 48"
+        },
+        {
+          "row": 95,
+          "code": "DNBS09",
+          "period": 49,
+          "label": "Week 49"
+        },
+        {
+          "row": 96,
+          "code": "DNBS09",
+          "period": 50,
+          "label": "Week 50"
+        },
+        {
+          "row": 97,
+          "code": "DNBS09",
+          "period": 51,
+          "label": "Week 51"
+        },
+        {
+          "row": 98,
+          "code": "DNBS09",
+          "period": 52,
+          "label": "Week 52"
+        },
+        {
+          "row": 99,
+          "code": "DNBS09",
+          "period": 53,
+          "label": "Week 53"
+        },
+        {
+          "row": 100,
+          "code": "DNBS10",
+          "period": 1,
+          "label": "Year"
+        },
+        {
+          "row": 101,
+          "code": "DNBS11",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 102,
+          "code": "DNBS11",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 103,
+          "code": "DNBS11",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 104,
+          "code": "DNBS11",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 105,
+          "code": "DNBS12",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 106,
+          "code": "DNBS12",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 107,
+          "code": "DNBS12",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 108,
+          "code": "DNBS12",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 109,
+          "code": "DNBS13",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 110,
+          "code": "DNBS13",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 111,
+          "code": "DNBS13",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 112,
+          "code": "DNBS13",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 113,
+          "code": "DNBS14",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 114,
+          "code": "DNBS14",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 115,
+          "code": "DNBS14",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 116,
+          "code": "DNBS14",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 117,
+          "code": "LEF",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 118,
+          "code": "LEF",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 119,
+          "code": "LEF",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 120,
+          "code": "LEF",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 121,
+          "code": "PDR3",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 122,
+          "code": "PDR3",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 123,
+          "code": "PDR3",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 124,
+          "code": "PDR3",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 125,
+          "code": "PDR4",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 126,
+          "code": "PDR4",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 127,
+          "code": "PDR4",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 128,
+          "code": "PDR4",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 129,
+          "code": "STRESS",
+          "period": 1,
+          "label": "April"
+        },
+        {
+          "row": 130,
+          "code": "STRESS",
+          "period": 2,
+          "label": "May"
+        },
+        {
+          "row": 131,
+          "code": "STRESS",
+          "period": 3,
+          "label": "June"
+        },
+        {
+          "row": 132,
+          "code": "STRESS",
+          "period": 4,
+          "label": "July"
+        },
+        {
+          "row": 133,
+          "code": "STRESS",
+          "period": 5,
+          "label": "August"
+        },
+        {
+          "row": 134,
+          "code": "STRESS",
+          "period": 6,
+          "label": "September"
+        },
+        {
+          "row": 135,
+          "code": "STRESS",
+          "period": 7,
+          "label": "October"
+        },
+        {
+          "row": 136,
+          "code": "STRESS",
+          "period": 8,
+          "label": "November"
+        },
+        {
+          "row": 137,
+          "code": "STRESS",
+          "period": 9,
+          "label": "December"
+        },
+        {
+          "row": 138,
+          "code": "STRESS",
+          "period": 10,
+          "label": "January"
+        },
+        {
+          "row": 139,
+          "code": "STRESS",
+          "period": 11,
+          "label": "February"
+        },
+        {
+          "row": 140,
+          "code": "STRESS",
+          "period": 12,
+          "label": "March"
+        },
+        {
+          "row": 141,
+          "code": "IRS",
+          "period": 1,
+          "label": "April"
+        },
+        {
+          "row": 142,
+          "code": "IRS",
+          "period": 2,
+          "label": "May"
+        },
+        {
+          "row": 143,
+          "code": "IRS",
+          "period": 3,
+          "label": "June"
+        },
+        {
+          "row": 144,
+          "code": "IRS",
+          "period": 4,
+          "label": "July"
+        },
+        {
+          "row": 145,
+          "code": "IRS",
+          "period": 5,
+          "label": "August"
+        },
+        {
+          "row": 146,
+          "code": "IRS",
+          "period": 6,
+          "label": "September"
+        },
+        {
+          "row": 147,
+          "code": "IRS",
+          "period": 7,
+          "label": "October"
+        },
+        {
+          "row": 148,
+          "code": "IRS",
+          "period": 8,
+          "label": "November"
+        },
+        {
+          "row": 149,
+          "code": "IRS",
+          "period": 9,
+          "label": "December"
+        },
+        {
+          "row": 150,
+          "code": "IRS",
+          "period": 10,
+          "label": "January"
+        },
+        {
+          "row": 151,
+          "code": "IRS",
+          "period": 11,
+          "label": "February"
+        },
+        {
+          "row": 152,
+          "code": "IRS",
+          "period": 12,
+          "label": "March"
+        },
+        {
+          "row": 153,
+          "code": "FMR4",
+          "period": 1,
+          "label": "Quarter 1"
+        },
+        {
+          "row": 154,
+          "code": "FMR4",
+          "period": 2,
+          "label": "Quarter 2"
+        },
+        {
+          "row": 155,
+          "code": "FMR4",
+          "period": 3,
+          "label": "Quarter 3"
+        },
+        {
+          "row": 156,
+          "code": "FMR4",
+          "period": 4,
+          "label": "Quarter 4"
+        },
+        {
+          "row": 157,
+          "code": "FORMA",
+          "period": 1,
+          "label": "Year"
+        }
+      ],
+      "submissions": [],
+      "outcomes": [],
+      "closed": [],
+      "approved": []
+    },
+    {
+      "kind": "daksh",
+      "model": "RET-M02",
+      "name": "DAKSH Submissions Tracker",
+      "answers": {
+        "DEP": "Accepts public deposits",
+        "PF": "Avails public funds",
+        "CUST": "Has customer interface",
+        "CARD": "Issues credit cards",
+        "PPI": "Issues prepaid payment instruments"
+      },
+      "required": ["PF", "CUST", "DEP"],
+      "outside": null,
+      "items": [
+        {
+          "code": "NOMQ",
+          "name": "Progress on nomination coverage of deposit accounts",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "target",
+          "days": 15,
+          "timeline": "Quarterly; the Directions give no date – internal target of 15 days after the quarter",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "Deposit-taking NBFCs",
+          "test": "DEP",
+          "source": "RBI (NBFCs – Miscellaneous) Supervisory Directions, 2026, para 12",
+          "what": "Number of deposit accounts, accounts with nomination, coverage ratio and the steps taken; reported to the Senior Supervisory Manager",
+          "internalTarget": true
+        },
+        {
+          "code": "CYB",
+          "name": "Cyber incident report to RBI",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "H",
+          "days": 6,
+          "timeline": "Within six hours of detection",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "Base Layer NBFCs with asset size of ₹500 crore and above; Middle Layer and above (other than Core Investment Companies)",
+          "test": "BL and A500 or ML and not CICC or UL and not CICC",
+          "source": "RBI (NBFCs – Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions, 2026, paras 28 and 141",
+          "what": "Incident details in the DAKSH cyber incident template: date and time of detection, systems affected, impact, containment",
+          "internalTarget": false
+        },
+        {
+          "code": "CERT",
+          "name": "Cyber incident report to CERT-In",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "H",
+          "days": 6,
+          "timeline": "Within six hours of noticing the incident",
+          "where": "CERT-In (incident@cert-in.org.in)",
+          "who": "All companies",
+          "test": "TRUE",
+          "source": "CERT-In Directions of 28 April 2022 under section 70B(6) of the Information Technology Act, 2000; RBI (NBFCs – Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions, 2026, para 141",
+          "what": "Incident report in the CERT-In format",
+          "internalTarget": false
+        },
+        {
+          "code": "CYBF",
+          "name": "Follow-up on a cyber incident (root cause analysis, closure report)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the date given by RBI",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "Same as the cyber incident report",
+          "test": "BL and A500 or ML and not CICC or UL and not CICC",
+          "source": "RBI (NBFCs – Cybersecurity, Technology: Risk, Resilience and Assurance Framework) Directions, 2026, paras 28, 140 and 141",
+          "what": "Root cause analysis, forensic findings, corrective and preventive action",
+          "internalTarget": false
+        },
+        {
+          "code": "INSP",
+          "name": "Compliance to an inspection report or supervisory letter",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the date given by RBI",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "All companies inspected or written to by the Department of Supervision",
+          "test": "TRUE",
+          "source": "RBI press release of 6 October 2022 on the launch of DAKSH (compliance monitoring through the portal); the date is in the RBI communication",
+          "what": "Para-wise compliance with evidence, approved by the Board or its committee where RBI so requires",
+          "internalTarget": false
+        },
+        {
+          "code": "RMP",
+          "name": "Risk Mitigation Plan or Monitorable Action Plan – milestone",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the milestone date agreed with RBI",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "Companies given such a plan",
+          "test": "TRUE",
+          "source": "RBI communication to the company; DAKSH compliance monitoring",
+          "what": "Status of each action point with evidence",
+          "internalTarget": false
+        },
+        {
+          "code": "ADHOC",
+          "name": "Information or data called for by RBI through DAKSH",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the date given by RBI",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "All companies",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Supervisory Returns) Directions, 2026, para 25 (ad hoc returns); RBI communication",
+          "what": "The information asked for",
+          "internalTarget": false
+        },
+        {
+          "code": "PFR",
+          "name": "Payment fraud report (Central Payments Fraud Information Registry)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 7,
+          "timeline": "Within seven calendar days from the date of reporting by the customer or the date of detection",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "Credit card issuing NBFCs and non-bank issuers of prepaid payment instruments",
+          "test": "CARD or PPI",
+          "source": "RBI circular RBI/2022-23/158 CO.DPSS.OVRST.No.S1619/06-08-005/2022-2023 dated 26 December 2022",
+          "what": "Payment fraud particulars in the reporting format of the circular, including attempted frauds",
+          "internalTarget": false
+        },
+        {
+          "code": "USER",
+          "name": "Change of DAKSH administrator or users",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "Internal target date",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "All companies",
+          "test": "TRUE",
+          "source": "DAKSH user management (operational)",
+          "what": "Request for creation, change or disabling of users",
+          "internalTarget": false
+        },
+        {
+          "code": "OTHER",
+          "name": "Other submission on DAKSH",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "By the date given",
+          "where": "DAKSH portal (daksh.rbi.org.in)",
+          "who": "All companies",
+          "test": "TRUE",
+          "source": "RBI communication",
+          "what": "As asked",
+          "internalTarget": false
+        }
+      ],
+      "calendar": [
+        {
+          "row": 7,
+          "code": "NOMQ",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 8,
+          "code": "NOMQ",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 9,
+          "code": "NOMQ",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 10,
+          "code": "NOMQ",
+          "period": 4,
+          "label": null
+        }
+      ],
+      "submissions": [],
+      "outcomes": [
+        "Open with RBI",
+        "Further information sought by RBI",
+        "Reply under preparation",
+        "Closed by RBI"
+      ],
+      "closed": ["Closed by RBI"],
+      "approved": []
+    },
+    {
+      "kind": "pravaah",
+      "model": "RET-M03",
+      "name": "PRAVAAH Applications and Regulatory Intimations Tracker",
+      "answers": {
+        "DEP": "Accepts public deposits",
+        "PF": "Avails public funds",
+        "CUST": "Has customer interface",
+        "DL": "Lends through digital lending apps or lending service providers",
+        "LAS": "Lends against listed shares",
+        "SECO": "Originates securitisation transactions",
+        "SNFA": "Acquires non-financial assets in settlement of dues",
+        "DIV": "Declares or proposes to declare dividend",
+        "IO": "Required to have an Internal Ombudsman",
+        "CCO": "Required to have a Chief Compliance Officer",
+        "FEMA": "Has or plans overseas investment, subsidiary, joint venture or office"
+      },
+      "required": ["PF", "CUST", "DEP"],
+      "outside": null,
+      "items": [
+        {
+          "code": "DIRQ",
+          "name": "Statement on change of directors with the certificate of the Managing Director / CEO on fit and proper criteria",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "days",
+          "days": 15,
+          "timeline": "Within 15 days of the close of the quarter; the March statement is certified by the auditors",
+          "where": "Regional Office, Department of Supervision (letter or e-mail, as advised by the Regional Office)",
+          "who": "All NBFCs (Housing Finance Companies send it to the National Housing Bank)",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Governance) Directions, para 14",
+          "what": "Statement of changes in directors during the quarter; certificate of the Managing Director / CEO; auditor's certificate for the March quarter",
+          "internalTarget": false
+        },
+        {
+          "code": "RELH",
+          "name": "Data on relief measures in areas affected by natural calamities (NIL statement where none)",
+          "type": "Periodic",
+          "periodicity": "H",
+          "rule": "days",
+          "days": 30,
+          "timeline": "Half-yearly, within 30 days from the end of the half-year (30 September and 31 March)",
+          "where": "CIMS portal (cims.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Resolution of Stressed Assets) Directions, paras 122Q and 122R",
+          "what": "Relief measures extended during the half-year in the CIMS format; NIL statement where none",
+          "internalTarget": false
+        },
+        {
+          "code": "SECQ",
+          "name": "Details of securitisation transactions undertaken and securitisation notes issued",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "target",
+          "days": 21,
+          "timeline": "Quarterly; the format and date are to be communicated by RBI – internal target of 21 days",
+          "where": "Reserve Bank, as communicated",
+          "who": "Originators of securitisation transactions",
+          "test": "SECO",
+          "source": "RBI (NBFCs – Securitisation Transactions) Directions, para 115",
+          "what": "Transactions undertaken in the quarter and notes issued",
+          "internalTarget": true
+        },
+        {
+          "code": "LASQ",
+          "name": "Shares pledged in favour of the company by borrowers (report to stock exchanges)",
+          "type": "Periodic",
+          "periodicity": "Q",
+          "rule": "target",
+          "days": 21,
+          "timeline": "Quarterly; no date in the Directions – internal target of 21 days",
+          "where": "Stock exchanges, on-line",
+          "who": "NBFCs with asset size of ₹100 crore and above lending against listed shares",
+          "test": "LAS and A100",
+          "source": "RBI (NBFCs – Credit Facilities) Directions, 2025, para 106(2)(ii) and Annex-III",
+          "what": "Information on shares pledged, in the format of Annex-III",
+          "internalTarget": true
+        },
+        {
+          "code": "ACQ",
+          "name": "Prior approval – takeover or acquisition of control, or change in shareholding of 26 per cent or more",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before the change; apply with the documents of para 7",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Acquisition of Shareholding or Control) Directions, paras 6 and 7",
+          "what": "Application on letter head; information on proposed shareholders and directors; sources of funds; declarations; bankers' reports",
+          "internalTarget": false
+        },
+        {
+          "code": "MGT",
+          "name": "Prior approval – change in management resulting in change of more than 30 per cent of directors (excluding independent directors)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before the change",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Governance) Directions, paras 10 and 11",
+          "what": "Application on letter head with information on the proposed directors and declarations",
+          "internalTarget": false
+        },
+        {
+          "code": "PN",
+          "name": "Public notice before transfer of ownership or control",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "B",
+          "days": 30,
+          "timeline": "At least 30 days before effecting the transfer, after the prior permission of RBI",
+          "where": "One leading national and one leading local vernacular newspaper",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Acquisition of Shareholding or Control) Directions, paras 8 and 9",
+          "what": "Public notice by the company and the transferee, stating the intention, the particulars of the transferee and the reasons",
+          "internalTarget": false
+        },
+        {
+          "code": "NAME",
+          "name": "No objection for change of name, and fresh Certificate of Registration after the change",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before the change of name",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "PRAVAAH list of forms as on 28 April 2025, forms 29 and 30",
+          "what": "Board resolution; reasons; after approval of the Registrar of Companies, the original Certificate of Registration for the fresh certificate",
+          "internalTarget": false
+        },
+        {
+          "code": "ROS",
+          "name": "Shifting of registered office from the jurisdiction of one Regional Office to another",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before shifting",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "PRAVAAH list of forms as on 28 April 2025, form 32",
+          "what": "Board and shareholder resolutions; reasons; new address",
+          "internalTarget": false
+        },
+        {
+          "code": "CONV",
+          "name": "Conversion of category or additional registration (deposit-taking to non-deposit-taking; Investment and Credit Company to Factor; other conversion)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before commencing the new activity",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Miscellaneous) Directions, paras 38 and 39; PRAVAAH list of forms as on 28 April 2025, forms 28, 69 and 70",
+          "what": "Application with the documents for new registration in the category and the original Certificate of Registration",
+          "internalTarget": false
+        },
+        {
+          "code": "TYPE1",
+          "name": "Registration as Type I NBFC, or deregistration",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "As provided in para 38A",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "NBFCs not availing public funds and not having customer interface",
+          "test": "not PF and not CUST",
+          "source": "RBI (NBFCs – Scale Based Regulation / Registration) Directions, para 38A",
+          "what": "Application on letter head with the documents of para 38A(2)",
+          "internalTarget": false
+        },
+        {
+          "code": "AMAL",
+          "name": "No objection or approval before a scheme of amalgamation is filed",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before approaching the Tribunal",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Voluntary Amalgamation) Directions, Chapter II; PRAVAAH list of forms as on 28 April 2025, form 26",
+          "what": "Draft scheme; valuation; Board resolutions; information on the entities",
+          "internalTarget": false
+        },
+        {
+          "code": "OSEAS",
+          "name": "Prior approval – overseas subsidiary, joint venture, investment or representative office",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before the investment or opening",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "NBFCs with overseas plans",
+          "test": "FEMA",
+          "source": "RBI (NBFCs – Undertaking of Financial Services) Directions, para 16; RBI (NBFCs – Branch Authorisation) Directions, para 13",
+          "what": "Application with compliance to the general and specific conditions",
+          "internalTarget": false
+        },
+        {
+          "code": "CICO",
+          "name": "Core Investment Company – report of overseas investment in the non-financial sector",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 30,
+          "timeline": "Within 30 days of the investment",
+          "where": "Regional Office, Department of Supervision (letter or e-mail, as advised by the Regional Office)",
+          "who": "Core Investment Companies",
+          "test": "CICC",
+          "source": "RBI (NBFCs – Undertaking of Financial Services) Directions, para 21",
+          "what": "Report in the stipulated format",
+          "internalTarget": false
+        },
+        {
+          "code": "IDF",
+          "name": "Prior approval to sponsor an Infrastructure Debt Fund – Mutual Fund",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before sponsoring",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "Eligible NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Miscellaneous) Directions, paras 62 and 63",
+          "what": "Application showing the eligibility criteria",
+          "internalTarget": false
+        },
+        {
+          "code": "BRC",
+          "name": "Public notice of closure of a branch or office",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "B",
+          "days": 90,
+          "timeline": "At least three months before the date of closure",
+          "where": "One leading national and one leading local vernacular newspaper",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Branch Authorisation) Directions, para 11",
+          "what": "Public notice stating the purpose and the arrangements to service depositors and customers",
+          "internalTarget": false
+        },
+        {
+          "code": "BRI",
+          "name": "Deposit-taking NBFC – intimation of the closure notice",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 7,
+          "timeline": "Within seven days of publication of the notice",
+          "where": "Regional Office of RBI",
+          "who": "Deposit-taking NBFCs",
+          "test": "DEP",
+          "source": "RBI (NBFCs – Branch Authorisation) Directions, para 12",
+          "what": "Intimation with a copy of the notice",
+          "internalTarget": false
+        },
+        {
+          "code": "ADDR",
+          "name": "Change of address, telephone or fax numbers of the registered or corporate office",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "M",
+          "days": 1,
+          "timeline": "Not later than one month from the change",
+          "where": "Regional Office, Department of Supervision, and Department of Regulation, Central Office",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Miscellaneous) Directions, para 6",
+          "what": "Letter with the new particulars",
+          "internalTarget": false
+        },
+        {
+          "code": "RATE",
+          "name": "Upgrade or downgrade of the rating of a financial product",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 15,
+          "timeline": "Within fifteen days of the change in rating",
+          "where": "Regional Office of RBI",
+          "who": "NBFCs with asset size of ₹100 crore and above",
+          "test": "A100",
+          "source": "RBI (NBFCs – Miscellaneous) Directions, para 20",
+          "what": "Letter with the rating rationale",
+          "internalTarget": false
+        },
+        {
+          "code": "DRATE",
+          "name": "Deposit-taking NBFC – upgrade or downgrade of credit rating",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "W",
+          "days": 15,
+          "timeline": "Within fifteen working days of being so rated",
+          "where": "Reserve Bank, in writing",
+          "who": "Deposit-taking NBFCs",
+          "test": "DEP",
+          "source": "RBI (NBFCs – Acceptance of Public Deposits) Directions, paras 13 and 18",
+          "what": "Letter; where the rating falls below the minimum investment grade, the position under para 18",
+          "internalTarget": false
+        },
+        {
+          "code": "ABS",
+          "name": "Deposit-taking NBFC – audited balance sheet, profit and loss account and reports",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 15,
+          "timeline": "Within fifteen days of the general meeting",
+          "where": "Reserve Bank",
+          "who": "NBFCs accepting or holding public deposits",
+          "test": "DEP",
+          "source": "RBI (NBFCs – Acceptance of Public Deposits) Directions, para 60",
+          "what": "Audited financial statements as passed in general meeting with the reports",
+          "internalTarget": false
+        },
+        {
+          "code": "DIVR",
+          "name": "Report of dividend declared",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 14,
+          "timeline": "Within a fortnight after declaration of dividend",
+          "where": "Regional Office, Department of Supervision (letter or e-mail, as advised by the Regional Office)",
+          "who": "NBFCs declaring dividend (other than Standalone Primary Dealers)",
+          "test": "DIV",
+          "source": "RBI (NBFCs – Declaration of Dividend) Directions, para 13 and Annex I",
+          "what": "Details of dividend declared in the format of Annex I",
+          "internalTarget": false
+        },
+        {
+          "code": "SAL",
+          "name": "Report of serious lapses or negligence of the statutory auditors",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "M",
+          "days": 2,
+          "timeline": "Within two months from completion of the annual audit",
+          "where": "Department of Supervision, RBI",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Statutory Audit) Directions, 2026, para 8",
+          "what": "Report approved or recommended by the Board or Audit Committee",
+          "internalTarget": false
+        },
+        {
+          "code": "SAR",
+          "name": "Removal of the statutory auditors before completion of the term",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "M",
+          "days": 1,
+          "timeline": "Within a month of the decision",
+          "where": "Department of Supervision, RBI",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Statutory Audit) Directions, 2026, para 23",
+          "what": "Intimation with reasons and justification",
+          "internalTarget": false
+        },
+        {
+          "code": "CCO",
+          "name": "Prior intimation of appointment, premature transfer, resignation, early retirement or removal of the Chief Compliance Officer",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "P",
+          "days": 0,
+          "timeline": "Before the change",
+          "where": "Senior Supervisory Manager, Department of Supervision",
+          "who": "NBFCs required to have a Chief Compliance Officer",
+          "test": "CCO",
+          "source": "RBI (NBFCs – Compliance Function) Directions, para 29",
+          "what": "Intimation with the details and declaration",
+          "internalTarget": false
+        },
+        {
+          "code": "IOA",
+          "name": "Details of the Internal Ombudsman or Deputy Internal Ombudsman appointed",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "W",
+          "days": 5,
+          "timeline": "Within five working days of appointment",
+          "where": "Consumer Education and Protection Department, Central Office (iocepd@rbi.org.in)",
+          "who": "NBFCs required to have an Internal Ombudsman",
+          "test": "IO",
+          "source": "RBI (NBFCs – Internal Ombudsman) Directions, para 16",
+          "what": "Details in the format of para 16",
+          "internalTarget": false
+        },
+        {
+          "code": "DLA",
+          "name": "Digital lending apps – report or update of the list",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "I",
+          "days": 0,
+          "timeline": "As and when an app is deployed or an engagement ceases; shown as the same day",
+          "where": "CIMS portal (cims.rbi.org.in)",
+          "who": "NBFCs lending through digital lending apps",
+          "test": "DL",
+          "source": "RBI (NBFCs – Credit Facilities) Directions, 2025, para 18",
+          "what": "List of apps in the format of Annex-I, certified by the Chief Compliance Officer or designated official",
+          "internalTarget": false
+        },
+        {
+          "code": "SNFA",
+          "name": "Specified non-financial assets acquired – details",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "No date in the Directions – internal target date",
+          "where": "CIMS portal (cims.rbi.org.in)",
+          "who": "NBFCs acquiring non-financial assets in settlement of dues",
+          "test": "SNFA",
+          "source": "RBI (NBFCs – Resolution of Stressed Assets) Directions, para 138O and Annex-II",
+          "what": "Details in the formats of Annex-II",
+          "internalTarget": false
+        },
+        {
+          "code": "GEN",
+          "name": "Other application or reference (General Purpose Application)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "Internal target date",
+          "where": "PRAVAAH portal (pravaah.rbi.org.in)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "PRAVAAH list of forms as on 28 April 2025, form 149",
+          "what": "As the matter requires",
+          "internalTarget": false
+        }
+      ],
+      "calendar": [
+        {
+          "row": 7,
+          "code": "DIRQ",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 8,
+          "code": "DIRQ",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 9,
+          "code": "DIRQ",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 10,
+          "code": "DIRQ",
+          "period": 4,
+          "label": null
+        },
+        {
+          "row": 11,
+          "code": "RELH",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 12,
+          "code": "RELH",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 13,
+          "code": "SECQ",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 14,
+          "code": "SECQ",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 15,
+          "code": "SECQ",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 16,
+          "code": "SECQ",
+          "period": 4,
+          "label": null
+        },
+        {
+          "row": 17,
+          "code": "LASQ",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 18,
+          "code": "LASQ",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 19,
+          "code": "LASQ",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 20,
+          "code": "LASQ",
+          "period": 4,
+          "label": null
+        }
+      ],
+      "submissions": [],
+      "outcomes": [
+        "Request Submitted",
+        "In Process",
+        "Referred back for Additional Information",
+        "Application Approved",
+        "Application Returned",
+        "Application Rejected",
+        "Intimation acknowledged"
+      ],
+      "closed": [
+        "Application Approved",
+        "Application Returned",
+        "Application Rejected",
+        "Intimation acknowledged"
+      ],
+      "approved": ["Application Approved"]
+    },
+    {
+      "kind": "cic",
+      "model": "RET-M04",
+      "name": "Credit Information Reporting Tracker",
+      "answers": {
+        "DEP": "Accepts public deposits",
+        "PF": "Avails public funds",
+        "CUST": "Has customer interface",
+        "CONSUMER": "Reports the consumer segment",
+        "COMMERCIAL": "Reports the commercial segment",
+        "MFI": "Reports the microfinance segment",
+        "SARFAESI": "Takes possession of secured assets under the SARFAESI Act, 2002"
+      },
+      "required": ["PF", "CUST", "DEP"],
+      "outside": null,
+      "items": [
+        {
+          "code": "SUBC",
+          "name": "Data submission – consumer segment",
+          "type": "Periodic",
+          "periodicity": "C",
+          "rule": "cycle",
+          "days": 0,
+          "timeline": "As on the 9th, 16th and 23rd within four calendar days (incremental file); as on the last day of the month by the 5th of the next month (full file). Before 1 July 2026: as on the 15th and the last day, within seven calendar days",
+          "where": "All four credit information companies",
+          "who": "NBFCs with accounts in the segment",
+          "test": "CONSUMER",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), paras 9 and 10(2)",
+          "what": "Data file in the Uniform Credit Reporting Format of the segment",
+          "internalTarget": false
+        },
+        {
+          "code": "SUBM",
+          "name": "Data submission – commercial segment",
+          "type": "Periodic",
+          "periodicity": "C",
+          "rule": "cycle",
+          "days": 0,
+          "timeline": "As on the 9th, 16th and 23rd within four calendar days (incremental file); as on the last day of the month by the 5th of the next month (full file). Before 1 July 2026: as on the 15th and the last day, within seven calendar days",
+          "where": "All four credit information companies",
+          "who": "NBFCs with accounts in the segment",
+          "test": "COMMERCIAL",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), paras 9 and 10(2)",
+          "what": "Data file in the Uniform Credit Reporting Format of the segment",
+          "internalTarget": false
+        },
+        {
+          "code": "SUBF",
+          "name": "Data submission – microfinance segment",
+          "type": "Periodic",
+          "periodicity": "C",
+          "rule": "cycle",
+          "days": 0,
+          "timeline": "As on the 9th, 16th and 23rd within four calendar days (incremental file); as on the last day of the month by the 5th of the next month (full file). Before 1 July 2026: as on the 15th and the last day, within seven calendar days",
+          "where": "All four credit information companies",
+          "who": "NBFCs with accounts in the segment",
+          "test": "MFI",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), paras 9 and 10(2)",
+          "what": "Data file in the Uniform Credit Reporting Format of the segment",
+          "internalTarget": false
+        },
+        {
+          "code": "LDM",
+          "name": "List of large defaulters (suit-filed accounts, and non-suit-filed accounts classified as doubtful or loss)",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "target",
+          "days": 5,
+          "timeline": "At monthly intervals; no date in the Directions – internal target of 5 days, with the month-end file",
+          "where": "All four credit information companies",
+          "who": "Middle Layer and above",
+          "test": "ML or UL",
+          "source": "RBI (NBFCs – Treatment of Wilful Defaulters and Large Defaulters) Directions, 2025 (updated 1 July 2026), para 11 and Annex I",
+          "what": "Lists in the format of Annex I; threshold of ₹1 crore including unapplied interest",
+          "internalTarget": true
+        },
+        {
+          "code": "WDM",
+          "name": "List of wilful defaulters (suit-filed and non-suit-filed accounts)",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "target",
+          "days": 5,
+          "timeline": "At monthly intervals; no date in the Directions – internal target of 5 days, with the month-end file",
+          "where": "All four credit information companies",
+          "who": "Middle Layer and above",
+          "test": "ML or UL",
+          "source": "RBI (NBFCs – Treatment of Wilful Defaulters and Large Defaulters) Directions, 2025 (updated 1 July 2026), para 12 and Annex II",
+          "what": "Lists in the format of Annex II; threshold of ₹25 lakh",
+          "internalTarget": true
+        },
+        {
+          "code": "DQI",
+          "name": "Half-yearly review of the Data Quality Index placed before top management",
+          "type": "Periodic",
+          "periodicity": "H",
+          "rule": "months",
+          "days": 2,
+          "timeline": "Within two months from the end of the half-year",
+          "where": "Top management of the company (internal)",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 17",
+          "what": "Report of issues identified and corrective steps taken, for the consumer, commercial and microfinance segments",
+          "internalTarget": false
+        },
+        {
+          "code": "SARM",
+          "name": "Website list of secured assets possessed under the SARFAESI Act, 2002 – monthly update",
+          "type": "Periodic",
+          "periodicity": "M",
+          "rule": "target",
+          "days": 7,
+          "timeline": "Updated on a monthly basis; internal target of 7 days",
+          "where": "Website of the company",
+          "who": "Secured creditors that take possession under the SARFAESI Act, 2002",
+          "test": "SARFAESI",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 21 and Annex IV",
+          "what": "List in the format of Annex IV",
+          "internalTarget": true
+        },
+        {
+          "code": "FEE",
+          "name": "Annual membership fee of the four credit information companies",
+          "type": "Periodic",
+          "periodicity": "Y",
+          "rule": "target",
+          "days": 30,
+          "timeline": "Per the invoice of each credit information company; internal target of 30 days after the year-end",
+          "where": "Each credit information company",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), paras 6 to 8",
+          "what": "Annual fee not exceeding ₹5,000 for each credit information company",
+          "internalTarget": true
+        },
+        {
+          "code": "REJ",
+          "name": "Rejection report received – rectify and re-submit the rejected data",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "X",
+          "days": 0,
+          "timeline": "Before or along with the data of the next reference date (before 1 July 2026: within seven days of receipt of the rejection report)",
+          "where": "The credit information company that sent the report",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 15",
+          "what": "Corrected records in a re-submission file (cycle code RR)",
+          "internalTarget": false
+        },
+        {
+          "code": "CMP",
+          "name": "Complaint or request for correction of credit information",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 21,
+          "timeline": "Within 21 calendar days of being informed; compensation of ₹100 per calendar day where the complaint is not resolved within 30 calendar days",
+          "where": "The credit information company and the complainant",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 35",
+          "what": "Corrected data or confirmation to the credit information company; reasons where the request is rejected",
+          "internalTarget": false
+        },
+        {
+          "code": "NODAL",
+          "name": "Change of the nodal point or official for the credit information companies",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 5,
+          "timeline": "Within five calendar days of the change",
+          "where": "All four credit information companies",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 34(2)",
+          "what": "Name, e-mail and telephone of the nodal official",
+          "internalTarget": false
+        },
+        {
+          "code": "WDR",
+          "name": "Removal of a name from the list of wilful defaulters",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "C",
+          "days": 30,
+          "timeline": "Promptly and not later than thirty days from the date the outstanding amount falls below the threshold",
+          "where": "All four credit information companies",
+          "who": "Middle Layer and above",
+          "test": "ML or UL",
+          "source": "RBI (NBFCs – Treatment of Wilful Defaulters and Large Defaulters) Directions, 2025 (updated 1 July 2026), para 12(2)",
+          "what": "Intimation of removal",
+          "internalTarget": false
+        },
+        {
+          "code": "DC",
+          "name": "Data correction file (own correction of data already reported)",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "Internal target date",
+          "where": "The credit information companies concerned",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 19",
+          "what": "Correction in the Common Data Correction Format or a correction file (cycle code DC)",
+          "internalTarget": false
+        },
+        {
+          "code": "MEM",
+          "name": "Membership, user access or secure file transfer matter",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "Internal target date",
+          "where": "The credit information company concerned",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026), para 6",
+          "what": "Membership form, user creation or reset request",
+          "internalTarget": false
+        },
+        {
+          "code": "OTHER",
+          "name": "Other matter with a credit information company",
+          "type": "Event",
+          "periodicity": null,
+          "rule": "R",
+          "days": 0,
+          "timeline": "Internal target date",
+          "where": "The credit information company concerned",
+          "who": "All NBFCs",
+          "test": "TRUE",
+          "source": "RBI (NBFCs – Credit Information Reporting) Directions, 2025 (updated 1 July 2026)",
+          "what": "As required",
+          "internalTarget": false
+        }
+      ],
+      "calendar": [
+        {
+          "row": 7,
+          "code": "LDM",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 8,
+          "code": "LDM",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 9,
+          "code": "LDM",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 10,
+          "code": "LDM",
+          "period": 4,
+          "label": null
+        },
+        {
+          "row": 11,
+          "code": "LDM",
+          "period": 5,
+          "label": null
+        },
+        {
+          "row": 12,
+          "code": "LDM",
+          "period": 6,
+          "label": null
+        },
+        {
+          "row": 13,
+          "code": "LDM",
+          "period": 7,
+          "label": null
+        },
+        {
+          "row": 14,
+          "code": "LDM",
+          "period": 8,
+          "label": null
+        },
+        {
+          "row": 15,
+          "code": "LDM",
+          "period": 9,
+          "label": null
+        },
+        {
+          "row": 16,
+          "code": "LDM",
+          "period": 10,
+          "label": null
+        },
+        {
+          "row": 17,
+          "code": "LDM",
+          "period": 11,
+          "label": null
+        },
+        {
+          "row": 18,
+          "code": "LDM",
+          "period": 12,
+          "label": null
+        },
+        {
+          "row": 19,
+          "code": "WDM",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 20,
+          "code": "WDM",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 21,
+          "code": "WDM",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 22,
+          "code": "WDM",
+          "period": 4,
+          "label": null
+        },
+        {
+          "row": 23,
+          "code": "WDM",
+          "period": 5,
+          "label": null
+        },
+        {
+          "row": 24,
+          "code": "WDM",
+          "period": 6,
+          "label": null
+        },
+        {
+          "row": 25,
+          "code": "WDM",
+          "period": 7,
+          "label": null
+        },
+        {
+          "row": 26,
+          "code": "WDM",
+          "period": 8,
+          "label": null
+        },
+        {
+          "row": 27,
+          "code": "WDM",
+          "period": 9,
+          "label": null
+        },
+        {
+          "row": 28,
+          "code": "WDM",
+          "period": 10,
+          "label": null
+        },
+        {
+          "row": 29,
+          "code": "WDM",
+          "period": 11,
+          "label": null
+        },
+        {
+          "row": 30,
+          "code": "WDM",
+          "period": 12,
+          "label": null
+        },
+        {
+          "row": 31,
+          "code": "DQI",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 32,
+          "code": "DQI",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 33,
+          "code": "SARM",
+          "period": 1,
+          "label": null
+        },
+        {
+          "row": 34,
+          "code": "SARM",
+          "period": 2,
+          "label": null
+        },
+        {
+          "row": 35,
+          "code": "SARM",
+          "period": 3,
+          "label": null
+        },
+        {
+          "row": 36,
+          "code": "SARM",
+          "period": 4,
+          "label": null
+        },
+        {
+          "row": 37,
+          "code": "SARM",
+          "period": 5,
+          "label": null
+        },
+        {
+          "row": 38,
+          "code": "SARM",
+          "period": 6,
+          "label": null
+        },
+        {
+          "row": 39,
+          "code": "SARM",
+          "period": 7,
+          "label": null
+        },
+        {
+          "row": 40,
+          "code": "SARM",
+          "period": 8,
+          "label": null
+        },
+        {
+          "row": 41,
+          "code": "SARM",
+          "period": 9,
+          "label": null
+        },
+        {
+          "row": 42,
+          "code": "SARM",
+          "period": 10,
+          "label": null
+        },
+        {
+          "row": 43,
+          "code": "SARM",
+          "period": 11,
+          "label": null
+        },
+        {
+          "row": 44,
+          "code": "SARM",
+          "period": 12,
+          "label": null
+        },
+        {
+          "row": 45,
+          "code": "FEE",
+          "period": 1,
+          "label": null
+        }
+      ],
+      "submissions": [
+        {
+          "code": "SUBC",
+          "firstRow": 7,
+          "lastRow": 54
+        },
+        {
+          "code": "SUBM",
+          "firstRow": 55,
+          "lastRow": 102
+        },
+        {
+          "code": "SUBF",
+          "firstRow": 103,
+          "lastRow": 150
+        }
+      ],
+      "outcomes": [
+        "Accepted by the CIC",
+        "Partly rejected",
+        "Rejected",
+        "Correction confirmed by the CIC",
+        "Closed"
+      ],
+      "closed": ["Accepted by the CIC", "Correction confirmed by the CIC", "Closed"],
+      "approved": []
+    }
+  ]
+}

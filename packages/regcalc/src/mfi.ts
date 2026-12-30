@@ -22,7 +22,7 @@ export interface MfiProvisionFloorInput {
    * by Credit Risk Guarantee Fund Trust for Low Income Housing (CRGFTLIH) guarantee becomes
    * non-performing, no provision need be made towards the guaranteed portion." It is left out of
    * para 25(1)(ii)'s overdue limb only; para 25(1)(i)'s 1 per cent stays on the whole outstanding
-   * portfolio `[VERIFY: CA]` (owner #261 (b), 10 Dec 2026: default kept). Absent, none.
+   * portfolio `[OWNER-DECIDED 30 Dec 2026, on research]` (owner #261 (b), 10 Dec 2026: default kept). Absent, none.
    */
   guaranteed?: { overdue91To179?: DecimalInput; overdue180Plus?: DecimalInput };
   /** The aggregate loan provision held; absent, no shortfall is worked out. */

@@ -18,7 +18,7 @@ A payout is paid only when Cashfree says `COMPLETED` and gives the bank's refere
 ## What to ask Cashfree
 
 1. **For how long does Cashfree know a `transfer_id`?** A second request with the same number is refused as `DUPLICATE_TRANSFER`, which the pages explain as "already present or processed". Is that so for ever? And how soon after a request can the number be asked for? We ask first and send once. If the answer is lost, we ask again, and for 15 minutes "not known" is not believed. After that only a new request of the product sends the same number once more. Once Cashfree has shown that it knows the number, it is never sent again.
-2. **Whose account pays?** For a loan it must be the lender's own bank account, not an account of Cashfree or of a platform `[VERIFY: counsel]`. Which kinds of `fundsource_id` are that?
+2. **Whose account pays?** For a loan it must be the lender's own bank account, not an account of Cashfree or of a platform `[OWNER-DECIDED 30 Dec 2026, on research]`. Which kinds of `fundsource_id` are that?
 3. How is the balance asked for in version 2, or which field of the older login answer is the token?
 4. Does every completed transfer have a bank reference, also one within the same bank or by UPI? Without one it stays "on its way" here.
 5. Can the answer name the way that the money took (`IMPS`, `NEFT`, …)? Every example says `BANK`.

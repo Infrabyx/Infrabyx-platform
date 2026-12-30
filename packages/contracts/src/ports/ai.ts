@@ -12,6 +12,24 @@ export const AI_RESIDENCIES = ["IN", "EU", "US", "GLOBAL", "SELF"] as const;
 export const AiResidency = z.enum(AI_RESIDENCIES);
 export type AiResidency = z.infer<typeof AiResidency>;
 
+/** The regions of India that Amazon Bedrock may answer an `in.` profile in (PR-OH-52). */
+export const BEDROCK_INDIA_REGIONS = ["ap-south-1", "ap-south-2"] as const;
+
+/** The first part of a plain Bedrock model id: its maker. Anything else may be a profile. */
+const BEDROCK_MAKERS =
+  /^(ai21|amazon|anthropic|cohere|deepseek|google|luma|meta|minimax|mistral|moonshot|moonshotai|nvidia|openai|qwen|stability|twelvelabs|writer|zai)\.[a-z0-9][a-z0-9.:-]*$/;
+
+/**
+ * Where Amazon Bedrock answers a request for this model id, asked in ap-south-1: a plain model id
+ * (`maker.model`) in that region, an `in.` profile in either region of India. Null for everything
+ * else: another prefix, an ARN or the bare id of a profile does not show where it leads, so it may
+ * leave India and is refused.
+ */
+export function bedrockProcessingRegions(model: string): readonly string[] | null {
+  if (/^in\.anthropic\.claude-[a-z0-9.:-]+$/.test(model)) return BEDROCK_INDIA_REGIONS;
+  return BEDROCK_MAKERS.test(model) ? ["ap-south-1"] : null;
+}
+
 /** What the provider keeps after the response (IPB-03 §03.2). */
 export const RETENTION_POLICIES = ["ZERO", "ABUSE_30D", "STANDARD", "UNKNOWN"] as const;
 export const RetentionPolicy = z.enum(RETENTION_POLICIES);
@@ -72,6 +90,10 @@ export interface AiAdapterDescriptor extends AdapterDescriptor {
   region: string | null;
   /** Region the endpoint actually resolves to; a mismatch blocks the adapter (IPB-03-23). */
   observedRegion: string | null;
+  /** Every region a request may be answered in, where that is more than `region` (PR-OH-52). */
+  processingRegions?: readonly string[];
+  /** Request fields that this way to the provider refuses for every model (PR-OH-52). */
+  refusedParameters?: readonly RefusableParameter[];
 }
 
 /**
@@ -109,11 +131,24 @@ export interface ToolCall {
 }
 
 export interface LlmUsage {
+  /** Every token of the request, those read from and written to the provider's cache included. */
   inputTokens: number;
   outputTokens: number;
+  /** Of `inputTokens`: read from the provider's prompt cache. */
   cachedTokens: number;
+  /** Of `inputTokens`: written to the provider's prompt cache (PR-OH-52). */
+  cacheWriteTokens?: number;
 }
 
+/** How much a model works on an answer, for the models that take it (PR-OH-52). */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type EffortLevel = (typeof EFFORT_LEVELS)[number];
+
+/** Request fields that some models refuse with an error; a model record names them (PR-OH-52). */
+export const REFUSABLE_PARAMETERS = ["temperature", "stop", "tool_choice"] as const;
+export type RefusableParameter = (typeof REFUSABLE_PARAMETERS)[number];
+
+/** `other`: an end that the adapter does not know; its answer is not taken as a whole one. */
 export type StopReason = "end" | "max_tokens" | "tool_use" | "stop_sequence" | "refused" | "other";
 
 /** One model call as the adapter receives it: already routed, rendered and scrubbed. */
@@ -128,6 +163,9 @@ export interface LlmPortRequest {
   schema?: Record<string, unknown>;
   maxOutputTokens: number;
   temperature?: number;
+  effort?: EffortLevel;
+  /** Mark the tools and the system prompt for the provider's prompt cache (5 minutes). */
+  cache?: boolean;
   stop?: readonly string[];
   timeoutMs: number;
   idempotencyKey?: string;
@@ -141,6 +179,8 @@ export interface LlmPortResult {
   toolCalls: ToolCall[];
   usage: LlmUsage;
   stopReason: StopReason;
+  /** With `stopReason: "refused"`: the provider's own word for why, when it gives one. */
+  refusal?: { category: string | null };
   /** The provider's own response or request id, for support. */
   providerRequestId: string | null;
   /** The model the provider says answered (`gen_ai.response.model`). */
@@ -154,6 +194,7 @@ export type LlmChunk =
       type: "end";
       usage: LlmUsage;
       stopReason: StopReason;
+      refusal?: { category: string | null };
       providerRequestId: string | null;
       responseModel: string | null;
     };
@@ -168,6 +209,8 @@ export class AiProviderError extends Error {
     readonly status: number | null,
     readonly retryable: boolean,
     readonly retryAfterMs: number | null = null,
+    /** Nothing left for the model: it is off, has no key, or may not be used. Another one may serve. */
+    readonly nothingSent = false,
   ) {
     super(message);
     this.name = "AiProviderError";
@@ -180,11 +223,32 @@ interface AiPort extends Port {
   capabilities(): readonly ModelCapability[];
 }
 
+/** One answer of a batch. `error` is set when the provider gave none for it. */
+export type LlmBatchItemResult =
+  { id: string; result: LlmPortResult } | { id: string; error: "errored" | "expired" | "canceled" };
+
+/**
+ * Many requests answered later, at the provider's batch price (IPB-03-02 `batch`; PR-OH-52). The
+ * ids are ours and go to the provider, so they never carry a name or a reference of a person.
+ */
+export interface LlmBatchPort {
+  /** Days, from the submission, for which the provider gives the results. */
+  readonly keptDays: number;
+  submit(items: readonly { id: string; request: LlmPortRequest }[]): Promise<{ batchId: string }>;
+  status(batchId: string): Promise<{ ended: boolean }>;
+  /** Only once `status` says that it has ended. */
+  results(batchId: string): Promise<LlmBatchItemResult[]>;
+  /** Ask for a stop; what was answered before it is still in the results, and is paid for. */
+  cancel(batchId: string): Promise<void>;
+}
+
 export interface LlmPort extends AiPort {
   chat(req: LlmPortRequest): Promise<LlmPortResult>;
   stream(req: LlmPortRequest): AsyncIterable<LlmChunk>;
   /** Token estimate for cost and limit checks, without a provider call. */
   estimateTokens(req: LlmPortRequest): { input: number; output: number };
+  /** Present only where the adapter declares the `batch` capability. */
+  readonly batch?: LlmBatchPort;
 }
 
 export interface EmbeddingPortRequest {

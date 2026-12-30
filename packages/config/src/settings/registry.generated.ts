@@ -4301,6 +4301,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 ESTAMP; PR-UDF-054, R1-D-245 (records physical stamp paper and franking the RE holds, no external call and no purchase; off until the owner sets its evidence rules, #177)"
   },
   {
+    "key": "int.dispatch.by_hand.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 DISPATCH; ADR-0008; PR-EQ-1010, R1-D-794 (a person prints and posts the letter and writes down what the post says; no account and no external call)"
+  },
+  {
     "key": "rules.engine",
     "tier": "PLATFORM",
     "type": "enum",
@@ -4722,6 +4735,51 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "pattern": "^ai\\.cost\\.feature_monthly_token_cap\\.([a-z0-9_-]+)$",
     "source": "PL4 plan §12",
     "note": "token cap while model prices are unset (PL4-D-01 A-07)"
+  },
+  {
+    "key": "int.llm.anthropic_direct.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-03-03; PR-OH-52, R1-D-787 (Anthropic's own API, answered in the USA or anywhere: PUBLIC and INTERNAL data only; off until the owner has an account and a sandbox run)"
+  },
+  {
+    "key": "ai.cost.caller_monthly_cap.{caller}",
+    "tier": "TENANT",
+    "type": "int",
+    "default": null,
+    "min": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": false,
+    "pattern": "^ai\\.cost\\.caller_monthly_cap\\.([a-z0-9_-]+)$",
+    "source": "R1 plan; PR-OH-52 (R1-D-787)",
+    "note": "minor units in a month (UTC) for one caller, such as the position of an agent; unset is no cap of its own"
+  },
+  {
+    "key": "ai.cost.caller_monthly_token_cap.{caller}",
+    "tier": "TENANT",
+    "type": "int",
+    "default": null,
+    "min": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": false,
+    "pattern": "^ai\\.cost\\.caller_monthly_token_cap\\.([a-z0-9_-]+)$",
+    "source": "R1 plan; PR-OH-52 (R1-D-787)",
+    "note": "tokens in a month (UTC) for one caller; for a model without a price, or beside the cap in money"
   },
   {
     "key": "ai.byok.enabled",
@@ -6873,7 +6931,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
       }
     ],
     "source": "Owner answer #395; PR-091",
-    "note": "Hours to act on an order of a court or a notice of the government. [VERIFY: counsel]"
+    "note": "Hours to act on an order of a court or a notice of the government. [OWNER-DECIDED 30 Dec 2026, on research]"
   },
   {
     "key": "pol.grievance.intermediary_urgent_removal_hours",
@@ -6904,7 +6962,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
       }
     ],
     "source": "Owner answer #395; PR-091",
-    "note": "Hours to act on a complaint about private pictures. [VERIFY: counsel]"
+    "note": "Hours to act on a complaint about private pictures. [OWNER-DECIDED 30 Dec 2026, on research]"
   },
   {
     "key": "pol.dpa.exit_assistance_days",
@@ -8342,6 +8400,7 @@ export type SettingValueMap = {
   "int.estamp.shcil.enabled": boolean;
   "int.estamp.digio.enabled": boolean;
   "int.estamp.manual_paper.enabled": boolean;
+  "int.dispatch.by_hand.enabled": boolean;
   "rules.engine": "zen" | "json-rules";
   "rules.cel.max_cost": number;
   "rules.eval.timeout_ms": number;
@@ -8362,6 +8421,7 @@ export type SettingValueMap = {
   "ai.routing.breaker_window_s": number;
   "ai.cost.tenant_daily_cap": number | null;
   "ai.cost.tenant_daily_token_cap": number;
+  "int.llm.anthropic_direct.enabled": boolean;
   "ai.byok.enabled": boolean;
   "ai.kill.all": boolean;
   "ai.kill.tenant": boolean;
@@ -8596,6 +8656,8 @@ export type SettingValueMap = {
   [k: `ai.routing.policy.${string}.${string}`]: JsonValue | null;
   [k: `ai.cost.feature_monthly_cap.${string}`]: number | null;
   [k: `ai.cost.feature_monthly_token_cap.${string}`]: number | null;
+  [k: `ai.cost.caller_monthly_cap.${string}`]: number | null;
+  [k: `ai.cost.caller_monthly_token_cap.${string}`]: number | null;
   [k: `ai.byok.adapter.${string}`]: string | null;
   [k: `ai.kill.adapter.${string}`]: boolean;
   [k: `ai.kill.feature.${string}`]: boolean;

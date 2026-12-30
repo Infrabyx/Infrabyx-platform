@@ -1,6 +1,6 @@
 {
   "name": "@infrabyx/connectors",
-  "version": "1.87.0",
+  "version": "1.88.0",
   "description": "Vendor adapters behind the IPB-01 ports (one folder per port) and the provider_routing runtime",
   "license": "UNLICENSED",
   "private": false,
@@ -97,6 +97,10 @@
     "./kyc": {
       "types": "./dist/kyc/index.d.ts",
       "default": "./dist/kyc/index.js"
+    },
+    "./dispatch": {
+      "types": "./dist/dispatch/index.d.ts",
+      "default": "./dist/dispatch/index.js"
     },
     "./connections": {
       "types": "./dist/connections/index.d.ts",

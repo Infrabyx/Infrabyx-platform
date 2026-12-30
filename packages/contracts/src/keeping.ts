@@ -16,7 +16,7 @@ const Id = z.string().regex(/^[a-z][a-z0-9_.-]{1,63}$/, "a lower-case id");
 export const KeepingPeriod = z.strictObject({
   /** The law, rule or contract, and the day on which somebody last read it there. */
   source: z.strictObject({ text: z.string().min(3).max(500), readOn: Day }),
-  /** Who confirmed the period, by role, and when. Null: `[VERIFY: counsel]`. */
+  /** Who confirmed the period, by role, and when. Null: nobody in the product has taken it over yet. */
   confirmed: z.strictObject({ by: z.string().min(2).max(100), on: Day }).nullable(),
   /**
    * The event whose day it counts from, such as `filing`, `last_entry`, `completion`, `redemption` or
@@ -61,7 +61,7 @@ export function recordClasses(
  */
 export const PROCESSING_YEAR: Readonly<KeepingPeriod> = Object.freeze<KeepingPeriod>({
   source: {
-    text: "Digital Personal Data Protection Rules, 2025, rule 8(3) [VERIFY: counsel]",
+    text: "Digital Personal Data Protection Rules, 2025, rule 8(3) [OWNER-DECIDED 30 Dec 2026, on research]",
     readOn: "2026-12-29",
   },
   confirmed: null,
@@ -77,7 +77,7 @@ export type KeepingFacts = Readonly<Record<string, string | null | undefined>>;
 export interface Keeping {
   /**
    * `open`: an event is missing, so there is no last day. `kept`: until `lastDay`. `unconfirmed`: the
-   * days are over, but a period waits for counsel. `ended`: every period is over and confirmed.
+   * days are over, but nobody has confirmed a period. `ended`: every period is over and confirmed.
    */
   state: "open" | "kept" | "unconfirmed" | "ended";
   /** The last day of the longest period whose event is known. Null when none is. */
