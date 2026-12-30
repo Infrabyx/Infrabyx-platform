@@ -1,19 +1,45 @@
 // Shared SMS pieces (PL2 plan §6.11): Indian traffic uses DLT-registered templates and headers only.
 // A send is refused before any request when its template is not registered, its header (sender
 // id) is not a registered DLT header, its entity id is not ours, or its variables do not fit the
-// template. Registration itself happens on the DLT portal; `registerTemplate` records the mapping.
+// template. A template names what each variable holds (TRAI, direction of 18 November 2025; PR-FBX-1018),
+// and a value that is something else is refused here, before the operator does. Registration itself happens on the DLT portal; `registerTemplate` records the mapping.
 import { PortError } from "@infrabyx/contracts/errors";
 import type { AdapterDescriptor, SmsMessage } from "@infrabyx/contracts/ports";
 
-/** DLT variable placeholder in template text. */
-const VAR = /\{#var#\}/gi;
+/** What a template may say of a variable; `var` is the old form that says nothing. */
+export const DLT_TAGS = [
+  "var",
+  "numeric",
+  "alphanumeric",
+  "url",
+  "urlott",
+  "cbn",
+  "email",
+] as const;
+export type DltTag = (typeof DLT_TAGS)[number];
+
+const SLOT = /\{#([^{}#]*)#\}/g;
+const ALPHANUMERIC_MAX = 40;
+
+/** What is wrong with a value for its tag, in words that never repeat the value. */
+function misfit(tag: DltTag, value: string): string | undefined {
+  if (tag === "var") return undefined;
+  if (value === "") return "is empty";
+  if ((tag === "numeric" || tag === "cbn") && !/^[0-9]+$/.test(value))
+    return "takes the digits 0 to 9 only";
+  if (tag === "alphanumeric" && [...value].length > ALPHANUMERIC_MAX)
+    return `takes at most ${ALPHANUMERIC_MAX} characters`;
+  if ((tag === "url" || tag === "urlott" || tag === "email") && /\s/.test(value))
+    return "takes no space";
+  return undefined;
+}
 
 export interface DltTemplate {
   /** Logical template id (`int.sms.template_map` key). */
   templateId: string;
   /** 19-digit DLT content template id. */
   dltTemplateId: string;
-  /** Approved text with `{#var#}` placeholders. */
+  /** Approved text with its variables: `{#numeric#}`, `{#alphanumeric#}`, … or the old `{#var#}`. */
   text: string;
 }
 
@@ -73,14 +99,27 @@ export class DltRegistry {
       );
     if (m.dltEntityId !== this.o.entityId)
       throw this.refuse("the DLT entity id is not this deployment's", "entity_mismatch");
-    const slots = t.text.match(VAR)?.length ?? 0;
-    if (slots !== m.vars.length)
+    const tags = [...t.text.matchAll(SLOT)].map((s) => s[1]!.toLowerCase() as DltTag);
+    if (!tags.every((tag) => DLT_TAGS.includes(tag)))
       throw this.refuse(
-        `template ${m.templateId} takes ${slots} variables, got ${m.vars.length}`,
+        `template ${m.templateId} has a variable with an unknown tag; known are ${DLT_TAGS.join(", ")}`,
+        "unknown_tag",
+      );
+    if (tags.length !== m.vars.length)
+      throw this.refuse(
+        `template ${m.templateId} takes ${tags.length} variables, got ${m.vars.length}`,
         "variables_mismatch",
       );
+    tags.forEach((tag, n) => {
+      const wrong = misfit(tag, m.vars[n]!);
+      if (wrong)
+        throw this.refuse(
+          `template ${m.templateId}: variable ${n + 1} (${tag}) ${wrong}`,
+          "variable_does_not_fit",
+        );
+    });
     let i = 0;
-    return { template: t, text: t.text.replace(VAR, () => m.vars[i++] ?? "") };
+    return { template: t, text: t.text.replace(SLOT, () => m.vars[i++] ?? "") };
   }
 }
 

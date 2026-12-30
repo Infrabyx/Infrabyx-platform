@@ -25,7 +25,8 @@ Values go only into the GitHub environment `sandbox` under the names below. Neve
 - [ ] Register **one header (sender ID)**: 6 letters, category **Transactional / Service**, for example `INFBYX`. Use a header that matches the brand.
 - [ ] Register **one content template**:
   - category **Service-Implicit**, type **OTP**;
-  - suggested text: `{#var#} is your Infrabyx verification code. It is valid for 10 minutes. Do not share it with anyone. - Infrabyx`;
+  - suggested text: `{#numeric#} is your Infrabyx verification code. It is valid for 10 minutes. Do not share it with anyone. - Infrabyx`;
+  - each variable carries a **tag** that says what it holds: `{#numeric#}`, `{#alphanumeric#}`, `{#url#}`, `{#urlott#}`, `{#cbn#}` or `{#email#}` (TRAI, direction of 18 November 2025). `{#var#}` is the old form: register a template again if it still has one;
   - note the **Template ID**.
 - [ ] **URLs:** any URL in a template must be whitelisted on the DLT portal before the template can carry it. The suggested OTP template has none, so leave it that way.
 - [ ] **Telemarketer chain:** under the portal's chain or telemarketer binding section, declare MSG91 and Gupshup as your telemarketers. Each vendor shows the exact name or ID to bind on its DLT page.

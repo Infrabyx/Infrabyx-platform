@@ -106,3 +106,62 @@ describe("PR-UDF-120: the payments fake", () => {
     expect(await p.findRefund(paymentId, "r2")).toEqual({ status: "absent" });
   });
 });
+
+describe("PR-EQ-1004 and PR-EQ-1007 (1): numbers, an earlier payment, and what was paid out", () => {
+  it("two processes share no number, and a seed repeats them", async () => {
+    const paid = async (o: { seed?: string } = {}) => {
+      const p = new FakePayments(o);
+      const r = p.pay((await p.createOrder(spec, "k")).orderId);
+      const [event] = await p.verifyWebhook(r.body, r.headers);
+      return [r.paymentId, event!.vendorEventId];
+    };
+    const [a, b] = [await paid(), await paid()];
+    expect(a[0]).not.toBe(b[0]);
+    expect(a[1]).not.toBe(b[1]);
+    expect(await paid({ seed: "run1" })).toEqual(["pay_fake_run1_1", "evt_fake_run1_1"]);
+    expect(() => new FakePayments({ seed: "Not one" })).toThrow(/seed/);
+  });
+
+  it("a payment of an earlier process can be given back, and never more than it was", async () => {
+    const p = new FakePayments();
+    const old = { paymentId: "pay_old", orderId: "ord_old", amountMinor: 10_000 };
+    p.remember({ ...old, refundedMinor: 4_000 });
+    p.remember({ ...old, refundedMinor: 0 });
+    const refund = (amountMinor: number, key: string) =>
+      p.refund({ paymentId: "pay_old", amountMinor, reason: "test", approvalRef: "a1" }, key);
+    await expect(refund(6_001, "r1")).rejects.toMatchObject({
+      meta: { reason: "exceeds_captured" },
+    });
+    expect(await refund(6_000, "r2")).toMatchObject({ status: "processed" });
+    expect(await p.verifySignature({ order_id: "ord_old" })).toBe(true);
+    expect(() => p.remember({ ...old, paymentId: "x", refundedMinor: 10_001 })).toThrow();
+  });
+
+  it("answers the entries of a day with the fee and the tax, each payment and refund once", async () => {
+    const p = new FakePayments({ seed: "s" });
+    const { orderId } = await p.createOrder({ ...spec, amountMinor: 99_999 }, "k");
+    const { paymentId } = p.pay(orderId);
+    // 2% of 99,999 is 1,999.98 and 18% of 2,000 is 360.
+    expect(p.settle("2026-12-30")).toEqual([
+      expect.objectContaining({
+        entryId: paymentId,
+        kind: "payment",
+        orderId,
+        feeMinor: 2_000,
+        taxMinor: 360,
+        netMinor: 97_639,
+      }),
+    ]);
+    await p.refund({ paymentId, amountMinor: 500, reason: "test", approvalRef: "a1" }, "r");
+    expect(p.settle("2026-12-31")).toEqual([
+      expect.objectContaining({ kind: "refund", amountMinor: 500, netMinor: -500, paymentId }),
+    ]);
+    expect(p.settle("2027-01-01")).toEqual([]);
+    expect(await p.settlementEntries("2026-12-30")).toHaveLength(1);
+    expect(await p.settlementEntries("2026-12-29")).toEqual([]);
+    expect(await p.reconcile({ from: "2026-12-30", to: "2026-12-31" })).toMatchObject({
+      settlements: 2,
+    });
+    expect(() => p.settle("31-12-2026")).toThrow(/day/);
+  });
+});

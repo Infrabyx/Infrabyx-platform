@@ -13,9 +13,14 @@ export {
   FakePayments,
   // The certificate number of the lender fake (PR-UDF-149).
   fakeCertificateNo,
-  // Messages kept in memory (PR-EQ-014).
+  // Messages kept in memory (PR-EQ-014), WhatsApp and push too, with the receipt of a provider (PR-EQ-1009).
   RecordingEmail,
+  RecordingPush,
   RecordingSms,
+  RecordingWhatsapp,
+  type RecordedPush,
+  type RecordedReceipt,
+  type RecordedWhatsapp,
 } from "@infrabyx/fakes";
 
 export { MemoryFlagProvider, MemorySnapshotStore } from "@infrabyx/config/flags";
