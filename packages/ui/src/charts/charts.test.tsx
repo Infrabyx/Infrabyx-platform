@@ -328,6 +328,38 @@ describe("HorizontalBarChart, DonutChart, GaugeChart, Sparkline", () => {
     expect(out).toContain("<title>Branch B: ₹44,85,00,000.00</title>");
   });
 
+  it("bars: the caller's own words at the end of a bar get the room they need (PR-FBX-1007)", () => {
+    const bars = (valueLabel?: (v: number) => string) =>
+      html(
+        <HorizontalBarChart
+          id="own"
+          title="Overdue by branch"
+          summary="Branch A has the most overdue."
+          measure={{ kind: "inr", unit: "crore" }}
+          categoryHeader="Branch"
+          data={[
+            { label: "Branch A", value: 0.11 * CR },
+            { label: "Branch B", value: 0.02 * CR },
+          ]}
+          {...(valueLabel ? { valueLabel } : {})}
+          {...frame}
+        />,
+      );
+    // Where a figure starts, in view-box units; the view is 640 wide.
+    const at = (out: string) =>
+      Number(/<text x="([\d.]+)"[^>]*class="ibx-viz__value"/.exec(out)?.[1]);
+    const plain = bars();
+    const own = bars((v) => `${(v / CR).toFixed(2)} crore of 4 loans`);
+    expect(own).toContain(">0.11 crore of 4 loans</text>");
+    expect(own).toContain("<title>Branch A: ₹11,00,000.00</title>");
+    expect(at(own)).toBeLessThan(at(plain));
+    // A short word of the caller moves nothing.
+    expect(at(bars(() => "0.11"))).toBe(at(plain));
+    expect(() => bars(() => "a sentence that is much too long to stand beside a bar")).toThrow(
+      /third of the chart/,
+    );
+  });
+
   it("bars: the label column sizes to its labels, and a longer label wraps to two lines, never cut", () => {
     const bars = (labels: string[]) =>
       html(

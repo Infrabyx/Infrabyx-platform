@@ -366,9 +366,35 @@ describe("Equator's own theme and a product's whole token set (PR-EQ-019)", () =
     expect(() => themeCss(worse)).toThrow(/chart-grid/);
   });
 
+  it("a look may name a typeface for each language, Hindi's in place of Noto (PR-UDF-148)", () => {
+    const look: ProductLook = {
+      product: "UDF",
+      colours: {},
+      languageFonts: {
+        hi: { body: '"Own Devanagari", sans-serif' },
+        ta: { body: '"Own Tamil", sans-serif', heading: '"Own Tamil", sans-serif' },
+      },
+    };
+    const css = themeCss(look);
+    expect(css.match(/:lang\(hi\)/g)).toHaveLength(1);
+    // Named: used as it is. Not named: the platform's own answer.
+    expect(css).toMatch(
+      /:lang\(hi\) \{ --font-body: "Own Devanagari", sans-serif; --font-heading: [^}]*Noto/,
+    );
+    expect(css).toContain(
+      ':lang(ta) { --font-body: "Own Tamil", sans-serif; --font-heading: "Own Tamil", sans-serif; }',
+    );
+    for (const languageFonts of [
+      { "hi) { } body": { body: "x" } },
+      { hi: { body: "x; } body { display: none" } },
+    ])
+      expect(() => themeCss({ ...look, languageFonts })).toThrow(/language tag|font-body of hi/);
+  });
+
   it("the shape tokens default to today's values and Equator sets its own", () => {
     const all = COMPONENT_CSS + WORKBENCH_CSS;
     for (const v of [
+      "var(--radius-button, var(--radius-md))",
       "var(--radius-chip, var(--radius-sm))",
       "var(--radius-dialog, var(--radius-lg))",
       "var(--shadow-block, var(--shadow-1))",

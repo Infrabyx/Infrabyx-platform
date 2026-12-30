@@ -229,6 +229,16 @@ describe("PR-FBX-976: sidebar, page tabs and grouped sections", () => {
       );
   });
 
+  it("the brand may carry a second drawing for the dark themes (PR-UDF-148)", () => {
+    const brand = { name: "Studio", href: "/", logoSrc: "/l.svg" };
+    const one = html(<Header brand={brand} nav={[]} />);
+    expect(one.match(/<img /g)).toHaveLength(1);
+    expect(one).not.toContain("ibx-header__logo--");
+    const two = html(<Header brand={{ ...brand, logoSrcDark: "/d.svg" }} nav={[]} />);
+    expect(two).toMatch(/ibx-header__logo--light" src="\/l.svg" alt="Studio"/);
+    expect(two).toMatch(/ibx-header__logo--dark" src="\/d.svg" alt="Studio"/);
+  });
+
   it("places the switcher left of search in the header and the sidebar beside main", () => {
     const header = html(
       <Header

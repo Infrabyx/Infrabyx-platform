@@ -131,6 +131,10 @@
     "./intake": {
       "types": "./dist/intake.d.ts",
       "default": "./dist/intake.js"
+    },
+    "./openapi": {
+      "types": "./dist/openapi.d.ts",
+      "default": "./dist/openapi.js"
     }
   },
   "files": [
