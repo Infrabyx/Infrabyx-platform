@@ -53,3 +53,13 @@ IPB-09.
   (R1-D-409).
 
 Slice 1's exit is met (R1-D-406): the package publishes 1.0.0 with the kernel.
+
+## Desk packs (PR-OH-53 with PR-LDC-64, R1-D-788)
+
+| Pack                   | Holds                                                                                                  | From       |
+| ---------------------- | ------------------------------------------------------------------------------------------------------ | ---------- |
+| `nbfc-returns-rules-1` | RBI's returns, DAKSH, PRAVAAH with the intimations, and credit reporting: who files what, and when due | 1 Apr 2026 |
+| `dnbs02-working-1`     | every line and column of DNBS-02 (1,899 cells), and the tables of Part 7A and Annexes 1 to 13          | 1 Apr 2026 |
+
+They have a manifest of their own (`DESK_PACK_MANIFEST`, `shippedDeskPacks()`), so an older kernel is not disturbed. Both come from the
+owner's Returns Desk rules, name their sources and are `unproven`. After a change run `scripts/desk-manifest.mjs`.

@@ -4579,6 +4579,21 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **R:** prices are changed in the ledger with their day and page; each item of a batch becomes one run, also when two collections run at once.
 - **Accepted:** between two checks, at most 15 minutes, a changed retention at AWS is not noticed. A batch whose submission broke off may still run at the provider and be billed. An estimate in tokens is about four characters each.
 
+### 3.444 The calculation of returns (`returns-kernel`, `returns-packs`; PR-OH-53 with PR-LDC-64; R1-D-788)
+
+Pure functions: no network, no file, no clock, no setting. The caller holds the data.
+
+- **T (a rule changed by somebody):** each pack is checked against its SHA-256 and a strict form; a rule with an unknown word is refused. A pack is chosen by the day, and none is used outside its time.
+- **T (a filed file that is not what it seems):** a NIL return is carried forward only from a file that says it is NIL, is of the right return and holds no table, no amount and no field about a borrower; a comment says nothing. A document type declaration is refused, so no entity is read. Days change only as the whole text of a field or in the name of a period, and the result is read and checked again.
+- **T (a wrong day or name):** a wrong, same or earlier date, a day of signing before the period ends, and a stray sign in a field of the signatory are refused.
+- **I (borrower data in a report):** findings name the row, the account and the field, never a name, PAN, number or amount. The account number is needed to find the row, so treat a report as borrower data all the same.
+- **D (a mapping that runs as a pattern):** a mapping names one of the known patterns; its own text is never compiled.
+- **D (a file built to be slow):** a NIL file has at most 1 MB and is cut into its tags in one pass.
+- **T (one borrower's data in another's record):** a ledger matches an account number only as a word of its own; a record with two facilities is refused; nothing that belongs to one borrower is copied into a new loan, and what is copied is named for a person.
+- **R (half an import filed):** `openImportLines` names what still needs a person, and an answer without a reason is refused where one is needed.
+- **I (this repository is public):** companies, borrowers and figures in the tests are invented; the tool, its masters and every file of a client stay outside.
+- **Accepted:** every part is `unproven`. The rules are the owner's reading of RBI's Directions and can be wrong; a person files.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
