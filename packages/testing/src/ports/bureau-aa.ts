@@ -273,6 +273,15 @@ export function accountAggregatorContractCases(
   fx: AccountAggregatorFixtures,
 ): Array<ContractCase<AccountAggregatorPort>> {
   const year = 365 * 86_400_000;
+  const types = [...(fx.fiTypes ?? (["DEPOSIT", "TERM_DEPOSIT"] as const))];
+  /** After `revoke` in full: ended at the AA, or here with the word that it is still open there. */
+  const expectEnded = (c: AaConsent) => {
+    if (!fx.revokedHereOnly) expect(c.state).toBe("REVOKED");
+    else {
+      expect(c.state).not.toBe("REVOKED");
+      expect(c.stillOpenAtAa).toBe(true);
+    }
+  };
   const ask = (over: Partial<AaConsentRequest> = {}): AaConsentRequest => {
     const now = Date.now();
     return {
@@ -280,7 +289,7 @@ export function accountAggregatorContractCases(
       subjectRef: "cus:contract",
       consentRef: fx.consentRef(),
       purposeCode: "101",
-      fiTypes: ["DEPOSIT", "TERM_DEPOSIT"],
+      fiTypes: types,
       fetchType: "ONETIME",
       dataRange: {
         from: new Date(now - year).toISOString(),
@@ -408,7 +417,7 @@ export function accountAggregatorContractCases(
         const d = await p.requestConsent(ask());
         expectApprovalLink(d.approvalUrl);
         const gone = await p.revoke(d.consentId);
-        expect(gone.state).toBe("REVOKED");
+        expectEnded(gone);
         expect("approvalUrl" in gone).toBe(false);
         for (const x of [c, again, active, revoked, d, gone]) expectNoAadhaarLike(x);
       },
@@ -422,9 +431,10 @@ export function accountAggregatorContractCases(
         await expect(fetch()).rejects.toMatchObject({ code: "IPB-PORT-001" });
         await fx.approve(p, c.consentId);
         const r = await fetch();
-        expect(r.payloads.map((x) => x.fiType).sort()).toEqual(["DEPOSIT", "TERM_DEPOSIT"]);
+        expect(r.payloads.map((x) => x.fiType).sort()).toEqual([...types].sort());
         for (const x of r.payloads) {
-          expect(x.schemaVersion).toMatch(/^\d+\.\d+(\.\d+)?$/);
+          if (fx.layout === undefined) expect(x.schemaVersion).toMatch(/^\d+\.\d+(\.\d+)?$/);
+          else expect(x.schemaVersion).toBe(fx.layout);
           expect(x.sha256).toMatch(/^[0-9a-f]{64}$/);
           expect(x.storageKey.startsWith(fx.dataPrefix)).toBe(true);
           expect(isValidStorageKey(x.storageKey), x.storageKey).toBe(true);
@@ -454,16 +464,18 @@ export function accountAggregatorContractCases(
       async run(p) {
         const c = await p.requestConsent(ask());
         await fx.approve(p, c.consentId);
-        const part = await p.revoke(c.consentId, ["TERM_DEPOSIT"]);
-        expect(part.state).toBe("ACTIVE");
-        expect(part.revokedFiTypes).toEqual(["TERM_DEPOSIT"]);
-        const r = await p.fetch({
-          consentId: c.consentId,
-          range: range(c),
-          dataPrefix: fx.dataPrefix,
-        });
-        expect(r.payloads.map((x) => x.fiType)).toEqual(["DEPOSIT"]);
-        expect((await p.revoke(c.consentId)).state).toBe("REVOKED");
+        if (types.includes("TERM_DEPOSIT")) {
+          const part = await p.revoke(c.consentId, ["TERM_DEPOSIT"]);
+          expect(part.state).toBe("ACTIVE");
+          expect(part.revokedFiTypes).toEqual(["TERM_DEPOSIT"]);
+          const r = await p.fetch({
+            consentId: c.consentId,
+            range: range(c),
+            dataPrefix: fx.dataPrefix,
+          });
+          expect(r.payloads.map((x) => x.fiType)).toEqual(["DEPOSIT"]);
+        }
+        expectEnded(await p.revoke(c.consentId));
         await expect(
           p.fetch({ consentId: c.consentId, range: range(c), dataPrefix: fx.dataPrefix }),
         ).rejects.toMatchObject({ code: "IPB-PORT-001" });

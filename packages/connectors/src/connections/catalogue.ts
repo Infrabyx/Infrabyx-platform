@@ -83,7 +83,12 @@ export const CONNECTIONS: readonly ConnectionService[] = [
     methods: ["bankAccountVerify"],
     vendors: [DIGIO, IDFY],
   },
-  { service: "kyc_ckyc", port: "KYC", methods: ["ckycSearch", "ckycDownload"], vendors: [] },
+  {
+    service: "kyc_ckyc",
+    port: "KYC",
+    methods: ["ckycSearch", "ckycDownloadStart", "ckycDownloadFinish"],
+    vendors: [{ adapter: "digio-ckyc", name: "Digio", enabledBy: "int.kyc.digio_ckyc.enabled" }],
+  },
   {
     service: "credit_bureau",
     port: "BUREAU",
@@ -97,7 +102,10 @@ export const CONNECTIONS: readonly ConnectionService[] = [
   {
     service: "account_aggregator",
     port: "AA_FIU",
-    vendors: [{ adapter: "setu-aa", name: "Setu", enabledBy: "int.aa_fiu.setu.enabled" }],
+    vendors: [
+      { adapter: "setu-aa", name: "Setu", enabledBy: "int.aa_fiu.setu.enabled" },
+      { adapter: "cashfree-aa", name: "Cashfree", enabledBy: "int.aa_fiu.cashfree.enabled" },
+    ],
   },
   {
     service: "statement_analysis",

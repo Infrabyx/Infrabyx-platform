@@ -10021,7 +10021,7 @@ sms.at("msg91"); // what a vendor already holds (an envelope, a consent, an orde
 
 **3. Before a vendor takes its first call:** its credentials in SECRETS, its switch on, its test system tried. **None has been tried yet, because no account exists.** So the switches stay off.
 
-**The swap is tested:** for eleven services one test changes only the setting, and the next call goes to the other vendor. The times are in the [exit runbook](exit/EXIT_RUNBOOK.md).
+**The swap is tested:** for twelve services one test changes only the setting, and the next call goes to the other vendor. The times are in the [exit runbook](exit/EXIT_RUNBOOK.md).
 
 ## 7pr. A second check of a PAN, a face and a photo: Cashfree (minors of `connectors`, `contracts`, `config`, `testing`; R1-D-758)
 
@@ -10183,3 +10183,37 @@ new Erasures({ …, staysClosed: { firstDay: async (tx, work) => dayFor(tx, work
 - **Only two people open it again,** each with a fresh proof, by `cancel`: one asks, another agrees within 14 days. Until then nothing starts. Before the closing one person is enough, as always.
 - **It holds for new requests only,** and only for one account (`kind: "account"`). A request keeps what it was made with. Do not take the option away while such an account waits: the job then reports an error for it.
 - If nothing is left to erase when a new round begins, the job says so each time ("no such account"). A person looks at it then.
+
+## 7qb. CKYC: search and download (minors of `contracts`, `connectors`, `config`, `fakes`, `testing`; owner's order of 29 Dec 2026, group C; R1-D-776)
+
+`DigioCkyc` of `@infrabyx/connectors/kyc`, for the registry's version 2.0. **Off** (`int.kyc.digio_ckyc.enabled`) and never tried. No migration; run `infrabyx-migrate --settings` after the update. What the lender needs first, and what to ask Digio: [connections/ckyc.md](connections/ckyc.md).
+
+```ts
+const found = await kyc.ckycSearch({ idType: "PAN", idNumber }, call);
+// found.matches: more than one record. Show them; a person chooses.
+const start = await kyc.ckycDownloadStart!({ ckycRef: found.referenceId!, consentRef }, call);
+// start.mode "otp": the customer got a code. start.consentHeld: finish without a proof.
+const record = await kyc.ckycDownloadFinish!({ downloadRef: start.downloadRef, otp }, call);
+```
+
+- **The customer agrees once for each lender and record,** with a code, a signed form or a live photo. After that `consentHeld` is true and the registry gives the record without asking anybody. **So you check your own reason and consent before every later download;** nobody else does. For the form and the photo give what the customer told you (`factors`: the date of birth, or the year of birth with the PIN code). Your own staff check the signed form. A new `ckycDownloadStart` sends a new code.
+- **`mode` absent, and `consentHeld` false:** nothing was begun, for example because the record has no mobile number and no e-mail address. No code comes. Begin again with `physical` or `face`, and their factors.
+- **"Not found" is not known yet.** Digio does not say how such an answer looks, so a refused search is an error. Do not read it as "this person has no record".
+- **Keep `downloadRef` for as long as the download takes,** encrypted like other data of the customer. Never write it or `sentTo` to a log.
+- **Files:** the record as JSON and each picture that came, in the tenant's store, REGULATED, after a scan. Without your FILE_SCAN nothing is kept. An Aadhaar number in the record is masked before it is stored. **A picture of an Aadhaar card may still show the number:** mask it or delete it before anybody sees it, as your rule for such pictures says.
+- **Wiring:** `connection(tenantId)` gives the address of the lender's own server and its credentials from SECRETS. `hosts` is the list of hosts that you allow; write it in your code, not in a setting of the tenant.
+- An own adapter with `ckycDownload` works as before. Two of them in one router: call the second step at `router.at(start.adapter)`.
+
+## 7qc. A second provider for account aggregators: Cashfree (minors of `contracts`, `connectors`, `config`, `fakes`, `testing`; R1-D-777)
+
+`CashfreeAccountAggregator` of `@infrabyx/connectors/aa-fiu`, beside `SetuAccountAggregator`. **Off** (`int.aa_fiu.cashfree.enabled`) and never tried. No migration. The two compared, and what to ask Cashfree: [connections/account-aggregators.md](connections/account-aggregators.md).
+
+- **It can do less than Setu:** deposit accounts only, one fetch for each consent, and the customer's handle must begin with the mobile number. Everything else is refused before a call, with a reason.
+- **`purposeCodes`:** list only the purposes that Cashfree has confirmed in writing for the lender's account. Its request has no field for the purpose, so nobody would notice a wrong one.
+- **Look at `stillOpenAtAa` after `revoke`.** With Cashfree nothing more is fetched, but the consent stays open at the account aggregator. Tell the customer that it must be ended there. Do not show "revoked" before the state is `REVOKED`.
+- **Look at `schemaVersion` before you read a payload.** `cashfree-2023-12-18` is Cashfree's own form, not ReBIT's. A reader for ReBIT's form must refuse it.
+- **A consent stays with its provider.** Keep the adapter's name with it, and ask `chosenPort(…).at(name)`.
+- `returnUrl` and `approvalHosts` are yours to give: where the customer comes back to, and the hosts of the consent page. `consents` is your table, as for Setu; its record here has the fields `ended` and `open`.
+- **`PENDING`: call `fetch` again later, with the same range.** The adapter then reads the request that is open and makes no second one, because the consent is for one fetch. One call at a time for each consent. If it stays `PENDING` for a day, take it as not delivered; how long Cashfree keeps a request is a question to it.
+- `consents.patch` writes only the fields that it is given (`insert … on conflict do update`), so that an end and a fetch at the same time do not overwrite each other.
+- With Setu nothing changes.

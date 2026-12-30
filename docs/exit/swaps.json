@@ -1,6 +1,6 @@
 {
   "$comment": "Written by the swap test with INFRABYX_SWAP_RECORD (packages/connectors/src/connections/__tests__/swap.test.ts): stand-ins only, no vendor. A drill at a vendor goes into drills.json.",
-  "measuredOn": "2026-12-29",
+  "measuredOn": "2026-12-30",
   "swaps": {
     "kyc_pan": {
       "from": "idfy-kyc",
@@ -11,6 +11,11 @@
       "from": "idfy-kyc",
       "to": "cashfree-kyc",
       "ms": 10
+    },
+    "account_aggregator": {
+      "from": "setu-aa",
+      "to": "cashfree-aa",
+      "ms": 9
     },
     "statement_analysis": {
       "from": "platform-statement",

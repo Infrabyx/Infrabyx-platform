@@ -15,12 +15,14 @@
 // A provider's V-CIP webhook is verified without a vendor call by `standardWebhookKycVerifier`
 // (Standard Webhooks; Digio and IDfy refuse `verifyWebhook` until their schemes are known; PR-UDF-046).
 // `cashfree-kyc` is a second source for PAN, face match and photo liveness (R1-D-758), off as well.
+// `digio-ckyc` searches and downloads at the CKYC registry under its version 2.0 (R1-D-776), off.
 // `AmlRescreen` screens a tenant's customers again when they are due (PR-EQ-024); no adapter here
 // provides `amlScreen` yet.
 export * from "./aadhaar-otp.js";
 export * from "./bank-account.js";
 export * from "./cashfree.js";
 export * from "./digio.js";
+export * from "./digio-ckyc.js";
 export * from "./digilocker-pulls.js";
 export * from "./idfy.js";
 export * from "./rescreen.js";

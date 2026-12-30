@@ -4513,6 +4513,28 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D (a restore brings an old state back):** a repetition after a restore keeps the round and its approvals (3.369).
 - **E (the rule for a cancellation let one case pass):** the PostgreSQL rule now also refuses where the asker's subject is not known. The service refused it already.
 
+### 3.434 CKYC through the lender's own server, switched off (`connectors`, `contracts`; R1-D-776)
+
+- **I (a workspace sends its secret, or our server's calls, to a host of its choice):** the address belongs to the tenant, so the product fixes the list of hosts in code. HTTPS only, no redirect, no name or password in the address, checked before the secret is read into a call.
+- **I (a whole Aadhaar number comes back):** the reading of the pictures is never asked and its field is dropped. Every other text and number of the record is masked before it is stored. **Accepted:** a picture of a card can still show the number; the guide gives that step to the product.
+- **I (personal data in a log):** no error carries the vendor's text, the number or the name. The way back to a begun download holds two random ids and not the CKYC number. A telephone number that comes back unmasked is not given out.
+- **E (a download without the customer's consent):** the registry decides. Another way than the one asked is refused, and a held consent is said as such. The product's own receipt is a field that must be there. **After the first consent the registry gives the record again without asking:** then only the product's own check stands before a download, and the guide says so.
+- **S (the record of another person):** several records are listed and none is chosen.
+- **R (a refusal is read as "this person has no record"):** it is an error, because the vendor does not publish how "nobody" looks.
+- **T (a file with malware from outside):** nothing is stored as clean without a scan; the kind of a picture is read from its bytes.
+- **D (paid twice, or two codes):** no call is repeated by itself.
+
+### 3.435 A second provider for account aggregators, switched off (`connectors`, `contracts`; R1-D-777)
+
+- **R (we say "revoked" and the consent is open):** Cashfree has no call for it. Nothing more is fetched here, the state stays the reported one, and `stillOpenAtAa` says it. **Accepted:** until the customer ends it, the aggregator would still answer the lender's own requests made elsewhere.
+- **E (data for another purpose than the customer sees):** the request has no field for it, so only purposes that the product has listed as confirmed are taken.
+- **I (more than was agreed):** only deposit accounts are stored; an account of another kind in the answer is left out.
+- **R (data that is missing reads as "no account"):** an account without its data keeps the answer at PENDING, never COMPLETED. The open request is written down before it is sent, so a crash or a scanner that is down costs the customer no new consent.
+- **R (a wrong key reads as "no such consent"):** Cashfree answers both with 400; its error code tells them apart.
+- **T (a reader takes one form for another and gets a wrong income):** `schemaVersion` names the provider's form and is no version of ReBIT.
+- **S (a forged notice, or a consent page of somebody else):** a notice only names a consent, which is read back. The page's host must be on the product's list.
+- **I (who sees it):** Cashfree sees the mobile number and the account data. It is off, and what it keeps is a question to it.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
