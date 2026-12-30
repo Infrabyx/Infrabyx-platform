@@ -55,18 +55,22 @@ export function bankAccountMode(
 
 const norm = (s: string) =>
   s
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^a-z ]/g, " ")
+    // The letters of every script, with their vowel signs: a name in Devanagari is a name.
+    .replace(/[^\p{L}\p{M} ]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 
 /**
  * The name asked against the name at the bank: `match` when equal once case, punctuation and
- * spacing are ignored, `partial` when the first names agree, otherwise `mismatch`.
+ * spacing are ignored, `partial` when the first names agree, otherwise `mismatch`. A name without any
+ * letter matches nothing. The same name in two scripts is a `mismatch`: a person looks.
  */
 export function bankNameMatch(asked: string, atBank: string): NameMatch {
   const a = norm(asked);
   const b = norm(atBank);
+  if (!a || !b) return "mismatch";
   if (a === b) return "match";
   return a.split(" ")[0] === b.split(" ")[0] ? "partial" : "mismatch";
 }

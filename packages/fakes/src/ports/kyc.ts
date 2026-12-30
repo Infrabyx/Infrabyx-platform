@@ -460,18 +460,22 @@ function likeness(a: string, b: string): number {
   return 1 - prev[y.length]! / Math.max(x.length, y.length);
 }
 
+// As the adapters compare (R1-D-786): the letters of every script, and nothing matches an empty name.
 const norm = (s: string) =>
   s
+    .normalize("NFC")
     .toLowerCase()
-    .replace(/[^a-z ]/g, "")
+    .replace(/[^\p{L}\p{M} ]/gu, " ")
     .replace(/\s+/g, " ")
     .trim();
 const nameMatch = (a: string, b: string): NameMatch =>
-  norm(a) === norm(b)
-    ? "match"
-    : norm(a).split(" ")[0] === norm(b).split(" ")[0]
-      ? "partial"
-      : "mismatch";
+  !norm(a) || !norm(b)
+    ? "mismatch"
+    : norm(a) === norm(b)
+      ? "match"
+      : norm(a).split(" ")[0] === norm(b).split(" ")[0]
+        ? "partial"
+        : "mismatch";
 
 /**
  * In-memory KYC fake. `completeVcip` plays the official's side of a V-CIP call; the fixtures'
