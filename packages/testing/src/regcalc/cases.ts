@@ -586,7 +586,7 @@ const LONG = (grade: string) => ({ term: "LONG" as const, grade });
  * CAP's capital cases (PR-FBX-87; R1-D-420), worked by hand from the filed text: para 48's
  * illustration (the rows sum to 790.3125; the printed 790.315 is the text's own sum with Note C
  * printed at 255.94, owner decision 2), the floors of paras 47 and 51 (with para 47's senior floor
- * for STC, owner decision 3 `[VERIFY: CA]`), a CAP 18 book with a line of each kind, and the scheme
+ * for STC, owner decision 3 `[OWNER-DECIDED 30 Dec 2026, on research]`), a CAP 18 book with a line of each kind, and the scheme
  * examples of 18(2)(iv)(e) with ECLGS 5.0 (the product supplies the claim, owner decision 4).
  * Figures are exact and compared to 1e-9.
  */

@@ -35,6 +35,6 @@ Size: steps 1 and 2 are one pull request, step 4 another.
 
 - Under whose name the app is registered at Microsoft, and who holds the test tenant. Both are outside accounts.
 - Whether Microsoft's check of the publisher is wanted, which customers see when they agree.
-- `[VERIFY: counsel]` Where Microsoft stores the customer's mail, and what the customer's contract with Microsoft says about it.
+- `[OWNER-DECIDED 30 Dec 2026, on research]` The customer's mail counts as stored outside India until the customer's own contract with Microsoft says otherwise.
 
 Sources: Microsoft Learn, "Role Based Access Control for Applications in Exchange Online" and "Microsoft Graph permissions reference", read on 29 December 2026.

@@ -3069,7 +3069,7 @@ if (d.returned_utr) {
 
 - **Signed (PR-053 §1, owner-approved 29 Nov 2026):** `DisbursementFailed` is a regulated message. A lender signs it as it signs `LoanDisbursed`; a consumer refuses it unsigned or wrongly signed with `signature-invalid` and never acts on it.
 - **A returned payout (§3, option a):** the same event with `returned_utr` (the UTR of the `LoanDisbursed` whose payout came back) and `returned_at` (when the lender learnt of it), both or neither. `attempt` continues the loan's count. Without them it is a payout that never settled.
-- **The re-payout:** a new `LoanDisbursed` for the same `loan_id` with a new UTR and **its own `cooling_off_end`**, counted from the re-payout: the look-up period restarts (the owner's reading until counsel says otherwise; [VERIFY: the lender's counsel]). The application's status stays `DISBURSED`.
+- **The re-payout:** a new `LoanDisbursed` for the same `loan_id` with a new UTR and **its own `cooling_off_end`**, counted from the re-payout: the look-up period restarts ([OWNER-DECIDED 30 Dec 2026, on research]; an official text that says otherwise wins). The application's status stays `DISBURSED`.
 - **Order of adoption:** the schema is strict, so a consumer on 1.59.0 refuses the two new fields. **Consumers (UdofinCl) move to 1.60.0 first**; a lender sends `returned_utr` and `returned_at` only after its LSPs have moved. Signing needs no wait: a 1.59.0 consumer ignores the JWS on a message it does not list.
 - **Mock lender:** `FakeLender.returnDisbursement(applicationId)` returns a settled payout; `disburse` then pays it out again. The origination contract cases verify the signature and run the return when your lender has `returnDisbursement`.
 - **UdofinCl:** you may now take a failure after `DISBURSED` when it carries `returned_utr` (your `U10-DSB-02` hold), and keep requiring the JWS (now the rule).
@@ -3471,7 +3471,7 @@ const e = exposureMonitorDirections({ setup, borrowers, portfolio }); // exposur
 - **`exposureMonitor` is unchanged** (the EXP-M01 workbook, byte for byte 1.6.0). Use `exposureMonitorDirections` where the Directions differ from the workbook. FinbyxCl drops the shims of its WP7 plan §2.
 - **No default for a Board setting:** a blank Base Layer single or group limit, trigger, internal limit (twenty largest, unsecured, capital market, commercial real estate, group companies) or sector or state limit is `NOT_SET`, listed in `notSet`. Show it as "Board limit not recorded". A blank trigger means no AMBER. Middle and Upper Layer single and group limits keep the Directions' figures.
 - **Base Layer:** the Board's single and group limits from 0 to 100 %; infrastructure room only if the Board sets one.
-- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[VERIFY: counsel]` for the Upper Layer IFC).
+- **Infrastructure:** give `infrastructureAmount` (borrower or group). The room covers only that part: the limit is base + the smaller of the room and the part's share of Tier 1. A flag alone means wholly infrastructure. **An IFC gets no room** (`[OWNER-DECIDED 30 Dec 2026, on research]` for the Upper Layer IFC).
 - **Upper Layer** (paras 33 to 35, 39): single 20 % (Board 25 %), IFC 25 % (Board 30 %), infrastructure +5 within 25 %; groups 25 %, IFC 45 %, infrastructure +10.
 - **A whole book:** up to 1,000,000 borrowers and 100,000 groups in one call; no chunking.
 - **Contract cases:** give your calculator `exposureMonitorDirections`; `regcalcContractCases` runs `EXPOSURE_DIRECTIONS_CASES` (R1 to R5).
@@ -3623,7 +3623,7 @@ exposureMonitorDirections({
 
 - **Mismatch limits (owner #262 (b)):** the base is the statement's cumulative cash outflows to the end of each bucket, which the model works out. The 1–7, 8–14 and 15–30 day buckets are held to para 39's 10, 10 and 20 per cent (a stricter figure still goes in `regulatoryLimits`); `boardMismatchLimits` must be blank there. The other buckets take your Board's internal prudential limits (para 40), measured the same way, from your settings: a blank one up to one year (buckets 4 to 7) is `NOT_SET` and listed in `notSet`; after one year it is `NO_LIMIT`. Where `boardMismatchLimits` is blank, a figure you already entered in `regulatoryLimits` for that bucket stands as the Board's. `NO_DATA` when no outflow is entered at all. `structural`, `dashboard` and the ALM-M01 worked example are unchanged.
 - **Para 52's rate gap limits** (`setup.gapLimits`, §7hh) are a different limit: para 52 relates them to total assets, earning assets or equity, which the statements do not carry, so you still give that base's amount.
-- **Upper Layer IFC (owner #259):** `setup.upperLayerIfcInfrastructureRoom` (default off). On, an Upper Layer IFC's infrastructure part gets 5 points of room for a single counterparty, the limit never above 30 per cent (CON para 34, second proviso), and 10 points for a group (CON para 35, second proviso; no cap stated) `[VERIFY: counsel]`. Off, it gets none, as the para 39 table shows. It does nothing for a Middle Layer IFC (CON 14) or any other company, and the report says whether it applied. Keep it as a tenant setting with no default.
+- **Upper Layer IFC (owner #259):** `setup.upperLayerIfcInfrastructureRoom` (default off). On, an Upper Layer IFC's infrastructure part gets 5 points of room for a single counterparty, the limit never above 30 per cent (CON para 34, second proviso), and 10 points for a group (CON para 35, second proviso; no cap stated) `[OWNER-DECIDED 30 Dec 2026, on research]`. Off, it gets none, as the para 39 table shows. It does nothing for a Middle Layer IFC (CON 14) or any other company, and the report says whether it applied. Keep it as a tenant setting with no default.
 - **Contract cases:** `@infrabyx/testing` adds `ALM_MISMATCH_CASES`, which run when a calculator has `almMismatchLimits` (para 39's base worked out with no setting; the Board's limits from settings, a blank one not set).
 - **FinbyxCl:** your `risk/rules.ts` gap-limit results can read `mismatchLimits` for the liquidity limits. A Base Layer tenant is unaffected by the IFC setting.
 - **Adopt:** move to the new minors. No migration or environment variable; two optional inputs, which you hold as settings with no default.
@@ -3681,7 +3681,7 @@ const report = capitalRiskWeights(
 ```
 
 - **Exact figures (owner decision 1):** every weight, exposure and RWA is an exact `Dec`. Round for display yourself; FinbyxCl's kernel rounded the weight to six decimals of a per cent and the RWA to four decimals of a rupee.
-- **SEC-ERBA:** `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES` and the grade lists take FinbyxCl's names and fields; results are `Dec` instead of strings, and refusals are `RegcalcError` (422, `field` named) instead of `RangeError`. `securitisationCapital`'s options are `originatorPoolCharge` and `implicitSupportPoolCharge` (no `Inr` suffix). Para 47's senior floor also applies to STC `[VERIFY: CA]`.
+- **SEC-ERBA:** `secErba`, `tranchePoints`, `trancheMaturity`, `boundedMaturity`, `erbaTotal`, `securitisationCapital`, `ERBA_TABLES` and the grade lists take FinbyxCl's names and fields; results are `Dec` instead of strings, and refusals are `RegcalcError` (422, `field` named) instead of `RangeError`. `securitisationCapital`'s options are `originatorPoolCharge` and `implicitSupportPoolCharge` (no `Inr` suffix). Para 47's senior floor also applies to STC `[OWNER-DECIDED 30 Dec 2026, on research]`.
 - **On-balance lines:** `row` is the 18(1) serial number (`"1"` to `"6(e)"`, as `CAP_ON_BALANCE_ROWS` lists). `provisions` (18(2)(i)), `setOff` (18(2)(iii)) and `deductedFromOwnedFund` (18(2)(ii), 0 %) are optional. For rows 2(e)(i) and (ii), `extant: { weightPct, nextReviewOn }` keeps the lower weight under the third proviso until the next review or renewal, or 31 Mar 2027, whichever is earlier; after that it is refused, so stop passing it.
 - **Guarantee cover (18(2)(iv)):** pass the scheme's `maxPermissibleClaim` (0 % up to it, the rest at the row's weight) and any `firstLoss` (deducted in full; then `crarMinPct` is required, and a line whose charge would exceed the unguaranteed one is taken as unguaranteed, (c)). You work out the claim from the scheme's terms (owner decision 4). CAP's examples (CGFSF, CGFSD, CGFMU, CGTMSE) and ECLGS 5.0 (75 % of the guaranteed portion) are in `CAPITAL_CASES`.
 - **Off-balance lines:** `instrument` is the 18(4) serial number (`"9(i)"` up to one year, `"9(ii)"` over); `cashMargin` is deducted first (18(5)(i)); for an undrawn facility pass the most that could still be drawn (18(5)(ii)). The counterparty is `GOVERNMENT` (0 %), `BANK` (20 %) or `OTHER` (100 %).
@@ -4972,7 +4972,7 @@ For every product in which people publish something that others see. No migratio
   | `pol.grievance.intermediary_order_hours`          | 3     | An order of a court or a notice of the government, rule 3(1)(d); was 36 |
   | `pol.grievance.intermediary_urgent_removal_hours` | 2     | A complaint about private pictures, rule 3(2)(b); was 24                |
 
-  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[VERIFY: counsel]`.
+  You may set a shorter time in your platform console, with a second person. A longer one is refused (`IPB-UX-015`), and no tenant sees these keys. Look at your own process for both `[OWNER-DECIDED 30 Dec 2026, on research]`.
 
 - **When a law changes, the key gets one more line** with its first day, and you take a release. The registry answers with the line in force on that day in India, so you change no code. For a key of your own use `lawLines` in place of `default`, `citation` and `floor`.
 
@@ -5089,7 +5089,7 @@ countDays("2027-01-30", "2027-03-02", { ends: "last" }); // 31
 daysByMonth("2027-01-30", "2027-03-02", { ends: "last" }); // 1 in January, 28 in February, 2 in March
 ```
 
-- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is a question for counsel for each period: `[VERIFY: counsel]`. Keep the rule with its source as data.
+- **`firstDay` and `ends` have no default,** because laws and contracts differ. Whether the first day counts, and whether a closed last day moves, is part of the rule of each period: keep it with its source as data. **Where the text does not say:** a duty of yours ends on the earlier day, a right of the customer on the later one `[OWNER-DECIDED 30 Dec 2026, on research]`.
 - **A year that is missing is refused** (`calendar_year_missing`, 422) and never read as a year without holidays. Enter the next year's list before its first period ends in it. A list says in `years` which years it is complete for.
 - **`unconfirmed`** names the lists that nobody has confirmed. Say so beside the day.
 - **Store the day you worked out.** A list that changes later changes no day that you have stored; with `asOf` you can work it out again as it stood.
@@ -5104,11 +5104,11 @@ Migration `tenancy/0057`, which only adds. No setting. **Everything is empty or 
 
 **1. Your classes of records.** `recordClasses([...])` from `@infrabyx/contracts/keeping`. Each class has its periods; each period has:
 
-- its source and the day somebody read it there, and `confirmed: null` until counsel has confirmed it;
+- its source and the day somebody read it there, and `confirmed: null` until somebody in your product takes it over, as `{ by: "owner, on research", on: "2026-12-30" }` where the owner decided it;
 - the event it counts from (`filing`, `last_entry`, `completion`, `redemption`), on that day or from the end of its financial year;
 - if needed, the day from which the rule applies.
 
-`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [VERIFY: counsel]. Give `last_processing` as a fact.
+`keepingOf(class, facts, today)` says until when a record is kept, and why. The longest period counts. **While an event is missing, or a period is not confirmed, the answer is never `ended`.** Add `PROCESSING_YEAR` to every class with personal data: at least one year from the last processing, from 13 May 2027 [OWNER-DECIDED 30 Dec 2026, on research]. Give `last_processing` as a fact.
 
 What stands under `atEnd` is a word for a screen. A person decides, and the erasures of §7nf to §7nj are the only way to delete.
 
@@ -5122,7 +5122,7 @@ What stands under `atEnd` is a word for a screen. A person decides, and the eras
 
 An erasure stops at any open hold of the tenant. If your product can tell that a hold is about something else, give `erasureCheck` a function that says so.
 
-**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that counsel has not confirmed is refused.
+**3. The fixed lock of files** is a choice for one class in one tenant, and off. `FileLocks`: `askStart` and `approveStart`, two people, each with a sign-in of the last five minutes. **Tell them before they agree: nobody can take a lock back before its day, not even we.** A class with a period that nobody has confirmed is refused.
 
 - Then write the files with `put` into `REGULATED` or `AUDIT`, and take in older ones with `take`. Ask `isOn` first.
 - **Run `extendDue` every day for each tenant** (`TenantSweep`). A lock lasts 366 days at most, and is lengthened 60 days before it ends. Look at `failed` and `notLocked`: a file named there may lose its lock.
@@ -6507,7 +6507,7 @@ await consents.draftNoticeSet(officer, {
 
 - **`noticeMakerRoles`** names roles of yours that may draft notices and notice sets, beside `ORG_OWNER`, `ORG_ADMIN` and `ORG_MAKER`. They only draft. Nobody approves their own draft, so with `legalApproval` a data protection officer who drafts needs a second officer to approve `as: "dpo"`, or somebody else drafts.
 - **`requiredFor` on an item** counts for that set only: your own code when the item is required, `null` when it is optional. Without it the purpose's own `requiredFor` counts, as before. The approvers see it, and the set's hash covers it.
-- Show an item as required only when `requiredFor` is not `null`. DPDP Act, 2023, s. 6(1) limits consent to the data that the purpose needs: ask counsel before you make a consent a condition [VERIFY: counsel].
+- Show an item as required only when `requiredFor` is not `null`. DPDP Act, 2023, s. 6(1) limits consent to the data that the purpose needs: make a consent a condition only where the purpose cannot be done without it [OWNER-DECIDED 30 Dec 2026, on research].
 - **Adopt:** no migration. Published sets do not change; draft a new version to use this. EquatorCl: `privacy.notice_sets` and the rule that only an administrator drafts can then go. Operations Hub: name `PLT_DPO`, and remove the work-around that adds `ORG_MAKER` for the call.
 
 ## 7ln. The client's address in an app without a database (`@infrabyx/tenancy` minor; PR-EQ-045)
@@ -7389,8 +7389,8 @@ const receipt = await consents.record(ctx, receiptId); // the record with its ev
   turn the option on or off, draft open sets again. So publish your sets first, then
   turn it on for the service that records grants.
 - **A guardian** is another person than the one the data is about. Their consent must say how and when they were
-  verified (DPDP Act 2023, s. 9(1)); a withdrawal need not. Which way of verifying is enough is your own matter
-  [VERIFY: counsel]. Put your record of the check in `ref`, never a document number.
+  verified (DPDP Act 2023, s. 9(1)); a withdrawal need not. The guardian is
+  an adult whom you have identified; a statement alone is not enough [OWNER-DECIDED 30 Dec 2026, on research]. Put your record of the check in `ref`, never a document number.
 - **Expiry:** from `expiresAt`, `consentState` answers `granted: false`. No event is sent at that moment.
 - **Keep personal data out of `surface.copy`:** the words are kept once per text and are never deleted. `details` goes
   with its record under the purge rule you have now, which has not changed.
@@ -9428,7 +9428,7 @@ const { id, number } = await incidents.open(ctx, {
 });
 ```
 
-- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`: **`[VERIFY: counsel]`**. Take those that are yours, let counsel confirm each, and add your own, such as the hours in a contract or the rule of a regulator.
+- **The clocks are data.** Each has a source and the day on which somebody read it there. All that come with it say `confirmed: null`; the times themselves stand as the Standard names them `[OWNER-DECIDED 30 Dec 2026, on research]`. Take those that are yours, write who took each over, and add your own, such as the hours in a contract or the rule of a regulator.
 
   | Clock         | Counts from         | Ends after     |
   | ------------- | ------------------- | -------------- |

@@ -66,7 +66,7 @@ _Added on 30 December 2026 (R1-D-775). The owner's order of that day: where a re
 | ----------------------------------- | ------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------- |
 | `CollateralSaleNoticeGiven`, signed | FX → UD             | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); the amount due on the day of the notice; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
 
-- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [VERIFY: counsel, also what is reasonable]. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
+- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [OWNER-DECIDED 30 Dec 2026, on research]: the lender sets the day. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
 - **Signed (§3.6),** because it tells a person that their property will be sold. An unsigned one is never shown.
 - `sale_not_before` is later than `notice_given_on`. The lender decides how much later; the consumer computes no period and shows the lender's day.
 - `notice_ref` is the same as in the `CollateralInvoked` that follows. After `WITHDRAWN` the consumer takes the notice off the page. A new notice has a new reference.
@@ -84,7 +84,7 @@ Two optional fields, only with the basis `CONCILIATION_INVITATION`, beside `answ
 - Only the lender fills them, as its invitation says. The borrower's view of the referral carries both.
 - Without them the consumer names no cost and says that the lender's invitation has it.
 - The amount is an upper limit: a later bill may be lower and never higher without a new invitation. No message here asks for a payment.
-- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [VERIFY: counsel, also what the Mediation Act, 2023 changed].
+- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [OWNER-DECIDED 30 Dec 2026, on research]: the same for a mediation.
 
 ## PR-101: data to a lender's recovery system, and its answer (§6.8)
 
@@ -122,7 +122,7 @@ Built this way (R1-D-772), off. `modules` keep their order. `end` is `null` for 
 
 ## PR-104: an answer that was reviewed at the lender (`GrievanceUpdated`, §6.12)
 
-Asked for by Udofin (PR-UDF-171). A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [VERIFY: counsel]). The message says nothing about it today, so the product holds such an answer until a second person has read it. **Not built.**
+Asked for by Udofin (PR-UDF-171). A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [OWNER-DECIDED 30 Dec 2026, on research]). The message says nothing about it today, so the product holds such an answer until a second person has read it. **Not built.**
 
 Three optional fields, **all or none**:
 
@@ -136,7 +136,7 @@ Three optional fields, **all or none**:
 - **What a receiver does with it:** with the three fields it may show a partial yes or a no at once. Without them it goes on as today. A full yes never needs them.
 - **What it does not say:** that the review was right. It is the lender's own statement, signed with the message as today.
 - `reviewed_at` is not after `time`, and `reviewed_on` is not after the day of `time` in India.
-- **Open:** a lender that has no Internal Ombudsman at all. The three reasons do not name that case. Proposed: a fourth reason, `NOT_REQUIRED`, if counsel confirms that such lenders exist among the receivers.
+- **Open:** a lender that has no Internal Ombudsman at all. The three reasons do not name that case. Proposed: a fourth reason, `NOT_REQUIRED` [OWNER-DECIDED 30 Dec 2026, on research].
 
 ## PR-105: the host of the schemas (§3.3, Annex A)
 

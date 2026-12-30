@@ -31,7 +31,7 @@ export const IncidentClock = z.strictObject({
   to: words(2, 200),
   /** The law, rule or contract, and the day on which somebody last read it there. */
   source: z.strictObject({ text: z.string().min(3).max(500), readOn: Day }),
-  /** Who confirmed it, by role, and when. Null: `[VERIFY: counsel]`. */
+  /** Who confirmed it, by role, and when. Null: nobody in the product has taken it over yet. */
   confirmed: z.strictObject({ by: z.string().min(2).max(100), on: Day }).nullable(),
   /** `noticed`, the time at which you noticed the incident, or a fact that is recorded later. */
   countsFrom: Code.default("noticed"),
@@ -64,12 +64,12 @@ const PERSONAL_DATA = [
   "OTHER",
 ] as const;
 const RULE_7 =
-  "IPB-02-58, which names the Digital Personal Data Protection Act, 2023, s. 8(6), and Rules, 2025, rule 7 [VERIFY: counsel]";
+  "IPB-02-58, which names the Digital Personal Data Protection Act, 2023, s. 8(6), and Rules, 2025, rule 7 [OWNER-DECIDED 30 Dec 2026, on research]";
 const readOn = "2026-12-29";
 
 /**
  * To begin with: the clocks that the Standard names (IPB-02-57 to -61). Take those that are yours, add
- * your own, such as a contract's, and let counsel confirm each.
+ * your own, such as a contract's, and write who took each over.
  */
 export const INCIDENT_CLOCKS = Object.freeze({
   /** CERT-In: six hours from noticing it. */
@@ -78,7 +78,7 @@ export const INCIDENT_CLOCKS = Object.freeze({
     name: "Report to CERT-In",
     to: "CERT-In",
     source: {
-      text: "IPB-02-57, which names the CERT-In Directions of 28 April 2022, para (ii) [VERIFY: counsel]",
+      text: "IPB-02-57, which names the CERT-In Directions of 28 April 2022, para (ii) [OWNER-DECIDED 30 Dec 2026, on research]",
       readOn,
     },
     confirmed: null,
@@ -434,7 +434,7 @@ export interface IncidentDraftTemplate {
 }
 
 /**
- * Drafts to begin with, for the clocks above; `[VERIFY: counsel]`. They list the facts in the order in
+ * Drafts to begin with, for the clocks above; `[OWNER-DECIDED 30 Dec 2026, on research]`. They list the facts in the order in
  * which they are usually asked for. CERT-In and the Board have forms of their own: this is what to put in.
  * `{{name}}` is filled from the record or from what you give; the rest stays as something to fill in.
  */

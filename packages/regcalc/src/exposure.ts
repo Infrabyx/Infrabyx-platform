@@ -58,7 +58,7 @@ export interface ExposureSetup {
    * shall not exceed 25 per cent in any case for NBFC (other than IFC) and 30 per cent for
    * NBFC-IFC", para 34; "by 10 per cent of its Tier 1 capital for exposure to a group of connected
    * counterparties", para 35): 5 points for a single counterparty within a 30 per cent cap, and 10
-   * points for a group, on the infrastructure part only `[VERIFY: counsel]`. Off, an IFC has none,
+   * points for a group, on the infrastructure part only `[OWNER-DECIDED 30 Dec 2026, on research]`. Off, an IFC has none,
    * as the para 39 table shows. It changes nothing for a Middle Layer IFC (CON 14 has no proviso)
    * or for any other company.
    */
@@ -436,7 +436,7 @@ function monitor(input: ExposureInput, dir: boolean): ExposureDirectionsReport {
     // points. None for an IFC by default: CON 14 has no proviso, and the para 39 table gives an
     // IFC none (owner #353 (a) in FinbyxCl). An Upper Layer IFC gets the second provisos' room
     // only with `setup.upperLayerIfcInfrastructureRoom` (owner #259): CON 34's second proviso caps
-    // its single counterparty limit at 30 per cent; CON 35's names no cap `[VERIFY: counsel]`.
+    // its single counterparty limit at 30 per cent; CON 35's names no cap `[OWNER-DECIDED 30 Dec 2026, on research]`.
     const noRoom = ifc && !ifcRoom;
     infra1 = share(
       st.infraSingleRoom,

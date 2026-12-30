@@ -6905,7 +6905,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
       }
     ],
     "source": "Owner answer #395; PR-091",
-    "note": "Hours to act on an order of a court or a notice of the government. [VERIFY: counsel]"
+    "note": "Hours to act on an order of a court or a notice of the government. [OWNER-DECIDED 30 Dec 2026, on research]"
   },
   {
     "key": "pol.grievance.intermediary_urgent_removal_hours",
@@ -6936,7 +6936,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
       }
     ],
     "source": "Owner answer #395; PR-091",
-    "note": "Hours to act on a complaint about private pictures. [VERIFY: counsel]"
+    "note": "Hours to act on a complaint about private pictures. [OWNER-DECIDED 30 Dec 2026, on research]"
   },
   {
     "key": "pol.dpa.exit_assistance_days",

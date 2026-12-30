@@ -210,7 +210,7 @@ export interface RatioPcaInput {
    * Non-performing investments for the NNPA indicator. MSD para 17's table names the indicator
    * "NNPA Ratio (including Non-Performing Investments)" and gives no formula: `net` (net of
    * provisions) is added to the net NPAs, and `base` (default `net`) to the net advances
-   * `[VERIFY: CA]` (owner #261 (a), 10 Dec 2026: NPIs count in the indicator; this default kept).
+   * `[OWNER-DECIDED 30 Dec 2026, on research]` (owner #261 (a), 10 Dec 2026: NPIs count in the indicator; this default kept).
    * Absent, the company has none to count and the indicator is RATIO-M01's A02.
    */
   nonPerformingInvestments?: { net: DecimalInput; base?: DecimalInput };
