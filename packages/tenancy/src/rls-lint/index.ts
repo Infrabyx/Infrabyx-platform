@@ -58,6 +58,8 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   "tenancy.entitlement_module",
   "tenancy.entitlement_lapses_open",
   "tenancy.licence_notices_due",
+  // The same list, and also grants that ended before the day of their withdrawal (tenancy/0064, R1-D-778).
+  "tenancy.entitlement_lapses_now",
   // An inbox's JWS readers (tenancy/0028, R1-D-280): whether the transaction's roles may read it,
   // and one event's JWS of the transaction's own tenant to a reader role, 42501 to anyone else.
   "tenancy.eco_inbox_jws_readable",

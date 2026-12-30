@@ -16,6 +16,12 @@ export const ECOSYSTEM_TYPE_REGEX =
 /** RFC 9562 UUIDv7. */
 export const UUIDV7_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
+/**
+ * The host of the messages' schemas, as `dataschema` names it (owner, 30 Dec 2026; question #403). A name
+ * only: nothing is published there yet, so never fetch it.
+ */
+export const SCHEMA_REGISTRY = "https://registry.infrabyx.com";
+
 export const isEcosystemType = (type: string): boolean => ECOSYSTEM_TYPE_REGEX.test(type);
 export const isInternalType = (type: string): boolean => INTERNAL_TYPE_REGEX.test(type);
 

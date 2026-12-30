@@ -5,6 +5,7 @@ import { PortError } from "@infrabyx/contracts/errors";
 import {
   CURRENCY_CODES,
   ORDER_EXPIRED,
+  ORDER_PAID,
   OrderSpec,
   PaymentPageSpec,
   RefundSpec,
@@ -12,6 +13,7 @@ import {
   type AdapterDescriptor,
   type LookupResult,
   type Order,
+  type OrderCancellation,
   type PaymentEvent,
   type PaymentPage,
   type PaymentsPort,
@@ -31,6 +33,7 @@ export class FakePayments implements PaymentsPort {
     residency: "IN",
     maxDataClass: "REGULATED",
     checkoutHosts: [FAKE_CHECKOUT_HOST],
+    capabilities: { cancelOrder: "native" },
     currencies: CURRENCY_CODES,
   };
   readonly orders = new Map<string, Order>();
@@ -40,6 +43,7 @@ export class FakePayments implements PaymentsPort {
   >();
   private readonly refunds = new Map<string, Refund>();
   readonly pages = new Map<string, PaymentPage>();
+  private readonly closed = new Set<string>();
   private readonly key: SecretKey;
   private readonly now: () => number;
   private seq = 0;
@@ -105,7 +109,8 @@ export class FakePayments implements PaymentsPort {
       if (new URL(u).protocol !== "https:")
         throw new PortError("IPB-SEC-018", "PAYMENTS", { detail: "return URLs must be HTTPS" });
     const o = this.order(orderId);
-    if (o.status === "captured") this.refuse("the order is already paid", "order_paid");
+    if (o.status === "captured") this.refuse("the order is already paid", ORDER_PAID);
+    if (this.closed.has(orderId)) this.refuse("the order is closed", "order_not_active");
     assertNotExpired("fake-payments", o.expiresAt, this.now());
     return {
       sessionRef: orderId,
@@ -114,16 +119,26 @@ export class FakePayments implements PaymentsPort {
     };
   }
 
+  /** Nobody can start a payment on it any more (PR-UDF-175). */
+  async cancelOrder(orderId: string): Promise<OrderCancellation> {
+    const o = this.order(orderId);
+    if (o.status === "captured") this.refuse("the order is already paid", ORDER_PAID);
+    o.status = "failed";
+    this.closed.add(orderId);
+    return { orderId, adapter: "fake-payments", state: "closed" };
+  }
+
   /**
-   * The customer pays: answers the webhook the gateway would send. After the order's expiry the page
-   * refuses, as a gateway's does; `late` is the payment that was already under way, and is captured.
+   * The customer pays: answers the webhook the gateway would send. After the order's expiry, or
+   * once it is closed, the page refuses, as a gateway's does; `late` is the payment that was already under way, and is captured.
    */
   pay(
     orderId: string,
     o: { late?: boolean } = {},
   ): { paymentId: string; body: Uint8Array; headers: Record<string, string> } {
     const order = this.order(orderId);
-    if (order.status === "captured") this.refuse("the order is already paid", "order_paid");
+    if (order.status === "captured") this.refuse("the order is already paid", ORDER_PAID);
+    if (!o.late && this.closed.has(orderId)) this.refuse("the order is closed", "order_not_active");
     if (!o.late && order.expiresAt && Date.parse(order.expiresAt) <= this.now())
       this.refuse("the order has expired", ORDER_EXPIRED);
     order.status = "captured";

@@ -1,6 +1,8 @@
 // The platform scope of one approved run (Equator PR-EQ-056; R1-D-628). A platform context needs a
 // PLT_* role, which the workflow timers do not hold and are not given. The approvals engine opens a
 // context here for one request that was approved in platform scope, and closes it when the run ends.
+// A licence change by a product's own people opens one too (PR-UDF-177): `TenantEntitlements` has checked
+// the person, their role and their sign-in before.
 // Not exported from the package: a context that merely looks the same is refused by the kernel.
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 
@@ -21,7 +23,7 @@ export function sameApprovedRun(from: KernelContext, to: KernelContext): KernelC
   return Object.freeze(to);
 }
 
-/** Run `fn` with the service's own context in platform scope; nothing else of it changes. */
+/** Run `fn` with the caller's own context in platform scope; nothing else of it changes. */
 export async function inApprovedRun<T>(
   ctx: KernelContext,
   fn: (run: KernelContext) => Promise<T>,

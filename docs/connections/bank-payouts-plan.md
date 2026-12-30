@@ -1,6 +1,6 @@
 # Bank payouts: a plan, nothing built
 
-Owner order of 29 December 2026, group C, step 3: payouts move money, so this is a plan only. It waits for the owner's yes (question #402). The port `PAYOUTS` with its stand-in and tests has existed since R1-D-52; no adapter exists.
+Owner order of 29 December 2026, group C, step 3: payouts move money, so this is a plan only. **The owner said yes to steps 1 to 4 on 30 December 2026** (#402, R1-D-781): off, against stand-ins, Cashfree first. No ceilings, account, contract or cost yet. Step 5 and the first live payout each need a separate yes. The port `PAYOUTS` with its stand-in and tests has existed since R1-D-52; no adapter exists.
 
 ## What it would do
 

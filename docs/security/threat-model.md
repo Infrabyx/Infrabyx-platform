@@ -4492,7 +4492,7 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (an old licence comes back):** the highest version counts. The same version with other content is refused.
 - **E (one person licenses a workspace):** the Hub is the only way without a second approval. The platform's own licences still need two people, and they cannot say anything about a SKU that the Hub has decided.
 - **E (a trial without end):** one row for each workspace, ever, with an end of at most 90 days, in PostgreSQL. Two people at the same moment start one. Staff of the platform and support access cannot start one.
-- **D (a workspace loses its work with its licence):** an ended licence refuses new writes, never a read or an export. **Accepted:** it ends on its day even when the Hub is away (#406).
+- **D (a workspace loses its work with its licence):** an ended licence refuses new writes, never a read or an export. **Accepted:** it ends on its day even when the Hub is away; 30 more days come with the first connection to the Hub (#406).
 - **R:** each version is kept with its signature, and each start and each notice is in the ledger.
 
 ### 3.432 An archive in parts, the answer before the start, and a PDF's number (`export`; PR-LD-70, PR-LD-71; R1-D-773)
@@ -4534,6 +4534,32 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a reader takes one form for another and gets a wrong income):** `schemaVersion` names the provider's form and is no version of ReBIT.
 - **S (a forged notice, or a consent page of somebody else):** a notice only names a consent, which is read back. The page's host must be on the product's list.
 - **I (who sees it):** Cashfree sees the mobile number and the account data. It is off, and what it keeps is a question to it.
+
+### 3.436 A product's own people change licences (`tenancy`; PR-UDF-177; R1-D-778)
+
+- **E (a customer's administrator licenses the own workspace):** the role alone is not enough. The person must be signed in to the product's own organisation, which the product names in its configuration. The platform's tenant is refused there, and so are roles of the platform, the Hub, services, agents and guests.
+- **E (one person does both steps):** the asker is compared by id, by subject and through the table of users, before the engine's own check of two people. No setting turns it off.
+- **E (the step in platform scope is used for more):** nobody gets a role. The step runs with a mark that is no role's name and that no sign-in can carry; only the request, its decision and its application run in it.
+- **S (a session that was left open):** each step needs a fresh sign-in, checked against the verified claims of the same person.
+- **T (a withdrawal for a later day is taken for one of today, or the other way round):** the database and the code decide by the same column. What was recorded before keeps its meaning.
+- **R:** both people, the reason and the approval are in the version and in the ledger, as before.
+- **Accepted:** the product's configuration decides who its organisation is. Whoever can change that can change licences. One human with two separate user accounts there counts as two people; the product's own user administration must prevent that.
+
+### 3.437 Closing an open order (`connectors`, `contracts`; PR-UDF-175; R1-D-779)
+
+- **R, D (an order counts as closed and is paid later):** `closed` only when the gateway says so. After a refusal the order is read again; an answer that is not understood is an error.
+- **T (an order is closed while the customer pays):** the gateway decides. A paid order is refused with `order_paid`, and the payment comes by the webhook as always.
+- **E:** the call moves no money. It is off until the product turns it on, and the product decides who may press it.
+- **I:** only the order's number is sent.
+- **Accepted:** at Razorpay an order cannot be closed. The product refunds a late payment.
+
+### 3.438 An erasure that leaves the sign-in alone (`connectors`, `tenancy`; PR-UDF-176; R1-D-780)
+
+- **D (the new account of a person loses its sign-in through the erasure of the old one):** the product is asked at the request, at the closing and before the removal, each time in the transaction of the step.
+- **I (something stays and nobody notices):** the plan that two people approve, and the report, name the places that stay and why.
+- **D (a sign-in stays closed for ever):** when it turns out only at the removal that it is in use, the mark is taken away again. If a broken removal has already switched it off at the provider, the erasure is held until a person switches it on; it never ends as done.
+- **T, I (a repeated erasure after a restore ends a sign-in that was left, or leaves rows that were erased):** the closing's decision, yes or no, is kept outside the database that is restored, and followed without asking again. An account that the provider no longer has is never "left".
+- **Accepted:** the answer comes from the product. A wrong "in use" keeps an account at the identity service that could go; a wrong "not in use" ends a sign-in, and the person signs up again.
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 

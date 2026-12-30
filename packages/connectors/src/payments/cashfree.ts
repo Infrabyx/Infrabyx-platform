@@ -12,6 +12,8 @@
 //   a checkout return is checked by fetching the order server-side.
 // - PR-UDF-120: `expiresAt` is sent as `order_expiry_time` (Cashfree takes 15 minutes to 30 days ahead
 //   [VERIFY] and refuses the rest); a late payment still arrives by webhook.
+// - PR-UDF-175: `cancelOrder` is Cashfree's published "Terminate Order" (PATCH of the order). Its answer
+//   says whether the order is closed, or whether Cashfree is still at work. Off unless `orderCancel` is set.
 // - Amounts go to Cashfree as rupee decimals built with integer arithmetic only (P-04).
 // - Cashfree needs the customer's phone (and email for mandates) on orders: the caller supplies a
 //   resolver; contact details go only to this IN adapter.
@@ -26,9 +28,11 @@ import {
   decimalToMinor,
   minorToDecimal,
   ORDER_EXPIRED,
+  ORDER_PAID,
   type AdapterDescriptor,
   type LookupResult,
   type Order,
+  type OrderCancellation,
   type PaymentEvent,
   type PaymentsPort,
   type PaymentStatus,
@@ -66,6 +70,8 @@ export interface CashfreeOptions {
   approvals?: RefundApprovals;
   killed?: () => boolean | Promise<boolean>;
   healthProbe?: boolean;
+  /** `cancelOrder` closes an open order before its end (PR-UDF-175). Off by default. */
+  orderCancel?: boolean;
   /** `x-api-version` (default 2023-08-01) [VERIFY against the current version]. */
   apiVersion?: string;
   ours?: (range: {
@@ -165,7 +171,10 @@ export class CashfreePayments implements PaymentsPort {
       adapter: "cashfree",
       residency: "IN",
       maxDataClass: "REGULATED",
-      capabilities: { reconcile: "emulated" },
+      capabilities: {
+        reconcile: "emulated",
+        cancelOrder: o.orderCancel ? "native" : "unsupported",
+      },
       checkoutHosts: CHECKOUT_HOSTS[o.environment],
     };
     assertCredentialMode(this.descriptor, o.env, o.environment === "production" ? "live" : "test", {
@@ -296,6 +305,44 @@ export class CashfreePayments implements PaymentsPort {
       sessionRef: o.payment_session_id,
       ...(o.order_expiry_time ? { expiresAt: o.order_expiry_time } : {}),
     };
+  }
+
+  /** Also while `kill.payments` is on: it takes a way to pay away. */
+  async cancelOrder(orderId: string): Promise<OrderCancellation> {
+    if (!this.o.orderCancel)
+      throw new PortError("IPB-PORT-001", "PAYMENTS", {
+        adapter: "cashfree",
+        detail: "closing an order is off (`orderCancel`)",
+        meta: { reason: "order_cancel_off", definite: true },
+      });
+    const r = await this.call("PATCH", `/orders/${encodeURIComponent(orderId)}`, {
+      order_status: "TERMINATED",
+    });
+    if (r.status < 300) return this.closedOr(orderId, r.json<CfOrder>().order_status);
+    const refusal = vendorError("PAYMENTS", "cashfree", r.status, "cancelOrder");
+    if (refusal.meta?.["reason"] !== "vendor_rejected") throw refusal;
+    // Refused: it is paid, it ended before, or the refusal stands.
+    const now = (await this.getOrder(orderId)).order_status;
+    if (now === "ACTIVE") throw refusal;
+    return this.closedOr(orderId, now);
+  }
+
+  private closedOr(orderId: string, status: string): OrderCancellation {
+    if (status === "TERMINATED" || status === "EXPIRED")
+      return { orderId, adapter: "cashfree", state: "closed" };
+    if (status === "TERMINATION_REQUESTED")
+      return { orderId, adapter: "cashfree", state: "closing" };
+    if (status === "PAID")
+      throw new PortError("IPB-PORT-001", "PAYMENTS", {
+        adapter: "cashfree",
+        detail: "the order is already paid",
+        meta: { reason: ORDER_PAID, definite: true },
+      });
+    throw new PortError("IPB-PORT-002", "PAYMENTS", {
+      adapter: "cashfree",
+      detail: "cashfree did not close the order; somebody can still pay on it",
+      meta: { reason: "order_still_open" },
+    });
   }
 
   /** Cashfree's return carries no signature: the order is fetched server-side (P-09). */

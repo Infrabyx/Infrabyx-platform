@@ -52,7 +52,7 @@ const event = (subject: string, seq: number, over: Record<string, unknown> = {})
   subject,
   time: "2026-10-28T12:00:00+05:30",
   datacontenttype: "application/json",
-  dataschema: "https://registry.infrabyx.example/schemas/servicing/LoanStatusChanged/1.0.0.json",
+  dataschema: "https://registry.infrabyx.com/schemas/servicing/LoanStatusChanged/1.0.0.json",
   tenantid: "tnt_producer",
   reid: "re_01J8Y2M0PQ",
   productfamily: "PL",
