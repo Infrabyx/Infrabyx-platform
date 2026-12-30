@@ -4600,6 +4600,18 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S (a receipt nobody sent):** each recording fake signs its receipts with a key of its own object and refuses a wrong signature. The fakes are refused outside `local`, `dev` and `test`.
 - **T (a payment that never was):** `remember` is a method of the fake alone; no reference adapter has it.
 
+### 3.446 The OpenAPI document from the contracts (`contracts`, `tenancy`; PR-FBX-47; R1-D-790)
+
+- **I (the document shows a route that is not for clients):** a route marked `internal` is left out; every other route is meant to be public. The document names fields and scopes, no data and no address of ours.
+- **I (an error repeats what was sent):** an error has the place and the rule. The names of unknown fields are the sender's own words, so they are not repeated either.
+- **I (a stranger learns the fields from errors):** the check runs after the guards.
+- **E (the document names a scope that nobody asks for):** the guard of the product reads the scope from the same contract; the guide says that the platform does not do it for the product. A handler without a contract is found by `contractsOf`.
+- **D (a large request makes a large answer):** at most a hundred errors.
+
+### 3.447 A token set of a product (`ui`; PR-UDF-148; R1-D-791)
+
+- **T (CSS in a token):** the typefaces of a language go through the same check as every other value, and the tag of the language has a strict form.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

@@ -10451,3 +10451,72 @@ No migration, no setting, no new dependency.
 **Equator, WhatsApp, push and receipts (PR-EQ-1009):** `RecordingWhatsapp` and `RecordingPush` stand beside those of SMS and e-mail. `receipt(messageId, "read")` gives the body and headers of the message a provider would send; give them to your own webhook. A receipt of another object, or one changed on the way, is refused.
 
 **Every product, `openpgp` without asking for it (PR-EQ-066):** see §7po, point 1.
+
+## 7qo. The OpenAPI document from your schemas (minors of `contracts`, `tenancy`; PR-FBX-47; R1-D-790)
+
+No migration, no setting. A product that does not use it changes nothing.
+
+```ts
+import { routeContract, type RouteInput } from "@infrabyx/contracts/openapi";
+import { Contract, ContractInput } from "@infrabyx/tenancy/nest";
+
+export const getLoan = routeContract({
+  method: "GET",
+  path: "/v1/loans/{loan_id}",
+  operationId: "getLoan",
+  summary: "One loan",
+  scope: "lending.loans:read",
+  params: z.object({ loan_id: z.string().regex(/^lon_[0-9A-Z]{26}$/) }),
+  query: z.object({ limit: z.coerce.number().int().max(500).default(50) }),
+  responses: { 200: { description: "The loan", body: Loan } },
+});
+
+@Controller()
+export class LoanController {
+  @Contract(getLoan)
+  get(@ContractInput() { params, query }: RouteInput<typeof getLoan>) {}
+}
+```
+
+1. **Write a contract for each route** and put it on the handler in place of `@Get("…")`. The controller has no path of its own. With a global prefix `/v1`, give `@Contract(getLoan, { prefix: "/v1" })`.
+2. **Your guard asks for the scope of the contract:** `contractOf(context.getHandler())?.scope`. The platform puts the scope in the document but does not check it for you. `Idempotency-Key` and `If-Match` are in the document too; `IdempotencyKeyInterceptor` and your own code ask for them.
+3. **Your problem filter** adds `requestErrorsOf(err)` as `errors`; see `apps/reference/api/src/http/problem.ts`.
+4. **Serve the two describing routes:** put `describingController({ routes, openapi, meta })` among the controllers, outside your guard. It does not start with a wrong contract.
+5. **One test for the two CI checks:**
+
+```ts
+const { routes, without } = contractsOf(ALL_CONTROLLERS);
+expect(without).toEqual([]); // every handler has a contract, so also a scope
+const doc = openApiOf(routes, { title: "Lending", version: "1.0.0" }); // throws on a wrong contract
+expect(openApiDrift(doc, readFileSync("docs/api/openapi.json", "utf8"))).toEqual([]);
+```
+
+Write the file with `openApiText(doc)`.
+
+- **Name a schema** with `.meta({ id: "Loan" })`; then it stands once under `components`. Where the form that is sent and the form that is answered differ (a default), the one that is sent is named `LoanInput`.
+- **A schema with a date object or a transform has no JSON form** and is refused by name. Use `z.iso.date()` and text in the contract.
+- **A field that is not known in the body** is refused only where the schema is `.strict()`. A query parameter that is not known is always refused.
+- **A route or version that ends:** `deprecated: { since, sunset, docs }` sends `Deprecation`, `Sunset` and `Link`.
+
+## 7qp. Bars with a unit, and a token set of a product (minor of `ui`; PR-FBX-1007, PR-UDF-148; R1-D-791)
+
+No migration, no setting, no new dependency.
+
+**Finbyx, bars with a unit (PR-FBX-1007):** `valueLabel` gives the words at the end of a bar. The value is the datum's own, so paise for an amount. The room follows the longest; words longer than a third of the chart are refused.
+
+```tsx
+<HorizontalBarChart {...common} valueLabel={(paise) => `${crore(paise)} crore`} />
+```
+
+**Udofin, a token set of its own (PR-UDF-148):**
+
+```ts
+const look = {
+  // …
+  languageFonts: { hi: { body: '"Mukta", sans-serif', heading: '"Mukta", sans-serif' } },
+  shape: { "radius-button": "999px" },
+};
+<Header brand={{ name, href: "/", logoSrc: "/logo.svg", logoSrcDark: "/logo-dark.svg" }} />;
+```
+
+Take your own rules out when you use these: the language stacks after `themeCss`, the pill and the logo.

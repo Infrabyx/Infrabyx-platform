@@ -246,9 +246,24 @@ export function HorizontalBarChart({
   data,
   measure,
   categoryHeader,
+  valueLabel,
   t = en,
   ...frame
-}: Common & { data: readonly Datum[]; categoryHeader: string }) {
+}: Common & {
+  data: readonly Datum[];
+  categoryHeader: string;
+  /**
+   * The words at the end of a bar, with a unit where it needs one ("0.11 crore"; PR-FBX-1007). The
+   * value is the datum's own (paise for an amount). The room beside the bars follows the longest.
+   */
+  valueLabel?: (value: number) => string;
+}) {
+  const ends = data.map((d) => valueLabel?.(d.value) ?? shortFigure(measure, d.value));
+  // The short figures keep their 64 units; own words take what they need, up to a third of the view.
+  const longestEnd = Math.max(0, ...ends.map(labelWidth)) + 12;
+  if (longestEnd > VIEW.w / 3)
+    throw new RangeError("HorizontalBarChart: a valueLabel is longer than a third of the chart");
+  const endW = Math.max(64, longestEnd);
   const widest = Math.max(0, ...data.map((d) => labelWidth(d.label)));
   const column = Math.min(Math.max(96, widest + LABEL_PAD), Math.round(VIEW.w * 0.45));
   const lines = data.map((d) => wrapLabel(d.label, column - LABEL_PAD));
@@ -262,7 +277,7 @@ export function HorizontalBarChart({
   const top = Math.max(0, ...data.map((d) => scaled(measure, d.value)));
   const ticks = niceTicks(0, top);
   const max = ticks.at(-1)!;
-  const x = (v: number) => labelW + ((VIEW.w - labelW - 64) * v) / (max || 1);
+  const x = (v: number) => labelW + ((VIEW.w - labelW - endW) * v) / (max || 1);
   return (
     <ChartFrame
       {...frame}
@@ -328,7 +343,7 @@ export function HorizontalBarChart({
             y={barTop(i) + 13}
             className="ibx-viz__value"
           >
-            {shortFigure(measure, d.value)}
+            {ends[i]}
           </text>
         )),
       }}

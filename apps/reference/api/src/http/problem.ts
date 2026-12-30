@@ -5,6 +5,7 @@ import { Catch, HttpException, type ArgumentsHost, type ExceptionFilter } from "
 import type { Request, Response } from "express";
 import { problemHeaders, toProblem, type Problem } from "@infrabyx/contracts/errors";
 import { NotFoundError } from "@infrabyx/tenancy";
+import { requestErrorsOf } from "@infrabyx/tenancy/nest";
 
 export const PROBLEM_TYPE_BASE = "https://help.infrabyx.in/errors";
 
@@ -25,12 +26,15 @@ export function problemFor(err: unknown, o: { instance?: string; traceId?: strin
         : typeof (body as { message?: unknown }).message === "string"
           ? ((body as { message: string }).message as string)
           : undefined;
+    // The places of a request that does not fit its contract (`@Contract`).
+    const errors = requestErrorsOf(err);
     return {
       type: `${PROBLEM_TYPE_BASE}/IPB-API-${status}`,
       title: err.message,
       status,
       code: `IPB-API-${status}`,
       ...(detail && detail !== err.message ? { detail } : {}),
+      ...(errors ? { errors } : {}),
       ...(o.instance !== undefined ? { instance: o.instance } : {}),
       ...(o.traceId !== undefined ? { trace_id: o.traceId } : {}),
     };

@@ -69,7 +69,14 @@ export interface HeaderProps {
    * The brand link. Leave it out only when the sidebar carries it (the workspace switcher of
    * `SidebarFrame`), as in the workbench style's top bar (R1-D-480).
    */
-  brand?: { name: string; href: string; logoSrc?: string; logoAlt?: string };
+  brand?: {
+    name: string;
+    href: string;
+    logoSrc?: string;
+    /** The drawing for the dark themes, beside `logoSrc` (PR-UDF-148 (3)). */
+    logoSrcDark?: string;
+    logoAlt?: string;
+  };
   /**
    * The top-level links (`#navigation`, the skip link's target, even when empty). Leave it out only
    * when a `SidebarNav` or `GroupedNav` on the page carries `#navigation`.
@@ -229,10 +236,27 @@ export function Header({
 /** The brand link of a header. Internal: `Header` and `SiteHeader` take it as `brand`. */
 export function Brand({ brand }: { brand: HeaderProps["brand"] }) {
   if (!brand) return null;
+  const alt = brand.logoAlt ?? brand.name;
   return (
     <a className="ibx-header__brand" href={brand.href}>
       {brand.logoSrc ? (
-        <img className="ibx-header__logo" src={brand.logoSrc} alt={brand.logoAlt ?? brand.name} />
+        brand.logoSrcDark ? (
+          // Both are in the page; the theme shows one, and `display: none` hides the other from a reader too.
+          <>
+            <img
+              className="ibx-header__logo ibx-header__logo--light"
+              src={brand.logoSrc}
+              alt={alt}
+            />
+            <img
+              className="ibx-header__logo ibx-header__logo--dark"
+              src={brand.logoSrcDark}
+              alt={alt}
+            />
+          </>
+        ) : (
+          <img className="ibx-header__logo" src={brand.logoSrc} alt={alt} />
+        )
       ) : (
         <span className="ibx-header__name">{brand.name}</span>
       )}
