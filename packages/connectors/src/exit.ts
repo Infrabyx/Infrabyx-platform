@@ -157,6 +157,16 @@ export const PORT_EXIT: readonly PortExit[] = [
       "Mandates (e-NACH, UPI AutoPay) are tied to the payment aggregator: customers re-authorise at the target",
   },
   {
+    port: "PAYOUTS",
+    primary: "cashfree-payouts",
+    exitTarget: "fake-payouts",
+    dataMove:
+      "Configuration swap for new payouts, each approved again by two people for the new account: an approval names the account that pays. The records of earlier payouts stay in the platform; the receivers are registered and checked again at the target",
+    volumeClass: "S",
+    lockIn:
+      "A payout belongs to the vendor that took it: it is followed there to its end and never sent through another. RazorpayX, the reference of IPB-01, is the second adapter (docs/connections/bank-payouts-plan.md)",
+  },
+  {
     port: "ESIGN",
     primary: "leegality",
     exitTarget: "digio",

@@ -79,28 +79,48 @@ export const refundPayload = (s: RefundSpec) => ({
 });
 
 /** P-07: the refund must carry an approved R3 request for exactly this payload. */
-export async function assertRefundApproved(
+export const assertRefundApproved = (
   d: AdapterDescriptor,
   approvals: RefundApprovals | undefined,
   spec: RefundSpec,
   now: () => number = Date.now,
+): Promise<void> =>
+  assertMoneyApproved(d, approvals, {
+    what: "refund",
+    action: REFUND_ACTION,
+    approvalRef: spec.approvalRef,
+    payload: refundPayload(spec),
+    now,
+  });
+
+/** An approved R3 request for exactly this payload, and no other: refunds and payouts alike. */
+export async function assertMoneyApproved(
+  d: AdapterDescriptor,
+  approvals: RefundApprovals | undefined,
+  o: {
+    what: string;
+    action: string;
+    approvalRef: string;
+    payload: Record<string, unknown>;
+    now?: () => number;
+  },
 ): Promise<void> {
+  const { what, action, payload } = o;
   const refuse = (detail: string) =>
-    new IpbError("IPB-SEC-006", { detail, meta: { action: REFUND_ACTION, adapter: d.adapter } });
-  if (!approvals) throw refuse("refunds need the approvals engine (P-07)");
+    new IpbError("IPB-SEC-006", { detail, meta: { action, adapter: d.adapter } });
+  if (!approvals) throw refuse(`${what}s need the approvals engine (P-07)`);
   let a: Awaited<ReturnType<RefundApprovals["get"]>>;
   try {
-    a = await approvals.get(spec.approvalRef);
+    a = await approvals.get(o.approvalRef);
   } catch {
-    throw refuse("the refund's approval request was not found");
+    throw refuse(`the ${what}'s approval request was not found`);
   }
-  if (a.action !== REFUND_ACTION) throw refuse("the approval is for another action");
+  if (a.action !== action) throw refuse("the approval is for another action");
   if (a.state !== "approved") throw refuse(`the approval is ${a.state}, not approved`);
-  if (a.delayUntil && a.delayUntil.getTime() > now())
+  if (a.delayUntil && a.delayUntil.getTime() > (o.now ?? Date.now)())
     throw refuse("the approval is still in its delay window");
-  const payload = refundPayload(spec);
   if (!(a.covers ? await a.covers(payload) : a.payloadDigest === canonicalDigest(payload)))
-    throw refuse("the refund does not match the approved request");
+    throw refuse(`the ${what} does not match the approved request`);
 }
 
 /** P-12: `kill.payments` on refuses new money operations with a maintenance error. */

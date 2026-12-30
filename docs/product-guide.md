@@ -10291,6 +10291,22 @@ identity.accountErasure({
 - **After a restore** a repeated erasure does what the closing did then, and does not ask you. Before the removal it asks again.
 - **The last account of the person:** answer false, and everything goes as in §7nh.
 
+## 7qg. Bank payouts through Cashfree (minors of `contracts`, `connectors`, `config`, `testing`; R1-D-782). Off: no money moves
+
+`CashfreePayouts` of `@infrabyx/connectors/payouts`, step 1 of [connections/bank-payouts-plan.md](connections/bank-payouts-plan.md). **Do not turn it on:** the first live payout of each product needs the owner's own yes. Build your screens against `FakePayouts`. What it does and what is open: [connections/bank-payouts.md](connections/bank-payouts.md).
+
+- **Migration `connectors/0032`:** the table `connectors.payout_record`. Pass `new PgPayoutRecordStore({ kernel, audit, context })` as `records`.
+- **The approval.** Ask for it with the action `PAYOUT_ACTION` (`payments.payout`) and the payload `payoutApprovalPayload(spec, idempotencyKey, { adapter, accountRef })`. Choose the idempotency key before you ask. One approval is good for one payout with that key. After a payout that failed, two people approve a new one.
+- **`account`** is the lender's or the company's own account and the workspace that owns it: one adapter for each. A call for another workspace is refused.
+- **`accountCheck`** is your KYC adapter with `bankAccountVerify`. Compare `holderName` with the receiver before you ask for the approval.
+- **Paid is `settled`,** and nothing else. `processing` can last for days. `reversed` can follow `settled`: reopen the case.
+- **`IPB-PORT-002` is not "failed".** A person must look (`meta.reason` says why: `answer_lost`, `answer_unclear`, `seen_before`, `pending_unresolved`, `status_unknown`, `payout_mismatch`). Ask `getStatus`; never pay again under another key.
+- **`killed`** reads `kill.payouts`: it stops new payouts, while the state of the old ones is still asked for.
+- **Call `payout` outside of any `kernel.ambient`.** Inside one it is refused: a rollback would take back the record of a payment that has left.
+- **Notices:** answer 401 to `IPB-API-018` and 200 to everything else that was signed, also to `ignored_event` and `not_found`. Cashfree switches an address off that does not.
+- **`balance` is refused** (`capabilities.balance: "unsupported"`).
+- Limits, the waiting time after a changed account, the daily comparison and the screen are steps 2 to 4.
+
 ## 7qk. A name in Devanagari at the bank (patches of `connectors`, `fakes`; R1-D-786). **Security: look at your old checks**
 
 `bankAccountVerify` (`digio-kyc`, `idfy-kyc`) and `verifyPan` (`cashfree-kyc`) compared Latin letters only. **Two different names without any Latin letter were a `match`.** Now the letters of every script count, and a name without a letter matches nothing.

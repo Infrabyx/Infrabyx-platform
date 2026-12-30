@@ -19,6 +19,7 @@ export const PORTS = [
   "SMS",
   "WHATSAPP",
   "PAYMENTS",
+  "PAYOUTS",
   "RULES",
   "PUSH",
   "ESIGN",

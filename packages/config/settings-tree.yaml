@@ -2453,6 +2453,17 @@ keys:
       source: "IPB-01 §01.4.4.3 AA_FIU; R1-D-777 (Cashfree, the second provider: deposit accounts, once for each consent; off until its sandbox exists)",
     }
 
+  # ---------------------------------------------------------------- R1: PAYOUTS (IPB-01 §01.4.4.2; #402, R1-D-782)
+  - {
+      key: int.payouts.cashfree.enabled,
+      tier: PLATFORM,
+      type: bool,
+      default: false,
+      change: [PLT_SUPER_ADMIN],
+      mc: R4,
+      source: "IPB-01 §01.4.4.2 PAYOUTS; R1-D-782 (Cashfree Payouts, off: test money waits for the owner's yes to step 5, and each product's first live payout for a yes of its own)",
+    }
+
   # ---------------------------------------------------------------- R1: STATEMENT_ANALYSIS (ADR-0012; PR-UDF-048, R1-D-202, #152)
   - {
       key: int.statement_analysis.platform.enabled,

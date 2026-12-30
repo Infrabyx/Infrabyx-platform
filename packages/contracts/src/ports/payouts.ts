@@ -1,6 +1,6 @@
 // PAYOUTS port (IPB-01 PAYOUTS; Finbyx PR-FBX-29, R1-D-52). Disbursement to customers and vendors.
-// Interfaces and fakes only: no vendor adapter exists until the owner approves one (locked list:
-// money movement). Every `payout` carries an idempotency key, an amount in integer paise, the
+// The first adapter is Cashfree Payouts (R1-D-782), off and tried against a stand-in only: money
+// movement is on the locked list, and each live payout waits for the owner. Every `payout` carries an idempotency key, an amount in integer paise, the
 // approved maker-checker request and a user or service initiator, never an agent
 // (`assertMoneyCall`). "accepted" is never final: only `settled` (with the UTR and value date),
 // `failed` or `reversed` are. Payouts never fail over automatically (IPB-01).
@@ -47,6 +47,33 @@ export const PayoutSpec = z
   })
   .strict();
 
+/** The action of the maker-checker request that a payout needs (R3; IPB-02-83 names the class). */
+export const PAYOUT_ACTION = "payments.payout";
+
+/** A payout as it is asked for, before two people have approved it. */
+export type PayoutAsked = Omit<z.infer<typeof PayoutSpec>, "authorisation">;
+
+/**
+ * What the two people approve (R1-D-782): the account that pays, the receiver, the amount, the way and
+ * the purpose, and the one idempotency key it is good for. So one approval pays once, and a payout
+ * that fails at one vendor cannot be sent through another without two people looking at it again.
+ */
+export function payoutApprovalPayload(
+  spec: PayoutAsked,
+  idempotencyKey: string,
+  account: { adapter: string; accountRef: string },
+): Record<string, string | number> {
+  return {
+    adapter: account.adapter,
+    accountRef: account.accountRef,
+    beneficiaryId: spec.beneficiaryId,
+    amountMinor: spec.amountMinor,
+    mode: spec.mode,
+    purposeRef: spec.purposeRef,
+    idempotencyKey,
+  };
+}
+
 export interface AccountValidationResult {
   valid: boolean;
   /** The account holder's name as the bank returns it (penny drop). */
@@ -67,6 +94,7 @@ export interface Payout {
   state: PayoutState;
   /** The bank's unique transaction reference, once settled. */
   utr: string | null;
+  /** The bank's value date, where the vendor names it; else null until the statement tells it. */
   valueDate: string | null;
   failureReason: string | null;
   vendorRef: string;
@@ -97,6 +125,9 @@ export interface PayoutsPort extends Port, IdempotencyLookup {
     headers: Readonly<Record<string, string>>,
     meta?: WebhookRequestMeta,
   ): Promise<Payout>;
-  /** The disbursement account's balance in paise. */
+  /**
+   * The disbursement account's balance in paise. A vendor that does not publish how to ask for it says
+   * `capabilities.balance: "unsupported"` and is refused with `IPB-PORT-001`.
+   */
   balance(): Promise<{ availableMinor: number; asOf: string }>;
 }
