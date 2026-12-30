@@ -13,6 +13,8 @@
 // - PR-UDF-120: Razorpay's orders have no expiry of their own [VERIFY], so `expiresAt` is kept in the
 //   order's notes, no checkout opens after it, and the page passes what is left as Checkout's
 //   `timeout`. A payment captured late still arrives by webhook and in `reconcile`.
+// - PR-UDF-175: Razorpay's published interface of orders creates, reads and edits the notes; it has no
+//   call that closes an order. So there is no `cancelOrder` here, and nothing imitates one.
 // - PR-OH-41 (R1-D-645): hosted payment pages are Razorpay's payment links. Off unless `paymentPages` is
 //   set, and with a test key only. No contact detail of the payer is sent, and Razorpay sends no message.
 // - PR-OH-43 (R1-D-646): a settlement's entries, and lines whose entries add up to what was paid out. A
@@ -208,6 +210,7 @@ export class RazorpayPayments implements PaymentsPort {
       adapter: "razorpay",
       residency: "IN",
       maxDataClass: "REGULATED",
+      capabilities: { cancelOrder: "unsupported" },
       checkoutHosts: [
         "api.razorpay.com",
         "checkout.razorpay.com",

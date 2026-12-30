@@ -486,6 +486,7 @@ describe("infrabyx-migrate", () => {
       "@infrabyx/tenancy/0061_outbox_waiting.sql",
       "@infrabyx/tenancy/0062_hub_licence.sql",
       "@infrabyx/tenancy/0063_erasure_stays_closed.sql",
+      "@infrabyx/tenancy/0064_licence_withdrawal_day.sql",
     ]);
     await db.admin.query("update meta.migration_checksums set sha256 = repeat('0', 64)");
     expect(await err(migrate({ client: db.admin, sources: [TENANCY_SOURCE] }))).toBe("IPB-ENG-005");

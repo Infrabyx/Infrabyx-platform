@@ -7,6 +7,7 @@ import {
   MODULE_STATES,
   attachableParts,
   canMoveModule,
+  entitlementInForceOn,
   entitlementStatusOn,
 } from "./module-lifecycle.js";
 import {
@@ -42,6 +43,13 @@ describe("module lifecycle (Spec §11.1)", () => {
   it("reads a licence's status on a day from its latest version", () => {
     const g = { kind: "GRANT" as const, validFrom: "2026-11-01", validUntil: "2026-11-30" };
     expect(entitlementStatusOn(null, "2026-11-05")).toBe("NONE");
+    // PR-UDF-177: a withdrawal counts from its day; one from before counts at once.
+    const r = { kind: "REVOKE" as const, validFrom: "2026-11-20", validUntil: null };
+    const from = { ...r, fromItsDay: true };
+    expect(entitlementInForceOn([from, g], "2026-11-19")).toBe(g);
+    expect(entitlementInForceOn([from, g], "2026-11-20")).toBe(from);
+    expect(entitlementInForceOn([r, g], "2026-11-05")).toBe(r);
+    expect(entitlementInForceOn([from], "2026-11-05")).toBeNull();
     expect(entitlementStatusOn(g, "2026-10-31")).toBe("NOT_YET");
     expect(entitlementStatusOn(g, "2026-11-01")).toBe("ACTIVE");
     expect(entitlementStatusOn(g, "2026-11-30")).toBe("ACTIVE");

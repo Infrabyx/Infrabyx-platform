@@ -46,6 +46,15 @@ export interface CustomerAccountErasureOptions {
    * of what other packages keep under the person's id (guide §7nh).
    */
   own: ErasureHandler | "nothing";
+  /**
+   * Whether another account of your product signs in with this account now (PR-UDF-176). It is asked in
+   * the transaction of the step: at the request, at the closing, and before the account is removed.
+   * True once, and the sign-in is left alone for the whole erasure: only what `own` names is erased, and
+   * the report says why. Anything but true or false stops the step. Without it every account goes.
+   * An erasure that is repeated after a restore follows the closing of then, and is asked again before
+   * the removal. An account that the provider no longer has is not in use.
+   */
+  signInInUse?(tx: Tx, w: ErasureWork): Promise<boolean>;
 }
 
 /** An account of the list is at least this old. */
@@ -97,6 +106,8 @@ const TABLES: ReadonlyArray<{ place: string; of: string; made: string }> = [
     made: "opened_at",
   },
 ];
+/** Why the account and the rows of this package stay when another account signs in with it. */
+const IN_USE = "another account of the product signs in with it";
 const contacts = (users: readonly string[]) => users.map(contactPerson);
 const LIST_TABLES = TABLES.filter((t) => /(otp_challenge|unused_account)$/.test(t.place));
 
@@ -203,6 +214,7 @@ const STAYS = {
   guard:
     "counts of codes that were sent or wrong, under a hash of the account; the daily clean-up removes them",
   mark: "a hash of the account's id, so that the id is never given to anybody else",
+  open: "a hash of the account's id: its sign-in was closed for a time and is open again",
   revoked: "a hash of the account's id, for a day; the daily clean-up removes it",
   ledger:
     "the audit ledger is never changed; it names the account by a hash, and by its id in the entries of what the person did",
@@ -231,6 +243,8 @@ export function accountErasure(
   if (o.own !== "nothing" && typeof o.own?.plan !== "function")
     throw new TypeError('`own` names the places of your product, or is "nothing"');
   const own = o.own === "nothing" ? undefined : o.own;
+  if (o.signInInUse && !own)
+    throw new TypeError("where a sign-in can be in use twice, `own` says what is erased then");
   const table = (place: string) => TABLES.find((t) => t.place === place);
   const mine = (place: string) => place === ACCOUNT_PLACE || table(place) !== undefined;
   const ownPlaces = (places: ErasurePlace[]) => {
@@ -238,7 +252,56 @@ export function accountErasure(
     if (taken) throw new TypeError(`${taken.place} is a place of the platform`);
     return places;
   };
-  const places = async (tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> => {
+  /**
+   * Whether the sign-in is left alone. Once it is, it stays so: by the plan, by the mark, or because
+   * the closing left no mark. `ask`: the product is asked where nothing has decided it yet.
+   */
+  const left = async (
+    tx: Tx,
+    w: ErasureWork,
+    ask: "at_plan" | "at_close" | "at_removal" | "no",
+  ): Promise<boolean> => {
+    if (w.plan?.some((p) => p.place === ACCOUNT_PLACE && p.does === "stay")) return true;
+    const mark = [...(await marks(tx, w)).values()][0];
+    if (mark?.kept_at) return true;
+    if (mark?.erased_at || !o.signInInUse) return false;
+    // A repetition does what was done then: the restored rows may show an older state of the product.
+    if (ask === "at_close" && w.extra) return w.extra["sign_in_stays"] === true;
+    if (ask !== "at_close" && !mark && w.plan) return true;
+    // While it is closed only the removal can open it again, so nothing earlier asks.
+    if (ask === "no" || (ask === "at_plan" && mark)) return false;
+    const used: unknown = await o.signInInUse(tx, w);
+    if (typeof used !== "boolean")
+      throw new TypeError("your product did not say whether the sign-in is in use");
+    return used;
+  };
+  /** The same places when the sign-in stays: nothing of them is erased. */
+  const kept = async (tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> => {
+    const out: ErasurePlace[] = [
+      {
+        place: ACCOUNT_PLACE,
+        does: "stay",
+        count: await stillThere(idp, w.tenantId, w.targets),
+        why: IN_USE,
+      },
+    ];
+    for (const t of TABLES)
+      out.push({ place: t.place, does: "stay", count: await countOf(tx, t, w), why: IN_USE });
+    // Planned before it was known: the provider's history of a live account is not to be removed.
+    if (w.plan?.some((p) => p.place === HISTORY_PLACE))
+      out.push({ place: HISTORY_PLACE, does: "stay", count: null, why: IN_USE });
+    // Without a mark nothing was closed or ended.
+    const closed = (await marks(tx, w)).size > 0;
+    const mark = "connectors.customer_account_erasure";
+    return [
+      ...out,
+      ...(await stays(tx, w))
+        .filter((p) => closed || ![mark, "connectors.session_revocation"].includes(p.place))
+        .map((p) => (p.place === mark ? { ...p, why: STAYS.open } : p)),
+    ];
+  };
+  const places = async (tx: Tx, w: ErasureWork, ask: "at_plan" | "no"): Promise<ErasurePlace[]> => {
+    if (await left(tx, w, ask)) return kept(tx, w);
     const out: ErasurePlace[] = [
       { place: ACCOUNT_PLACE, does: "erase", count: await stillThere(idp, w.tenantId, w.targets) },
     ];
@@ -248,6 +311,35 @@ export function accountErasure(
       out.push({ place: HISTORY_PLACE, does: "elsewhere", count: null, why: idp.keeps });
     return [...out, ...(await stays(tx, w))];
   };
+  /** From here on nobody signs in, and every session of the account is over. Gives the provider's sessions. */
+  const shut = async (tx: Tx, w: ErasureWork, user: string, hash: string): Promise<string[]> => {
+    await markAccount(tx, w, hash);
+    const ended = (
+      await tx.query<{ idp_session: string }>(
+        `update connectors.customer_device
+            set revoked_at = clock_timestamp(), revoked_reason = 'revoked'
+          where tenant_id = $1 and user_id = $2 and revoked_at is null returning idp_session`,
+        [w.tenantId, user],
+      )
+    ).rows.map((d) => d.idp_session);
+    for (const [kind, subject] of [["user", user], ...ended.map((s) => ["session", s])] as const)
+      await tx.query(
+        `insert into connectors.session_revocation as r
+           (id, tenant_id, kind, subject_hash, not_before, reason, expires_at)
+         values ($1, $2, $3, $4, clock_timestamp(), 'revoke_sessions', now() + interval '1 day')
+         on conflict (tenant_id, kind, subject_hash) do update
+           set not_before = greatest(r.not_before, excluded.not_before),
+               reason = excluded.reason, expires_at = greatest(r.expires_at, excluded.expires_at)`,
+        [newId("rvk"), w.tenantId, kind, sha256Hex(`${kind}:${subject}`)],
+      );
+    await o.audit.record(tx, {
+      action: "identity.customer.account.close",
+      resourceType: "identity.customer_account",
+      resourceId: hash,
+      after: { erasure: w.id, signed_out: ended.length },
+    });
+    return ended;
+  };
   /** Rows go only after the account: those of one that is still at the provider stay with it. */
   const goneOf = async (tx: Tx, w: ErasureWork) => {
     const known = await marks(tx, w);
@@ -256,9 +348,13 @@ export function accountErasure(
   return {
     async plan(tx, w) {
       const own_ = ownPlaces((await own?.plan(tx, w)) ?? []);
-      const all = await places(tx, w);
+      const all = await places(tx, w, "at_plan");
       if (![...all, ...own_].some((p) => p.does === "erase" && p.count))
-        throw new ConflictError("there is no such account in this tenant");
+        throw new ConflictError(
+          all[0]!.does === "stay"
+            ? "the sign-in stays, and your product holds nothing else of this account"
+            : "there is no such account in this tenant",
+        );
       return [...all, ...own_];
     },
     async close(tx, w) {
@@ -266,35 +362,16 @@ export function accountErasure(
       for (const user of w.targets) {
         const hash = accountHashOf(user);
         await lockAccount(tx, hash);
-        await markAccount(tx, w, hash);
-        const ended = (
-          await tx.query<{ idp_session: string }>(
-            `update connectors.customer_device
-                set revoked_at = clock_timestamp(), revoked_reason = 'revoked'
-              where tenant_id = $1 and user_id = $2 and revoked_at is null returning idp_session`,
-            [w.tenantId, user],
-          )
-        ).rows.map((d) => d.idp_session);
-        for (const [kind, subject] of [
-          ["user", user],
-          ...ended.map((s) => ["session", s]),
-        ] as const)
-          await tx.query(
-            `insert into connectors.session_revocation as r
-               (id, tenant_id, kind, subject_hash, not_before, reason, expires_at)
-             values ($1, $2, $3, $4, clock_timestamp(), 'revoke_sessions', now() + interval '1 day')
-             on conflict (tenant_id, kind, subject_hash) do update
-               set not_before = greatest(r.not_before, excluded.not_before),
-                   reason = excluded.reason, expires_at = greatest(r.expires_at, excluded.expires_at)`,
-            [newId("rvk"), w.tenantId, kind, sha256Hex(`${kind}:${subject}`)],
-          );
-        await o.audit.record(tx, {
-          action: "identity.customer.account.close",
-          resourceType: "identity.customer_account",
-          resourceId: hash,
-          after: { erasure: w.id, signed_out: ended.length },
-        });
-        sessions.push(...ended.map((session) => ({ user, session })));
+        if (await left(tx, w, "at_close")) {
+          await o.audit.record(tx, {
+            action: "identity.customer.account.stays",
+            resourceType: "identity.customer_account",
+            resourceId: hash,
+            after: { erasure: w.id, why: "in_use" },
+          });
+          continue;
+        }
+        for (const session of await shut(tx, w, user, hash)) sessions.push({ user, session });
       }
       await own?.close(tx, w);
       // The platform refuses these sessions already; the provider's end is on top of it.
@@ -304,11 +381,13 @@ export function accountErasure(
       for (const user of w.targets) {
         const hash = accountHashOf(user);
         await lockAccount(tx, hash);
-        await tx.query(
+        const opened = await tx.query(
           `delete from connectors.customer_account_erasure
-            where tenant_id = $1 and account_hash = $2 and erasure_id = $3`,
+            where tenant_id = $1 and account_hash = $2 and erasure_id = $3 returning 1`,
           [w.tenantId, hash, w.id],
         );
+        // Its sign-in was never closed.
+        if (o.signInInUse && !opened.rows.length) continue;
         await o.audit.record(tx, {
           action: "identity.customer.account.reopen",
           resourceType: "identity.customer_account",
@@ -318,7 +397,14 @@ export function accountErasure(
       }
       await own?.reopen(tx, w);
     },
-    ...(own?.registerExtra ? { registerExtra: own.registerExtra.bind(own) } : {}),
+    ...(own?.registerExtra || o.signInInUse
+      ? {
+          async registerExtra(tx: Tx, w: ErasureWork) {
+            const extra = (await own?.registerExtra?.(tx, w)) ?? {};
+            return o.signInInUse ? { ...extra, sign_in_stays: await left(tx, w, "no") } : extra;
+          },
+        }
+      : {}),
     async eraseBatch(tx, w) {
       const t = table(w.place);
       if (t) return eraseRows(tx, t, w, await goneOf(tx, w));
@@ -329,21 +415,42 @@ export function accountErasure(
       const known = await marks(tx, w);
       let erased = 0;
       let later = 0;
+      let passed = 0;
       const most = Math.min(w.size, PER_BATCH);
       for (const user of w.targets) {
         const hash = accountHashOf(user);
         const m = known.get(hash);
-        if (!m) throw new ConflictError("the account was never closed");
-        if (m.erased_at) continue;
+        if (!m && !(o.signInInUse && (await left(tx, w, "no"))))
+          throw new ConflictError("the account was never closed");
+        if (m?.erased_at) continue;
         if (erased === most) return { erased, finished: false };
         await lockAccount(tx, hash);
+        // One that is gone already, by a run that broke after the removal or by hand, is in use by nobody.
+        const there = o.signInInUse && (await idp.account(w.tenantId, user));
+        if (there && (await left(tx, w, "at_removal"))) {
+          // A removal that broke off had switched it off. Neither "it stays" nor a removal is right then.
+          if (m && !there.enabled)
+            throw new ConflictError(
+              "another account signs in with it, but it is switched off at the identity provider: switch it on there first",
+            );
+          // From here on people sign in to it again.
+          await tx.query(
+            `update connectors.customer_account_erasure set kept_at = clock_timestamp()
+              where tenant_id = $1 and account_hash = $2 and erasure_id = $3 and kept_at is null`,
+            [w.tenantId, hash, w.id],
+          );
+          passed++;
+          continue;
+        }
+        // Left at the closing, and gone since: its rows go too.
+        if (!m) await shut(tx, w, user, hash);
         if (await removeAccount(tx, idp, w, user, hash, "disable")) erased++;
         else later++;
       }
-      return { erased, finished: later === 0 };
+      return { erased, passed, finished: later === 0 };
     },
     async remaining(tx, w) {
-      return [...(await places(tx, w)), ...ownPlaces((await own?.remaining(tx, w)) ?? [])];
+      return [...(await places(tx, w, "no")), ...ownPlaces((await own?.remaining(tx, w)) ?? [])];
     },
   };
 }

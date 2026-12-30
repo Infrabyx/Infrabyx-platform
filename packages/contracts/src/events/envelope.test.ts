@@ -28,7 +28,7 @@ const ecosystemExample = {
   subject: "app_01J9ZT8P1A2B",
   time: "2026-10-25T15:00:00+05:30",
   datacontenttype: "application/json",
-  dataschema: "https://registry.infrabyx.in/schemas/origination/LoanSanctioned/1.0.0.json",
+  dataschema: "https://registry.infrabyx.com/schemas/origination/LoanSanctioned/1.0.0.json",
   tenantid: "tnt_01H00000000000000000000000",
   reid: "re_01H00000000000000000000000",
   productfamily: "PL",

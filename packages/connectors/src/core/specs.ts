@@ -160,6 +160,8 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     },
     paymentPage: { kind: "read", noFailover: true },
     cancelPaymentPage: { kind: "write", noFailover: true },
+    // PR-UDF-175: only the gateway that made the order can close it.
+    cancelOrder: { kind: "write", noFailover: true },
     // PR-OH-43: they ask the gateway that holds the payment, never the other one.
     settlementEntries: { kind: "read", noFailover: true },
     findRefund: { kind: "read", noFailover: true },

@@ -434,6 +434,15 @@ export async function startCashfreeStub(): Promise<PaymentsStub> {
       if (!o) return cfError(404, "invalid_request_error", "order not found");
       if (r.method === "GET" && !ord[2])
         return { status: 200, body: JSON.parse(view(o)) as unknown };
+      // "Terminate Order": an order that somebody has paid, or that is over, is refused.
+      if (r.method === "PATCH" && !ord[2]) {
+        if (r.json<{ order_status?: string }>().order_status !== "TERMINATED")
+          return cfError(400, "invalid_request_error", "order_status invalid");
+        if (o.status !== "ACTIVE")
+          return cfError(400, "invalid_request_error", "order is not active");
+        o.status = "TERMINATED";
+        return { status: 200, body: JSON.parse(view(o)) as unknown };
+      }
       const refundsOf = () => st.refunds.filter((x) => x.orderId === o.id);
       const rview = (x: StubRefund) => ({
         refund_id: x.reference,

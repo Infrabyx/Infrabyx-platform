@@ -42,6 +42,7 @@ describe("a database whose owner is no superuser (R1-D-671)", () => {
       "breakglass_touch",
       "elevation_scope",
       "entitlement_lapses_due",
+      "entitlement_lapses_now",
       "entitlement_lapses_open",
       "licence_notices_due",
     ]);

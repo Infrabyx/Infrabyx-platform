@@ -40,6 +40,7 @@ import {
   PROVISIONING_REQUESTED_TYPE,
   ProvisioningFailedData,
   ProvisioningRequestedData,
+  SCHEMA_REGISTRY,
   TENANT_PROVISIONED_TYPE,
   TenantProvisionedData,
   type ProvisioningEnvironment,
@@ -99,7 +100,7 @@ export interface OperationsHubProvisioningOptions {
   signer?: { kid: string; sign: DerSigner };
   /** The tenant's name; default the first legal entity's name, else the org id. */
   nameOf?: (data: TenantProvisionedData) => string;
-  /** v1.3: the registry base of `dataschema` (Spec §3.3; default the Spec's placeholder host). */
+  /** v1.3: the registry base of `dataschema` (Spec §3.3; default `SCHEMA_REGISTRY`). */
   registryBase?: string;
   /** v1.3: the envelope `environment` of outgoing events (`test` in sandbox and UAT; Spec §3.2). */
   envelopeEnvironment?: "live" | "test";
@@ -186,7 +187,6 @@ const DAY_MS = 86_400_000;
 
 /** Anchors derived tenant ids, so a request id always gives the same tenant id. */
 const PROVISIONING_EPOCH = new Date("2026-01-01T00:00:00Z");
-const DEFAULT_REGISTRY = "https://registry.infrabyx.example";
 const sortKeys = (v: unknown): unknown =>
   Array.isArray(v)
     ? v.map(sortKeys)
@@ -277,7 +277,7 @@ export class OperationsHubProvisioning {
         subject: requestId,
         time: now.toISOString(),
         datacontenttype: "application/json",
-        dataschema: `${this.o.registryBase ?? DEFAULT_REGISTRY}/schemas/ops/ProvisioningRequested/1.0.0.json`,
+        dataschema: `${this.o.registryBase ?? SCHEMA_REGISTRY}/schemas/ops/ProvisioningRequested/1.0.0.json`,
         tenantid: input.provisionalTenantId,
         reid: "none",
         productfamily: "na",

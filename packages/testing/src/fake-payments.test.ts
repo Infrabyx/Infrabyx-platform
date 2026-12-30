@@ -61,6 +61,19 @@ describe("PR-UDF-120: the payments fake", () => {
     expect(() => assertCheckoutUrl({ adapter: "x" }, url)).toThrow();
   });
 
+  it("PR-UDF-175: closes an order that nobody has paid", async () => {
+    const p = new FakePayments();
+    const o = await p.createOrder(spec, "c1");
+    expect((await p.cancelOrder(o.orderId)).state).toBe("closed");
+    expect((await p.cancelOrder(o.orderId)).state).toBe("closed");
+    expect(() => p.pay(o.orderId)).toThrow("closed");
+    // The payment that was under way is captured all the same.
+    p.pay(o.orderId, { late: true });
+    await expect(p.cancelOrder(o.orderId)).rejects.toMatchObject({
+      meta: { reason: "order_paid" },
+    });
+  });
+
   it("PR-OH-41: has a hosted page that is paid once, cancelled, or over", async () => {
     let now = Date.parse("2026-12-25T10:00:00Z");
     const p = new FakePayments({ now: () => now });

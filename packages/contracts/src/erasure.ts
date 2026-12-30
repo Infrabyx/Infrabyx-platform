@@ -209,6 +209,10 @@ export interface ErasureWork {
   targets: readonly string[];
   /** Nothing created later is touched. Null before the start: a `close` that has one is a repetition. */
   cutoff: Date | null;
+  /** The plan as it was asked for; from a new round on, that round's. Absent while it is first made. */
+  plan?: readonly ErasurePlace[];
+  /** Only for the `close` of a repetition, and always there: what `registerExtra` gave to the register then. */
+  extra?: Readonly<Record<string, unknown>>;
 }
 
 /**
