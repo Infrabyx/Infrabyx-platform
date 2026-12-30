@@ -4625,6 +4625,20 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (orders in a paper):** they are taken out, or the paper is refused whole. The patterns are English and no guarantee; the text stays a data block without tools in both cases. Accepted, as before.
 - **Accepted:** the sealed text of a source that is out stays until the workspace is erased (question #418).
 
+### 3.449 A call that an AI holds, letters by hand, the borrower's step, and an address for a sealed text (`contracts`, `connectors`, `crypto`; PR-EQ-1008, PR-EQ-1010, PR-UDF-1005 (2), PR-FBX-2002; R1-D-794)
+
+- **E (an agent calls people by itself):** a call names a person's decision and an approved script by its hash; an agent as the one who orders is refused.
+- **S (somebody else answers and the AI goes on):** no tool runs for another person or a machine, nor before it was said that an AI is speaking. "Answered" is the person's own word and proves no identity; the guide says so.
+- **E (the person talks the AI into something else):** it has only the tools of the request, each with a permission that the product checks and that ends with the call. What it hands over is a claim.
+- **I (a voice or its text stays at the provider):** a provider that keeps something, or does not say, gets no call. An event cannot carry words. **Accepted:** the provider hears the call while it lasts; no provider is chosen (question #419).
+- **S (an event nobody sent):** each delivery is checked for the provider's signature.
+- **S, I (somebody else opens the borrower's step):** its address stands on the record only while the code is awaited, is https without a password in it, and is never logged. The code is entered at the depository.
+- **I (an address of a sealed text is passed on):** it opens for one signed-in client and at most 15 minutes. The table holds the hash of its random part only, and every refusal looks the same.
+- **T (other bytes are served than were shared):** their SHA-256 is compared before they leave.
+- **R, T (a letter by hand that nobody posted):** only a person writes down a step, with their id, in the order of time; the receipt is a scan with its SHA-256, added once and never replaced. **Accepted:** what they write is their own word until somebody asks the post with the number (question #419 (5)).
+- **T (another letter is printed than was approved):** the document is given only while it has the SHA-256 of the request.
+- **I (addresses of people in a list):** the list is for the people of the tenant who post letters: the product guards the page. A document and its scans of two tenants are refused.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

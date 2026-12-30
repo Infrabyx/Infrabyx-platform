@@ -10576,3 +10576,92 @@ await notebooks.setPeople(ctx, notebookId, { readers: { users }, writers: { role
 - A source is changed by whoever added it, by the owner of the notebook or by an administrator. Nothing is deleted.
 - **The people of one source:** `addSource(…, { acl })` was stored and never used. Now a source with a list is only for those people, the person who added it, the owner and administrators; an output made from it is refused to the others. If you never gave `acl`, nothing changes.
 - `hasOrders(text)` of `@infrabyx/ai` tells whether a text holds such words. It knows English patterns only, as before: it is a help and no guarantee.
+
+## 7qr. A call held by an AI, letters by hand, the last rates, the borrower's step, and an address for a sealed text (minors of `config`, `connectors`, `contracts`, `crypto`, `fakes`, `testing`; PR-EQ-1008, PR-EQ-1010, PR-EQ-1006, PR-UDF-1005 (2), PR-FBX-2002; R1-D-794)
+
+No migration. One setting, `int.dispatch.by_hand.enabled`, off. Nothing is switched on.
+
+**Equator, a call held by an AI.** `VoiceAgentPort` takes the place of your own port. There is a stand-in and no provider yet:
+
+```ts
+const voice = new FakeVoiceAgent();
+const { callId } = await voice.placeCall({
+  orderedBy: { type: "service", id: "svc_reminders" },
+  approvalRef, // the decision of a person
+  to,
+  subjectRef: caseId,
+  purpose: "case.reminder",
+  script: { id: "reminder@3", sha256 },
+  language: "hi-IN",
+  disclosureId: "ai_voice_notice@1",
+  tools: [{ tool: "confirm_time", permission, expiresAt }],
+  startBefore, // at most 15 minutes from now
+  maxSeconds: 300,
+  idempotencyKey,
+});
+await voice.play(
+  callId,
+  [{ who: "person" }, { says: "Tuesday is fine" }, { tool: "confirm_time", input: { slot: 2 } }],
+  (delivery) => yourWebhook(delivery),
+);
+```
+
+- **Your webhook** gives a delivery to `receiveEvent` or `receiveToolCall`. For a tool, check your own `permission` first and answer with the result.
+- **"Answered" proves nobody's identity.** The AI may ask for a time that suits. It may not tell anything about a case to a person who only said yes.
+- **`permission` is yours:** sign it with a key you have, for this call and this tool. It ends with the call.
+- `somebody_else` and `machine` close the tools. `no_more_calls` is an objection: write it down and call no more.
+- Hours, consent and the register of people who want no calls are yours to check before `placeCall`.
+- What was said is nowhere: not in an event, not in the stand-in, not at a provider.
+
+**Equator, letters by post.** The port `DISPATCH` was there already, with `FakeDispatch`. New is an adapter for a person who does it by hand; it can take the place of your list:
+
+```ts
+const letters = new ByHandDispatch({ enabled, storage, store }); // @infrabyx/connectors/dispatch
+const { dispatchId } = await letters.dispatch(request); // the PDF is in STORAGE, with its SHA-256
+await letters.waiting(); // what is to be printed, with the addresses
+const { body, addressee } = await letters.letter(dispatchId);
+const by = { type: "user", id: userId } as const;
+await letters.booked(dispatchId, { by, trackingId, receipt: { file, contentType: "image/jpeg" } });
+await letters.moved(dispatchId, { by, code: "IT", description: "Left Pune", at });
+await letters.delivered(dispatchId, { by, at, proof }); // or returned(…, reason), notSent(…, reason)
+await letters.addProof(dispatchId, "proof_of_delivery", { by, proof }); // when the scan comes later
+```
+
+- `store` is a table of yours: `add` with a unique index on the key, `get`, `replace` with the version, `waiting`. Call the methods inside your kernel mutation, so that the ledger entry comes with it.
+- Upload a scan first, under the `evidencePrefix` of the request. Its SHA-256 is compared.
+- Only a person writes something down. Switched off, no new letter is taken; the older ones can be finished.
+- An adapter for a contracted service would answer the same port. It waits for a choice and an account.
+
+**Equator, rates of exchange.** The port `FX` was there already. New beside it:
+
+```ts
+const { rates, missing } = await latestFxRates(fx, ["USD", "EUR"], day);
+const units = fxUnitRate(rates[0]); // rupees for one unit, in hundred-millionths (bigint)
+```
+
+`rate.on` is the day it was published for, `rate.source` and `rate.sha256` are its proof. A currency in `missing` has no rate of the last ten days. An outage throws. Decide what to do with either; do not take an older rate by yourself.
+
+**Udofin, the borrower's own step.** `pledgeStatus` and `lienStatus` may carry `borrowerStep: { url, expiresAt }` while the code is awaited. Show it to the signed-in borrower only, open it in a window of its own, and never log or keep it. It can be missing: then the borrower uses the depository's own message. The stand-ins fill it; the adapters do so once a depository's papers can be read. The other three points of PR-UDF-1005 are text (PR-113): keep your own shapes behind their switch.
+
+**Finbyx, an address for a sealed text or PDF:**
+
+```ts
+const addresses = new DocumentAddresses({ store, base: "https://api.…/v1/document-files" });
+const address = await addresses.issue({
+  tenantId,
+  documentId,
+  version,
+  clientId,
+  sha256,
+  mediaType,
+});
+// GET /v1/document-files/{token}, behind the same sign-in of the client:
+const row = await addresses.open(token, clientId);
+if (!row) return notFound();
+return addresses.answer(row, await unsealed(row));
+```
+
+- `store` is a table of yours with `put` and `find`, under row security. It holds the SHA-256 of the random part, never the address.
+- Your own code works and may stay. If you change, the pinned contract stays the same.
+
+**Texts, no code** (R1-D-795, `docs/phases/R1-next-messages-proposal.md`): the signed picture of a loan (PR-109), who receives what in `consent_purposes` (PR-110), `replaces_loan_id` (PR-111), the totals of a month (PR-112), loans against securities (PR-113). Keep what you have until the Specification says it.

@@ -349,3 +349,10 @@ export {
   type StandardWebhookResult,
   type WebhookHeaderBag,
 } from "./webhook-receiver.js";
+export {
+  DocumentAddresses,
+  type DocumentAddressesOptions,
+  type DocumentAddressRow,
+  type DocumentAddressStore,
+  type DocumentAddressTarget,
+} from "./document-address.js";

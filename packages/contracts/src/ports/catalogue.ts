@@ -327,6 +327,12 @@ export const PORT_CATALOGUE = {
     ownerFile: "ADR-0023 (Finbyx PR-FBX-114; Ecosystem Spec 12.2)",
     interfaceDefined: true,
   },
+  VOICE_AGENT: {
+    tier: 2,
+    configPrefix: "int.voice_agent.",
+    ownerFile: "ADR-0025 (Equator PR-EQ-1008)",
+    interfaceDefined: true,
+  },
 } as const satisfies Record<string, PortInfo>;
 
 export type PortName = keyof typeof PORT_CATALOGUE;
@@ -357,7 +363,8 @@ export const PORT_NAMES = Object.keys(PORT_CATALOGUE) as [PortName, ...PortName[
  * `target-s3` alternative adapters, off and unproven; R1-D-747: Equator PR-EQ-1002 and 1003's ESCROW
  * and FX, ADR-0022, fakes and contract cases, no adapter until the owner chooses a partner;
  * R1-D-751: Finbyx PR-FBX-930 and 931's SECURITY_REFERENCE, ADR-0023, the same way; R1-D-757:
- * Finbyx PR-FBX-114's FILE_ENCRYPTION, ADR-0023, a fake, contract cases and the `openpgp` adapter, off).
+ * Finbyx PR-FBX-114's FILE_ENCRYPTION, ADR-0023, a fake, contract cases and the `openpgp` adapter, off;
+ * R1-D-794: Equator PR-EQ-1008's VOICE_AGENT, ADR-0025, a stand-in and contract cases, no adapter).
  */
 export const R1_PORTS = [
   "KYC",
@@ -396,4 +403,5 @@ export const R1_PORTS = [
   "FX",
   "SECURITY_REFERENCE",
   "FILE_ENCRYPTION",
+  "VOICE_AGENT",
 ] as const satisfies readonly PortName[];

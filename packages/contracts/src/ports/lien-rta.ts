@@ -17,7 +17,7 @@ import { PortError, type IpbErrorCode } from "../errors.js";
 import { CollateralSecurity, collateralPersonalDataProblems } from "../events/collateral-events.js";
 import type { Port, PortCall } from "./common.js";
 import { effectiveDataClass } from "./payload-class.js";
-import { STATEMENT_MAX_ENTRIES, indiaDate } from "./pledge-dep.js";
+import { BorrowerStep, STATEMENT_MAX_ENTRIES, indiaDate } from "./pledge-dep.js";
 
 const PORT = "LIEN_RTA";
 
@@ -130,10 +130,16 @@ export const LienRecordSchema = z
       .string()
       .regex(/^[A-Z][A-Z0-9_]{1,63}$/)
       .optional(),
+    /** Where the investor enters the code; only while the lien waits for it (PR-UDF-1005 (2)). */
+    borrowerStep: BorrowerStep.optional(),
     updatedAt: at,
     adapter: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
   })
-  .strict();
+  .strict()
+  .refine((r) => r.borrowerStep === undefined || r.state === "PENDING_INVESTOR_OTP", {
+    message: "only a lien that waits for the investor has a step for them",
+    path: ["borrowerStep"],
+  });
 export type LienRecord = z.infer<typeof LienRecordSchema>;
 
 export const LienActionRequest = z

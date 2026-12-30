@@ -128,6 +128,12 @@ interface PledgeEntry {
   actions: Map<string, string>;
 }
 
+/** The page of the stand-in where a borrower would enter the code; it is nowhere (PR-UDF-1005 (2)). */
+const borrowerStepAt = (at: Date) => ({
+  url: `https://step.example.invalid/${ulid().toLowerCase()}`,
+  expiresAt: new Date(at.getTime() + 15 * 60_000).toISOString(),
+});
+
 export class FakePledgeDepository implements PledgeDepPort {
   readonly descriptor: AdapterDescriptor = {
     port: "PLEDGE_DEP",
@@ -172,6 +178,8 @@ export class FakePledgeDepository implements PledgeDepPort {
       updatedAt: at.toISOString(),
       ...(reason ? { reason } : {}),
     };
+    delete e.record.borrowerStep;
+    if (to === "PENDING_BORROWER_OTP") e.record.borrowerStep = borrowerStepAt(at);
     e.history.push({ at, state: to });
   }
 
@@ -445,6 +453,8 @@ export class FakeLienRta implements LienRtaPort {
       updatedAt: at.toISOString(),
       ...(reason ? { reason } : {}),
     };
+    delete e.record.borrowerStep;
+    if (to === "PENDING_INVESTOR_OTP") e.record.borrowerStep = borrowerStepAt(at);
     e.history.push({ at, state: to });
   }
 

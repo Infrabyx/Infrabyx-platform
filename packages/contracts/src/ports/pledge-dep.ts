@@ -142,6 +142,21 @@ export const PledgeLastAction = z
   .strict();
 export type PledgeLastAction = z.infer<typeof PledgeLastAction>;
 
+/**
+ * PR-UDF-1005 (2), R1-D-794: the page where the borrower takes the step that waits for them (the
+ * depository's or the registrar's code). Whoever has the address may be asked for the code, so it is
+ * shown to the signed-in borrower only and is never logged or kept. The code is entered there, never
+ * with us. A provider without such a page leaves it out: the borrower then uses its own channel.
+ */
+export const BorrowerStep = z
+  .object({ url: z.url({ protocol: /^https$/ }).max(2048), expiresAt: at })
+  .strict()
+  .refine((s) => {
+    const u = URL.parse(s.url);
+    return u !== null && u.username === "" && u.password === "";
+  }, "no user name or password in the address");
+export type BorrowerStep = z.infer<typeof BorrowerStep>;
+
 export const PledgeRecordSchema = z
   .object({
     pledgeRequestId: ref,
@@ -160,10 +175,16 @@ export const PledgeRecordSchema = z
       .string()
       .regex(/^[A-Z][A-Z0-9_]{1,63}$/)
       .optional(),
+    /** Where the borrower enters the code; only while the pledge waits for it (PR-UDF-1005 (2)). */
+    borrowerStep: BorrowerStep.optional(),
     updatedAt: at,
     adapter: z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/),
   })
-  .strict();
+  .strict()
+  .refine((r) => r.borrowerStep === undefined || r.state === "PENDING_BORROWER_OTP", {
+    message: "only a pledge that waits for the borrower has a step for them",
+    path: ["borrowerStep"],
+  });
 export type PledgeRecord = z.infer<typeof PledgeRecordSchema>;
 
 export const PledgeActionRequest = z
