@@ -1,6 +1,6 @@
 # Messages and a file for the next version of the Ecosystem Specification (proposal, 29 December 2026)
 
-The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: approved as proposals on 30 December 2026 (#407); merging them needs a separate yes. PR-104 and PR-105: written on 30 December 2026 on the owner's order. PR-120: filed on 31 December 2026 with the owner's yes to file it; merging needs a separate yes.
+The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: approved as proposals on 30 December 2026 (#407); merging them needs a separate yes. PR-104 and PR-105: written on 30 December 2026 on the owner's order. PR-120: filed on 31 December 2026 with the owner's yes to file it; merging needs a separate yes. **On 31 December 2026 the owner said yes to all of them but PR-111, which is withdrawn (R1-D-814).** They go in with version 1.8.
 
 ## PR-094: parts of the recovery messages that have no names yet (§6.7, §6.8, §6.10)
 
@@ -182,6 +182,8 @@ Asked for by Finbyx (PR-FBX-2001). Today each entry has `purpose` and `consent_r
 - A message of today stays valid.
 
 ## PR-111: the loan that another one replaces (`LoanDisbursed`, §6.3)
+
+**Withdrawn on 31 December 2026** (R1-D-814). Finbyx withdrew its request, and the first loan's number stays. The text below is history.
 
 Asked for by Finbyx (PR-FBX-2010). One optional field, `replaces_loan_id`: the loan whose only payout came back and in whose place this one stands. **Not built.**
 

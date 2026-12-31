@@ -1,5 +1,7 @@
 # All texts that wait for one yes
 
+**Answered by the owner on 31 December 2026** (R1-D-814): yes as written to 25; PR-118 and PR-119 with the owner's own words; PR-111 withdrawn. They wait in [#958](https://github.com/Infrabyx/Infrabyx-platform/pull/958) (Specification 1.8) and [#959](https://github.com/Infrabyx/Infrabyx-platform/pull/959) (Standard 1.3). #959 also proposes PR-121, new words for the row "Event log" of IPB-10. The page below is what was asked.
+
 31 December 2026. 28 requests: 18 for the Ecosystem Specification, 8 for the Standard and 2 for both (PR-098 and PR-114). Nothing in `docs/ecosystem/` or `docs/ipb/` is changed by this page. PR-117 (the name of the sample) has its yes and a pull request of its own.
 
 "Full text" is the exact text that goes in. **A** is [the page of the messages](R1-next-messages-proposal.md), **B** [the page of the spec points](R1-spec-points-proposal.md). Every new field is optional or belongs to a new message, unless the row says otherwise.
