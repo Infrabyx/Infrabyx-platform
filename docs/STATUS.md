@@ -79,6 +79,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, with the owner's yes and limits (R1-D-809); 178 later, its plan has the owner's yes (R1-D-812).
 - **PR-FBX-2011** (R1-D-813; guide §7rb; threat model 3.457): an exit request in the cooling-off period can name its payment, so a second one after a returned payout is a new request. No migration. The owner accepted it as built. The text for §6.3 is PR-120.
 - **The texts for the two specifications are in** (R1-D-814, R1-D-815): the Ecosystem Specification is version 1.8 ([#958](https://github.com/Infrabyx/Infrabyx-platform/pull/958)) and the Standard version 1.3 with ADR-0026 ([#959](https://github.com/Infrabyx/Infrabyx-platform/pull/959)); the sample lender has its invented name ([#955](https://github.com/Infrabyx/Infrabyx-platform/pull/955)). 28 texts with PR-121; PR-111 is withdrawn. They build nothing and turn nothing on.
+- **PR-UDF-181** (R1-D-816; guide §7rc; threat model 3.458; migration `connectors/0036`; #423): a product can keep the record of a sign-in for up to 400 days. The defaults stay. **PR-UDF-182** is the same as PR-FBX-2011 and closed with it.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
@@ -91,7 +92,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); an answer by software to a payment that a bank asks back (PR-EQ-1007 (2); the message is built, R1-D-804); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
 7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 31 March 2027 (R1-D-810): look for a fix every week, and tell the owner by 25 March if there is none. From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
-8. **Numbers:** next free: decision R1-D-816, question #423, text request PR-122, threat model 3.458, guide §7rc, ADR-0027.
+8. **Numbers:** next free: decision R1-D-817, question #424, text request PR-122, threat model 3.459, guide §7rd, ADR-0027.
 
 **What was done**
 

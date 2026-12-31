@@ -1051,15 +1051,15 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "type": "int",
     "default": 24,
     "min": 1,
-    "max": 720,
+    "max": 9600,
     "locked": false,
     "userOverride": false,
     "change": [
       "PLT_SECURITY_OFFICER"
     ],
     "mc": "R4",
-    "source": "OWNER-QUESTIONS #86; R1-D-22, R1-D-23",
-    "note": "hours after expiry that a sign-in challenge is deleted"
+    "source": "OWNER-QUESTIONS #86; R1-D-22, R1-D-23; PR-UDF-181, R1-D-816",
+    "note": "hours after expiry that the record of a sign-in code is deleted; above 720 only the record stays"
   },
   {
     "key": "int.identity.customer.retention.guard_grace_seconds",
@@ -1108,6 +1108,22 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "mc": "R4",
     "source": "OWNER-QUESTIONS #358; R1-D-632, R1-D-637",
     "note": "days after an ordinary sign-out that the browser's key stays known; 0 keeps none"
+  },
+  {
+    "key": "int.identity.customer.retention.signed_out_record_days",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 0,
+    "min": 0,
+    "max": 400,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "PR-UDF-181; R1-D-816",
+    "note": "days after an ordinary sign-out that its record stays; never makes the browser known for longer; 0 = as long as the key"
   },
   {
     "key": "int.identity.customer.dpop.max_age_seconds",
@@ -8265,6 +8281,7 @@ export type SettingValueMap = {
   "int.identity.customer.retention.guard_grace_seconds": number;
   "int.identity.customer.retention.device_unused_days": number;
   "int.identity.customer.retention.signed_out_key_days": number;
+  "int.identity.customer.retention.signed_out_record_days": number;
   "int.identity.customer.dpop.max_age_seconds": number;
   "int.identity.customer.dpop.max_skew_seconds": number;
   "int.identity.customer.email_capture.enabled": boolean;

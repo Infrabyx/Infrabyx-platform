@@ -24,6 +24,7 @@ import {
   reserveEverywhere,
   type ChallengeRecord,
 } from "../identity/customer.js";
+import { CustomerSignInRetention } from "../identity/customer-retention.js";
 import { capturingSender } from "../identity/__tests__/dpop-device.js";
 import { guardCases } from "../identity/__tests__/guard.cases.js";
 
@@ -703,6 +704,136 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     );
     expect(ledger.rows.length).toBeGreaterThanOrEqual(3);
     for (const { j } of ledger.rows) expect(j).not.toMatch(/kc-key-/);
+  });
+
+  it("PR-UDF-181: after 720 hours only the record of a code stays, and a sign-out's record its own time", async () => {
+    const now = Date.now();
+    const D = 24 * H;
+    const t = "tnt_b";
+    const st = store();
+    const ref = { challenge: "c".repeat(22), code: "h".repeat(64), ipb_login: "l".repeat(64) };
+    const week = challenge({ tenantId: t, userId: "kc-y-1", idpRef: ref, expiresAt: now - 7 * D });
+    const month = challenge({
+      tenantId: t,
+      userId: "kc-y-1",
+      idpRef: { ...ref, purpose: "login_change" },
+      attempts: 2,
+      expiresAt: now - 31 * D,
+    });
+    const plain = challenge({
+      tenantId: t,
+      userId: "kc-y-1",
+      idpRef: ref,
+      expiresAt: now - 32 * D,
+    });
+    const over = challenge({
+      tenantId: t,
+      userId: "kc-y-1",
+      idpRef: ref,
+      expiresAt: now - 401 * D,
+    });
+    const elsewhere = challenge({ userId: "kc-y-1", idpRef: ref, expiresAt: now - 31 * D });
+    for (const c of [week, month, plain, over, elsewhere]) await st.saveChallenge(c);
+    const key = async (userId: string, at: number) => {
+      const id = await device(t, userId, now - H);
+      await st.revokeDevice(t, id, "sign_out", at);
+      expect(await st.knownKeys.keep(t, id, at)).toBe(true);
+    };
+    await key("kc-y-2", now - 31 * D);
+    await key("kc-y-3", now - 401 * D);
+    // A crash between the two steps left a whole row: it has the time of the known key, no longer.
+    const left = await device(t, "kc-y-4", now - H);
+    await st.revokeDevice(t, left, "sign_out", now - 31 * D);
+
+    const settings = async (k: string) =>
+      k.endsWith("retention.challenge_hours")
+        ? 9600
+        : k.endsWith("signed_out_record_days")
+          ? 400
+          : undefined;
+    const job = (batch: number) =>
+      new CustomerSignInRetention({ store: st, settings, now: () => now, batch });
+    const ledgerOf = async () =>
+      (
+        await db.admin.query(
+          `select 1 from audit.ledger where resource_id = 'cleared' and tenant_id = $1`,
+          [t],
+        )
+      ).rows.length;
+    const before = await ledgerOf();
+    expect(await job(1).purgeTenant(t)).toEqual({
+      challenges: 1,
+      guards: 0,
+      devices: 1,
+      keys: 1,
+      resets: 0,
+      cleared: 2,
+    });
+    expect(await ledgerOf()).toBe(before + 2);
+    expect(await exists("customer_otp_challenge", "id", over.id)).toBe(false);
+    expect((await st.getChallenge(t, week.id))?.idpRef).toEqual(ref);
+    expect(await st.getChallenge(t, month.id)).toMatchObject({
+      userId: "kc-y-1",
+      channel: "sms",
+      jkt: JKT,
+      attempts: 2,
+      idpRef: { purpose: "login_change" },
+    });
+    expect((await st.getChallenge(t, plain.id))?.idpRef).toEqual({});
+    expect((await st.getChallenge("tnt_a", elsewhere.id))?.idpRef).toEqual(ref);
+    expect(await exists("customer_known_key", "user_id", "kc-y-2")).toBe(true);
+    expect(await exists("customer_known_key", "user_id", "kc-y-3")).toBe(false);
+    expect(await exists("customer_device", "id", left)).toBe(false);
+    // The record stays, and the browser is a stranger's all the same.
+    const asked = await st.reserveSend(t, "kc-y-2", customerIdentitySettings(), now, { jkt: JKT });
+    expect(asked.guard?.ipb_guard).toBe("others");
+    // Nothing more is due: nothing deleted, nothing ledgered.
+    expect(await job(1).purgeTenant(t)).toEqual({
+      challenges: 0,
+      guards: 0,
+      devices: 0,
+      keys: 0,
+      resets: 0,
+    });
+    expect(await ledgerOf()).toBe(before + 2);
+    // At 720 hours, the longest period until now, a row goes whole and none is cut down.
+    const whole = challenge({
+      tenantId: t,
+      userId: "kc-y-5",
+      idpRef: ref,
+      expiresAt: now - 29 * D,
+    });
+    await st.saveChallenge(whole);
+    await new CustomerSignInRetention({
+      store: st,
+      settings: async (k) => (k.endsWith("challenge_hours") ? 720 : undefined),
+      now: () => now,
+    }).purgeTenant(t);
+    expect((await st.getChallenge(t, whole.id))?.idpRef).toEqual(ref);
+    expect(await exists("customer_otp_challenge", "id", month.id)).toBe(false);
+    expect(await exists("customer_known_key", "user_id", "kc-y-2")).toBe(false);
+    await st.purge(t, { ...cutoffs(now), challengesExpiredBefore: now - 2 * H }, 100);
+  });
+
+  it("PR-UDF-181: the search for whole rows reads its own index, and one account's codes another", async () => {
+    const plan = async (sql: string) =>
+      (await db.admin.query<{ "QUERY PLAN": string }>(`explain ${sql}`)).rows
+        .map((r) => r["QUERY PLAN"])
+        .join("\n");
+    await db.admin.query("set enable_seqscan = off");
+    try {
+      expect(
+        await plan(`select id from connectors.customer_otp_challenge
+          where tenant_id = 'tnt_a' and expires_at < now()
+            and (idp_ref - '{purpose,kind}'::text[]) <> '{}'::jsonb order by expires_at, id limit 5`),
+      ).toContain("customer_otp_challenge_whole_idx");
+      expect(
+        await plan(`select 1 from connectors.customer_otp_challenge
+          where tenant_id = 'tnt_a' and user_id = any(array['kc-1', 'kc-2'])`),
+      ).toContain("customer_otp_challenge_user_idx");
+    } finally {
+      await db.admin.query("reset enable_seqscan");
+    }
   });
 
   it("PostgreSQL keeps the floors whatever the caller asks", async () => {

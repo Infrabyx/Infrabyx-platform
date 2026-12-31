@@ -408,6 +408,26 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
       { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 },
       { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 },
     ]);
+    // PR-UDF-181: 400 days; after 720 hours only the record of the code stays.
+    const yearly = new MemoryCustomerAuthStore();
+    const idpRef = { purpose: "step_up", code: "h", sessionToken: "t" };
+    for (const [id, days] of [
+      ["y-1", 29],
+      ["y-2", 31],
+      ["y-3", 32],
+      ["y-4", 401],
+    ] as const)
+      await yearly.saveChallenge({ ...ch(id, "tnt_a", now - days * 24 * H), idpRef });
+    const year = new CustomerSignInRetention({
+      store: yearly,
+      settings: async (k) => (k.endsWith("challenge_hours") ? 9600 : undefined),
+      now: () => now,
+      batch: 1,
+    });
+    expect(await year.purgeTenant("tnt_a")).toMatchObject({ challenges: 1, cleared: 2 });
+    expect((await yearly.getChallenge("tnt_a", "y-1"))?.idpRef).toEqual(idpRef);
+    expect((await yearly.getChallenge("tnt_a", "y-3"))?.idpRef).toEqual({ purpose: "step_up" });
+    expect(await year.purgeTenant("tnt_a")).not.toHaveProperty("cleared");
     const job24 = new CustomerSignInRetention({ store, now: () => now, batch: 1 });
     expect(await job24.purgeTenant("tnt_a")).toEqual({
       challenges: 1,
@@ -511,6 +531,46 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     expect((await job().purgeTenant("tnt_a")).keys).toBe(1);
     await make({ signedOutKeyDays: 0 }).signOut(await signIn());
     expect(await kept(a.sub)).toBe(0);
+
+    // PR-UDF-181: the record of a sign-out has a time of its own, and never makes the browser known.
+    const year = { signedOutKeyDays: 0, signedOutRecordDays: 400 };
+    const yearJob = new CustomerSignInRetention({
+      store,
+      now: () => now,
+      settings: async (k) =>
+        k.endsWith("signed_out_key_days")
+          ? 0
+          : k.endsWith("signed_out_record_days")
+            ? 400
+            : undefined,
+    });
+    now += H; // Past the window in which codes are counted.
+    const gone = await signIn();
+    const goneJkt = (await store.listDevices("tnt_a", a.sub)).find(
+      (x) => x.id === gone.deviceId,
+    )!.jkt;
+    await make(year).signOut(gone);
+    now += H;
+    const asked = await store.reserveSend("tnt_a", a.sub, customerIdentitySettings(year), now, {
+      jkt: goneJkt,
+    });
+    expect(asked.guard?.ipb_guard).toBe("others");
+    now += 399 * DAY - H;
+    expect((await yearJob.purgeTenant("tnt_a")).keys).toBe(0);
+    now += DAY + 1000;
+    expect((await yearJob.purgeTenant("tnt_a")).keys).toBe(1);
+    // A shorter record never shortens the time of the known key.
+    await p.signOut(await signIn());
+    now += 29 * DAY;
+    const short = new CustomerSignInRetention({
+      store,
+      now: () => now,
+      settings: async (k) => (k.endsWith("signed_out_record_days") ? 5 : undefined),
+    });
+    expect((await short.purgeTenant("tnt_a")).keys).toBe(0);
+    expect(await kept(a.sub)).toBe(1);
+    expect(() => customerIdentitySettings({ signedOutRecordDays: 401 })).toThrow(RangeError);
+    expect(() => customerRetentionSettings({ challengeHours: 9601 })).toThrow(RangeError);
 
     // A second tab signed in with the same key: one sign-out ends both, and the key stays known.
     const first = await signIn();
