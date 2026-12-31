@@ -4751,7 +4751,8 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S, E (a browser counts as known for a year and gets the known device's part of the codes):** no. The known days stay at 30 at most and are asked for apart from the record.
 - **D (the job reads a year of rows every day):** an index holds only the rows that still have something to take out.
 - **T (somebody shortens the time to lose the record):** both settings need the security officer and a second person (R4), and the ledger has the change.
-- **Left (#423):** a legal hold does not keep the record of a code, as before.
+- **R (a record is deleted while a court wants it):** the job asks the product's hold check before it deletes the record of a code. If the check fails, nothing goes.
+- **Left (#423):** signing out everywhere, removing a device and erasing an account delete records within the year. The ledger keeps its own lines.
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 

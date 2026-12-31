@@ -1470,8 +1470,8 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
 
 export interface PgCustomerAuthStoreOptions {
   /**
-   * Devices, their keys and lost-factor requests that a legal hold keeps (PR-FBX-919): the clean-up
-   * leaves them. The person is the account's id.
+   * Devices, their keys and lost-factor requests that a legal hold keeps (PR-FBX-919), and the records
+   * of codes where a product keeps them longer than 720 hours (PR-UDF-181): the clean-up leaves them. The person is the account's id.
    */
   legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
@@ -2561,8 +2561,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     try {
       return await this.mutate(tenantId, "identity.customer.purge", async (tx) => {
         const check = this.o.legalHoldCheck;
-        // No hold keeps codes and counters, also not where a product keeps the record of a code for
-        // longer (PR-UDF-181): OWNER-QUESTIONS #423.
+        // Counters are the state of a lock, and no record: no hold keeps them. A code is one only where
+        // a product keeps its record for longer (PR-UDF-181, #423): then a hold keeps that record.
         const free = async (
           resourceType: LegalHoldResource,
           due: (
@@ -2578,12 +2578,29 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
                   (await due(exclude, n)).map((x) => ({ id: x.id, subjectRefs: [x.user_id] })),
               )
             : null;
+        const freeChallenges =
+          c.challengesClearedBefore === undefined
+            ? null
+            : await free(
+                "connectors.customer_otp_challenge",
+                async (exclude, n) =>
+                  (
+                    await tx.query<{ id: string; user_id: string }>(
+                      `select id, regexp_replace(user_id, '^factor(-hold)?:', '') as user_id
+                         from connectors.customer_otp_challenge
+                        where expires_at < $1 and id <> all($3::text[])
+                        order by expires_at, id limit $2`,
+                      [iso(c.challengesExpiredBefore), n, exclude],
+                    )
+                  ).rows,
+              );
         const challenges = await tx.query<{ id: string }>(
           `delete from connectors.customer_otp_challenge where id in (
              select id from connectors.customer_otp_challenge where expires_at < $1
+                and ($3::text[] is null or id = any($3::text[]))
               order by expires_at, id limit $2)
            returning id`,
-          [iso(c.challengesExpiredBefore), limit],
+          [iso(c.challengesExpiredBefore), limit, freeChallenges],
         );
         // The condition of the index of connectors/0036, word for word.
         const cleared =
