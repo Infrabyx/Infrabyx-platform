@@ -51,7 +51,7 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 | IPB-01-02 | Enable `engine-strict=true` in `.npmrc` so `pnpm install` refuses a non-matching Node. | PLATFORM | `pnpm install` on Node 22 exits non-zero. |
 | IPB-01-03 | Node **26.12.1** is adopted only via a dated ADR (`docs/adr/ADR-nnnn-node-26.md`) using the template in 01.4.1.4, after the dependency verification matrix passes, and not before **Q2 2027**. | PLATFORM | ADR present, approved by `PLT_RELEASE_MANAGER` and `PLT_SECURITY_OFFICER`, before any pin change merges. |
 | IPB-01-04 | Apply Node security releases within the IPB-02 patch SLA (critical 72 h). The October 2026 releases (24.22.1 / 26.12.1) are the floor. | PLATFORM | Renovate PR for `node` security line auto-labelled `security`; merge timestamp vs advisory timestamp within SLA. |
-| IPB-01-05 | Lock framework majors: pnpm 10 (ADR-0002) *(v1.1, PR-036)*, Turborepo, TypeScript strict, Next.js 16 (App Router, React 19), NestJS 11, Expo SDK 57 (mobile products), PostgreSQL 16 minimum (18 preferred), Drizzle ORM. Minor/patch upgrades flow through Renovate; a major upgrade requires an ADR. | PLATFORM | `pnpm-lock.yaml` and `package.json` ranges audited by the `deps-policy` CI job. |
+| IPB-01-05 | Lock framework majors: pnpm 10 (ADR-0002) *(v1.1, PR-036)*, Turborepo, TypeScript strict, Next.js 16 (App Router, React 19), NestJS 11, Expo SDK 58 (mobile products; ADR-0026) *(v1.3, PR-114)*, PostgreSQL 16 minimum (18 preferred), Drizzle ORM. Minor/patch upgrades flow through Renovate; a major upgrade requires an ADR. | PLATFORM | `pnpm-lock.yaml` and `package.json` ranges audited by the `deps-policy` CI job. |
 | IPB-01-06 | PostgreSQL 14 or lower is forbidden in any environment after **12 Nov 2026** (PG14 EOL **[VERIFY: postgresql.org/support/versioning]**). | PLATFORM | Terraform variable validation and Compose image tags; `pg-version-check` job. |
 | IPB-01-07 | Prepare for NestJS 12 ESM: no `require()` cycles, `"type": "module"` dry-run passes in CI as a non-blocking job from Q1 2027. | PLATFORM | `esm-dry-run` job output archived per release. |
 
@@ -94,7 +94,7 @@ Tier column: **PLATFORM** (applies to all deployments, owned by the platform tea
 | ID | Requirement | Tier | Test |
 |---|---|---|---|
 | IPB-01-27 | All blobs go through STORAGE_PORT. Keys use `tenant/<tenant_id>/<module>/<ulid>` and never encode the provider. | PRODUCT | `vendor-import` lint; key-format unit test. |
-| IPB-01-28 | Buckets holding REGULATED or audit data run with Object Lock (or the equivalent in 01.4.7) in **compliance** mode with a retention period set from the retention policy, never governance mode. One exception: a bucket of the class `TRANSIENT` holds regulated files in process for at most 30 days, under the tenant's own key and without a lock (§01.4.7) *(v1.2, PR-089)*. | PLATFORM | Terraform policy test (OPA) asserts lock configuration. |
+| IPB-01-28 | The buckets of the classes `AUDIT` and `REGULATED` run with Object Lock (or the equivalent in 01.4.7) in **compliance** mode with a retention period set from the retention policy, never governance mode. What goes there is a file that has to be kept, whatever its data class (§01.4.7) *(v1.3, PR-115)*. One exception: a bucket of the class `TRANSIENT` holds regulated files in process for at most 30 days, under the tenant's own key and without a lock (§01.4.7) *(v1.2, PR-089)*. | PLATFORM | Terraform policy test (OPA) asserts lock configuration. |
 | IPB-01-29 | Each STORAGE_PORT adapter implements `putWithRetention(key, body, retainUntil)` and `assertImmutable(key)`; adapters for providers that cannot honour retention throw `IPB-STOR-004` and are not selectable for REGULATED buckets. | PLATFORM | Contract test per adapter. |
 | IPB-01-30 | Cross-provider object replication (for DR or exit) uses the port's `replicateTo(targetAdapter)` with manifest + checksum verification; `rclone` or vendor transfer services are implementation details inside the adapter. | PLATFORM | Exit drill evidence. |
 
@@ -221,7 +221,7 @@ Renovate rules updated; BASE_IMAGES.md updated; BOM regenerated.
 │  ├─ public/         Next.js 16 public website + CMS rendering (IPB-D-08)
 │  ├─ console/        Next.js 16 super-admin console
 │  ├─ delivery/ | ops/   Product-specific (e.g. EQ hearing room, OH ops desk) — optional
-│  └─ mobile/         Expo SDK 57 — only where the product has a mobile app (UDF, FBX collections)
+│  └─ mobile/         Expo SDK 58 — only where the product has a mobile app (UDF, FBX collections)
 ├─ packages/
 │  ├─ contracts/      Port interfaces, Zod schemas, OpenAPI/AsyncAPI sources, event catalogue
 │  ├─ connectors/     Adapters, one folder per port, one sub-folder per vendor
@@ -568,7 +568,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 
 **DOCGEN**
 - Interface: `render(templateId, data, format)`, `renderBatch(...)`, `previewHtml(templateId, data)`, `listTemplates(tenantId)`, `validateTemplate(file)`.
-- Reference: docxtemplater (DOCX templating) + Gotenberg (self-hosted, in-cluster) for DOCX→PDF/HTML.
+- Reference: docxtemplater (DOCX templating) + Gotenberg (self-hosted, in-cluster) for DOCX→PDF/HTML. `odt` is a format too *(v1.3, PR-098)*.
 - Alternatives: Carbone (self-hosted); LibreOffice headless adapter; Puppeteer HTML→PDF (in-cluster); OnlyOffice Document Server.
 - Residency: In-cluster, `IN`.
 - Failover: Gotenberg pool unavailable → Puppeteer HTML path for HTML templates; DOCX templates queue.
@@ -700,7 +700,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Failover: Outbox buffering; leads are never lost (outbox is durable); UI shows "queued".
 - Config: `int.crm.oh3_url`, `int.crm.lead_sources_enabled`.
 
-Catalogue count: 42 primary ports (SPEECH counts once; GEO/MAPS once) plus 32 supplementary and product-specific ports in 01.4.4.3 *(v1.1, PR-039, PR-046, PR-048, PR-049, PR-059, PR-063, PR-077)*. Products add domain ports (for example FBX `BUREAU`, `AA_FIU`, `ULI_GATEWAY`; EQ `COURT_DATA`; LD `ECOURTS`) through 01.4.4.0.
+Catalogue count: 42 primary ports (SPEECH counts once; GEO/MAPS once) plus 41 supplementary and product-specific ports in 01.4.4.3 *(v1.1, PR-039, PR-046, PR-048, PR-049, PR-059, PR-063, PR-077; v1.3, PR-097, PR-098, PR-108)*. Products add domain ports (for example FBX `BUREAU`, `AA_FIU`, `ULI_GATEWAY`; EQ `COURT_DATA`; LD `ECOURTS`) through 01.4.4.0.
 
 #### 01.4.4.3 Supplementary ports registered by other IPB files
 
@@ -741,6 +741,15 @@ The following ports are introduced by IPB-03 to IPB-10 or by an ADR of the platf
 | PRICE_FEED | The daily price files collateral is valued with (exchange bhavcopy, AMFI NAV, a bond valuer), each snapshot with the file's SHA-256 and own date | The exchange bhavcopy | AMFI NAV, a bond valuer; fake | IN | ADR-0019 (FBX) *(v1.1, PR-059)* |
 | STORAGE_TARGET | Deliver archives to storage a tenant owns (describe, verify residency, a canary write, put with a SHA-256 and write-once or a COMPLIANCE lock, head, list, retention); residency asked of the provider where it can answer and taken from the attested allow-list where it cannot; never SECRET | SFTP (through FILE_TRANSFER's client) | S3 in an Indian region; fake | IN | ADR-0020; tier 2 *(v1.1, PR-063)* |
 | MAILBOX | Read the messages of a mailbox, without any way to change it | IMAP over TLS | fake (Microsoft Graph not built) | IN | ADR-0021; tier 2 *(v1.1, PR-077)* |
+| CLAIMS | The approval of a public claim | Local Claims Register | OH14 claims gate, once it exists (Ecosystem Spec §6.29) | IN | IPB-04, IPB-08; tier 3; `int.claims.` *(v1.3, PR-097)* |
+| TELEPHONY | A call that a person places to a customer, its outcome and its recording, only after a disclosure | none built | fake | IN | ADR-0007; tier 2; `int.telephony.` *(v1.3, PR-097)* |
+| DISPATCH | Send a document by post, with tracking and proof kept in STORAGE | By hand (a person does it) | fake | IN | ADR-0008; tier 2; `int.dispatch.` *(v1.3, PR-097)* |
+| COURT_DATA | Read a case, its hearings, its orders and a cause list; it files nothing | none built | fake | IN | ADR-0009; tier 3; `int.court_data.` *(v1.3, PR-097)* |
+| ESCROW | Money of two sides that a licensed partner holds until a condition is met; REGULATED | none built | fake | IN | ADR-0022; tier 2; `int.escrow.` *(v1.3, PR-097)* |
+| FX | The daily reference rate of a currency against INR; INTERNAL | none built | fake | IN | ADR-0022; tier 3; `int.fx.` *(v1.3, PR-097)* |
+| SECURITY_REFERENCE | What an exchange or a depository publishes about a security: its listings and corporate actions; INTERNAL | none built | fake | IN | ADR-0023; tier 3; `int.security_reference.` *(v1.3, PR-098)* |
+| FILE_ENCRYPTION | Encrypt one file so that only one named counterparty can open it; REGULATED | OpenPGP | fake | IN | ADR-0023; tier 2; `int.file_encryption.` *(v1.3, PR-098)* |
+| VOICE_AGENT | A telephone call that an AI holds, by an approved script and after it has said that an AI is speaking | none built | fake | IN | ADR-0025; tier 2; `int.voice_agent.` *(v1.3, PR-108)* |
 
 Product-specific ports (BUREAU, AA_FIU, ULI_GATEWAY, DISBURSEMENT_RAIL, STATEMENT_ANALYSIS, GRC, PLEDGE_DEP, LIEN_RTA, PRICE_FEED *(v1.1, PR-046, PR-048, PR-059)*) are owned by the product that registers them and are listed here only so that names are unique across the group. *(rev. 26 Oct 2026)*
 
@@ -977,7 +986,7 @@ Full definitions and promotion rules are in IPB-09 §09.4.3. Summary for portabi
 | Build | Turborepo, TypeScript (strict), Changesets | current minors | |
 | Web | Next.js 16.4.x, React 19.x | `apps/web`, `apps/public`, `apps/console` | Security feed subscribed |
 | API | NestJS 11.1.x, Drizzle ORM, Zod | `apps/api`, `apps/worker` | ESM dry-run from Q1 2027 |
-| Mobile | Expo SDK 57 (RN 0.86) | UDF, FBX field app | |
+| Mobile | Expo SDK 58 (RN 0.88) *(v1.3, PR-114)* | UDF, FBX field app | |
 | Database | Amazon RDS for PostgreSQL 18 Multi-AZ; read replica ap-south-2 | extensions: pgvector, pg_trgm, pgcrypto, citext | PgBouncer in-cluster |
 | Cache/queue | Amazon ElastiCache Redis 7 (TLS) | BullMQ | |
 | Workflow | Temporal (self-hosted, Helm) on RDS | Worker Versioning | |
@@ -1121,7 +1130,7 @@ Products re-export as `<PRODUCT>-PORT-001` etc. without changing numbers.
 
 **FBX (Finbyx).** Most ports in use: KYC, PAYOUTS, PAYMENTS (mandates), VOICE, GEO/MAPS, OCR, plus product ports `BUREAU`, `AA_FIU`, `ULI_GATEWAY`, `DISBURSEMENT_RAIL` registered per 01.4.4.0. All REGULATED. Payout failover is manual by design. Bank clients may require on-premise/HSM: FBX must keep the KMS PKCS#11 adapter and the self-hosted CloudNativePG target green. RBI Outsourcing Directions 2025 Chapter IV (NBFC-ML and above) clauses (audit access, sub-contractor list, exit) are satisfied by the EXIT_RUNBOOK and BOM artefacts shared via the Vendor Assurance Room.
 
-**UDF (Udofin).** Expo SDK 57 mobile is primary; PUSH via Expo with FCM/APNs direct fallback. As an LSP/DLA under RBI Digital Lending Directions 2025, data stays in India and any offshore processing is deleted within 24 h — therefore every UDF adapter is `IN` or `IN-ZR` with `maxDataClass` ≥ CONFIDENTIAL; GLOBAL adapters are limited to PUSH and PUBLIC analytics. White-label `brand_pack` drives EMAIL/SMS/WHATSAPP sender identities per brand.
+**UDF (Udofin).** Expo SDK 58 mobile is primary *(v1.3, PR-114)*; PUSH via Expo with FCM/APNs direct fallback. As an LSP/DLA under RBI Digital Lending Directions 2025, data stays in India and any offshore processing is deleted within 24 h — therefore every UDF adapter is `IN` or `IN-ZR` with `maxDataClass` ≥ CONFIDENTIAL; GLOBAL adapters are limited to PUSH and PUBLIC analytics. White-label `brand_pack` drives EMAIL/SMS/WHATSAPP sender identities per brand.
 
 **OH (Operations Hub).** OH8 is the BILLING port's server side; OH3 is the CRM server side. OH consumes `ProviderIncident` and `ExitDrillCompleted` from all products. WORKSPACE (M365) is used for staff; product_scope segregation (IPB-D-12) is implemented in AUTHZ policies. OH runs the group Vendor Assurance Room (OH14.6) and the status page.
 

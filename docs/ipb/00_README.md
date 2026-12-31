@@ -1,6 +1,6 @@
-# Infrabyx Platform Baseline Standard (IPB) v1.2
+# Infrabyx Platform Baseline Standard (IPB) v1.3
 
-**Version:** v1.2 of 29 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
+**Version:** v1.3 of 31 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
 
 A reference to "IPB v1.0" in a product pack means the current 1.x version of this standard.
 
@@ -93,6 +93,24 @@ In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specific
 | 10 | Approve the eighteen policy templates for counsel review, and the entity particulars to fill them | IPB-05 |
 
 ## 8. Change log
+
+### v1.3 (31 December 2026)
+
+A minor version, authorised by the owner's answers of 31 December 2026.
+
+| Request | File and section | Change |
+|---|---|---|
+| PR-093 | IPB-10 IPB-10-23, §10.4.5.3, `@IPB-10-AT-13` | A webhook is tried for 72 hours, which is 18 attempts, not 24 |
+| PR-097 | IPB-01 §01.4.4.3 | The rows CLAIMS, TELEPHONY, DISPATCH, COURT_DATA, ESCROW and FX; the count of ports |
+| PR-098 | IPB-01 §01.4.4.2 DOCGEN, §01.4.4.3 | The rows SECURITY_REFERENCE and FILE_ENCRYPTION; `odt` as a format |
+| PR-106 | IPB-03 IPB-03-03, IPB-03-12 | Claude in India through a profile of both regions; what a model record also stores |
+| PR-107 | IPB-14 §14.2 | What `returns-kernel` and `returns-packs` also hold |
+| PR-108 | IPB-01 §01.4.4.3 | The row VOICE_AGENT |
+| PR-114 | IPB-01 IPB-01-05, the tree of a repository, §01.4.12, the paragraph on Udofin | Expo SDK 58, with ADR-0026 |
+| PR-115 | IPB-01 IPB-01-28; IPB-02 §02.4.3.1 | The lock is for what has to be kept, not for every file of the class REGULATED |
+| PR-118 | IPB-10 §10.4.9.2, Outbox | Sent envelopes are deleted by a ledgered clean-up and not archived |
+| PR-119 | IPB-02 IPB-02-52 | How the oldest whole days of the audit ledger may end |
+| PR-121 | IPB-10 §10.4.9.2, Event log | The event log is deleted after its window and not archived |
 
 ### v1.2 (29 December 2026)
 

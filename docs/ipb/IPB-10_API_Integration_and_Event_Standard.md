@@ -73,7 +73,7 @@ Out of scope: internal module-to-module calls (IPB-01 §01.4.3), UI routing, pro
 |---|---|---|---|
 | IPB-10-21 | Outbound webhooks follow Standard Webhooks 1.0: headers `webhook-id` (delivery ID), `webhook-timestamp` (unix seconds), `webhook-signature` (`v1,<base64 HMAC-SHA256>` over `<id>.<timestamp>.<body>`; multiple signatures during secret rotation); secrets are `whsec_` prefixed, 32 bytes, per endpoint; receivers must reject timestamps older than 5 minutes. Optional `v1a` ed25519 signatures behind `webhooks.asymmetric`. | PLATFORM | Signature tests with the Standard Webhooks reference library. |
 | IPB-10-22 | Payload is the CloudEvents 1.0.2 structured-mode JSON envelope (10.4.9.1); the `data` member is the event schema from AsyncAPI; payloads contain IDs and summaries, never REGULATED fields (receivers fetch details via API with their scopes). | PLATFORM | Payload schema tests; REGULATED-field scanner. |
-| IPB-10-23 | Delivery: HTTPS only; SSRF guard (IPB-02-43) at registration and delivery; timeout 10 s; success = 2xx; retries with exponential backoff and jitter (schedule 10.4.5.3) up to 24 attempts over ~72 h; then DLQ; endpoint auto-disabled after 7 consecutive days of failure with tenant notification. | PLATFORM | Retry schedule tests; DLQ tests; auto-disable test. |
+| IPB-10-23 | Delivery: HTTPS only; SSRF guard (IPB-02-43) at registration and delivery; timeout 10 s; success = 2xx; retries with exponential backoff and jitter (schedule 10.4.5.3) up to 18 attempts over 72 h *(v1.3, PR-093)*; then DLQ; endpoint auto-disabled after 7 consecutive days of failure with tenant notification. | PLATFORM | Retry schedule tests; DLQ tests; auto-disable test. |
 | IPB-10-24 | Optional RFC 9421 message signature on deliveries for receivers that require it (`Signature-Input` covering `content-digest`, `webhook-id`, `webhook-timestamp`). | TENANT | Verification test. |
 | IPB-10-25 | Replay endpoint: `POST /v1/webhooks/endpoints/{id}/replay` with `{event_ids[] \| from, to, types[]}` re-delivers within the replay window; `GET /v1/webhooks/endpoints/{id}/deliveries` lists deliveries with status, attempts, response code/time; `POST /v1/webhooks/endpoints/{id}/test` sends a sample payload of a chosen type. | TENANT | Endpoint tests. |
 | IPB-10-26 | Webhook designer UI (Settings › Integrations › Webhooks): create endpoint, pick event types (tree by module), add filters (CEL expression over `data`, validated), set secret (rotate with overlap), test with sample payload and see the response, view deliveries and errors, replay, pause/resume, see health. | TENANT | e2e. |
@@ -195,7 +195,7 @@ user-agent: Infrabyx-Webhooks/1.0 (+https://developers.<host>/webhooks)
 
 #### 10.4.5.3 Retry schedule
 
-Attempts at +0 s, 5 s, 30 s, 2 min, 10 min, 30 min, 1 h, 2 h, 4 h, 8 h, then every 8 h until attempt 24 (~72 h), each with ±20 % jitter; 410 Gone from the receiver disables the endpoint immediately; 429 honours `Retry-After` up to 1 h. After attempt 24 the delivery moves to DLQ (retained 30 days) and the tenant is notified; replay from DLQ resets attempts.
+Attempts at +0 s, 5 s, 30 s, 2 min, 10 min, 30 min, 1 h, 2 h, 4 h, 8 h, then every 8 h until 72 hours after the first attempt (18 attempts) *(v1.3, PR-093)*, each with ±20 % jitter; 410 Gone from the receiver disables the endpoint immediately; 429 honours `Retry-After` up to 1 h. After attempt 18 the delivery moves to DLQ (retained 30 days) and the tenant is notified; replay from DLQ resets attempts.
 
 #### 10.4.5.4 Webhook designer UI (screen outline)
 
@@ -314,9 +314,9 @@ Alignment with Ecosystem Spec §3: the envelope attributes and the `in.infrabyx.
 
 | Component | Table | Key fields | Behaviour |
 |---|---|---|---|
-| Outbox | `<module>.outbox` | `id`, `type`, `envelope jsonb`, `created_at`, `published_at`, `attempts` | Written in the mutation transaction; dispatcher publishes in `id` order per aggregate; rows retained for the replay window then archived to STORAGE (AUDIT class) |
+| Outbox | `<module>.outbox` | `id`, `type`, `envelope jsonb`, `created_at`, `published_at`, `attempts` | Written in the mutation transaction; dispatcher publishes in `id` order per aggregate; rows retained for the replay window, and for one year and 30 days at least, then deleted by a ledgered clean-up; a row under a legal hold stays; the signed copy of a regulated message is kept as long as the record that it proves; a product that has to keep an event writes it to its own records *(v1.3, PR-118)* |
 | Inbox | `<module>.inbox` | `consumer`, `event_id`, `processed_at` | Unique (`consumer`, `event_id`); consumer processes inside a transaction that inserts the inbox row |
-| Event log | `events.log` (read model) | all published envelopes, indexed by `tenantid`, `type`, `time`, `id` | Serves `GET /v1/events` and webhook replay; retention = replay window (30/90 days), then archived |
+| Event log | `events.log` (read model) | all published envelopes, indexed by `tenantid`, `type`, `time`, `id` | Serves `GET /v1/events` and webhook replay; retention = replay window (30/90 days), then deleted by a ledgered clean-up, never archived to STORAGE; a row under a legal hold stays *(v1.3, PR-121)* |
 | Replay | `POST /v1/events/replay` / `POST /v1/webhooks/endpoints/{id}/replay` | range or IDs | Re-delivers from `events.log` with `replayed: true` extension; rate-limited |
 
 Catch-up cursor is the event `id` (ULID, time-ordered). Consumers that need strict per-aggregate ordering use `sequence` and buffer gaps for ≤ 60 s before requesting catch-up.
@@ -636,7 +636,7 @@ Feature: Webhook retries and DLQ
   Scenario: Receiver down
     Given an endpoint returning 503
     When deliveries are attempted
-    Then retries follow the schedule with jitter until attempt 24, then the delivery is in DLQ and the tenant is notified
+    Then retries follow the schedule with jitter until attempt 18, then the delivery is in DLQ and the tenant is notified
   Scenario: 410 Gone
     When the receiver returns 410
     Then the endpoint is disabled immediately with IPB-WHK-004 on subsequent enable attempts until re-verified
