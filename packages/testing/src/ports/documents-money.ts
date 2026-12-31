@@ -204,9 +204,11 @@ export function payoutsContractCases(
     {
       name: "refuses a payout initiated by an agent or without an approval or key",
       async run(p) {
+        // Its name is the one at the bank: an adapter may refuse another (R1-D-783).
+        const v = await p.validateAccount({ ifsc: o.ifsc, account: o.account }, "contract-pd-0002");
         const { beneficiaryId } = await p.createBeneficiary({
           beneficiaryRef: "cus_contract_2",
-          name: "Holder",
+          name: v.holderName ?? "Holder",
           ifsc: o.ifsc,
           account: o.account,
         });

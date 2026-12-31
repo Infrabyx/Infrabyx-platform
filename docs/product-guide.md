@@ -10306,6 +10306,20 @@ identity.accountErasure({
 - **Call `payout` outside of any `kernel.ambient`.** Inside one it is refused: a rollback would take back the record of a payment that has left.
 - **Notices:** answer 401 to `IPB-API-018` and 200 to everything else that was signed, also to `ignored_event` and `not_found`. Cashfree switches an address off that does not.
 - **`balance` is refused** (`capabilities.balance: "unsupported"`).
+- Limits, the waiting time after a changed account and the stop are step 2 (§7qh). The daily comparison and the screen follow.
+
+## 7qh. Bank payouts: limits, the checked receiver, the stop (minors of `connectors`, `config`, `testing`; R1-D-783). Off: no money moves
+
+Step 2 of the same plan. All of it is checked in the transaction in which the right to send is taken. Nothing to do until a product has its own yes.
+
+- **Migration `connectors/0033`:** the tables `connectors.payout_receiver` and `connectors.payout_stop`, written by `PgPayoutRecordStore`.
+- **Limits.** Pass `limits`, read from `int.payouts.max_per_payout_minor`, `.max_per_day_minor` and `.max_per_receiver_day_minor`. Above them stand the ceilings `PAYOUT_CEILINGS` in the code. **They are zero until the owner names them, so no payout leaves.** A day runs from midnight to midnight in India, and a payout that failed counts too. Refused with `over_payout_limit`, or with `over_day_limit` or `over_receiver_limit`: these two may go on another day. The database's clock counts; a machine whose clock is more than two minutes off is refused (`clock`).
+- **`createBeneficiary` checks first.** It asks your KYC adapter (`accountCheck`, `bankAccountVerify`), and the name must be the one at the bank (`receiver_name_differs`). A UPI address is refused, because nothing here checks its name. Each call is one check at your vendor, so ask once for each account.
+- **`beneficiaryRef` must be the lasting number of the person or the supplier.** By it a changed account is noticed. The new account waits `int.payouts.receiver_wait_hours` (24 at least, also in the database), whichever of your accounts pays: `receiver_waits`. The old one is over at once at this vendor, for this person: `receiver`. At a second vendor every receiver you had before waits once.
+- **The stop button:** `new PayoutStop({ account, records, approvals, person })`. `press()` by one person; `release(stopId, approvalRef)` with an approved request for `PAYOUT_RELEASE_ACTION` and `payoutReleasePayload(account, stopId)`. Register both actions at your approvals engine as financial and R3. The stop is for one account; `kill.payouts` is the platform's own switch for all. A payout that got the right to send a moment before the stop may still leave: look at the list after pressing.
+- **Only `createBeneficiary` and `PayoutStop` may write receivers and releases.** The store's own `addReceiver` and `release` ask nobody; never call them.
+- **In the contract tests** the second receiver has the name that the bank gave.
+
 - Limits, the waiting time after a changed account, the daily comparison and the screen are steps 2 to 4.
 
 ## 7qk. A name in Devanagari at the bank (patches of `connectors`, `fakes`; R1-D-786). **Security: look at your old checks**

@@ -56,7 +56,15 @@ import {
   assertMoneyApproved,
   type RefundApprovals,
 } from "../payments/common.js";
+import { bankNameMatch } from "../kyc/bank-account.js";
 import { assertSamePayout, type KeptPayoutRecord, type PayoutRecordStore } from "./records.js";
+import {
+  NO_PAYOUTS,
+  PAYOUT_RECEIVER_WAIT_HOURS,
+  payoutLimits,
+  type PayoutAccount,
+  type PayoutLimits,
+} from "./rules.js";
 
 const PORT = "PAYOUTS";
 const ADAPTER = "cashfree-payouts";
@@ -70,6 +78,7 @@ export const CASHFREE_PAYOUT_SETTLE_MS = 15 * 60_000;
 const OURS = /^ipbp_[0-9a-f]{32}$/;
 /** The answers by which the pages say "refused, nothing happened"; each has a code. */
 const REFUSALS = new Set([400, 401, 403, 404, 422]);
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Cashfree or the bank has seen this payment before: it may be paid. Never "failed". */
 const SEEN_BEFORE = new Set(["DUPLICATE_TRANSFER", "DUPLICATE_FAILED"]);
 
@@ -93,7 +102,19 @@ export interface CashfreePayoutsOptions {
   /** The approvals engine: without it no payout leaves. */
   approvals: RefundApprovals;
   records: PayoutRecordStore;
-  /** The KYC adapter that checks an account (`bankAccountVerify`); without it the check is unsupported. */
+  /**
+   * `int.payouts.max_per_payout_minor`, `.max_per_day_minor` and `.max_per_receiver_day_minor`. Without
+   * them nothing is paid.
+   */
+  limits?: (() => Promise<PayoutLimits> | PayoutLimits) | undefined;
+  /** `int.payouts.receiver_wait_hours`: how long a changed account waits; 24 at least. */
+  receiverWaitHours?: () => Promise<number> | number;
+  /** Tests against the stand-in only: the hard ceilings. Elsewhere they are `PAYOUT_CEILINGS`. */
+  ceilings?: PayoutLimits | undefined;
+  /**
+   * The KYC adapter that checks an account (`bankAccountVerify`). Without it the check is unsupported,
+   * and no receiver can be added.
+   */
   accountCheck?: Pick<KycPort, "bankAccountVerify"> | undefined;
   healthProbe?: boolean;
   /** Tests only: the stand-in. */
@@ -101,6 +122,8 @@ export interface CashfreePayoutsOptions {
   allowLoopbackHttp?: boolean;
   now?: () => number;
 }
+
+type BeneficiaryAsked = ReturnType<typeof BeneficiarySpec.parse>;
 
 const refused = (detail: string, reason: string): PortError =>
   new PortError("IPB-PORT-001", PORT, {
@@ -206,6 +229,12 @@ export class CashfreePayouts implements PayoutsPort {
         adapter: ADAPTER,
         detail: "a payout needs the account that pays and the workspace that owns it",
       });
+    payoutLimits(o.env, NO_PAYOUTS, o.ceilings);
+    if (o.ceilings && !LOOPBACK.has(new URL(o.baseUrl ?? "https://none.invalid").hostname))
+      throw new PortError("IPB-PORT-005", PORT, {
+        adapter: ADAPTER,
+        detail: "own ceilings are for the stand-in on this machine only",
+      });
     this.now = o.now ?? Date.now;
     this.base = (o.baseUrl ?? `https://${HOSTS[o.environment]}/payout`).replace(/\/$/, "");
     this.egress = createEgress({
@@ -261,6 +290,43 @@ export class CashfreePayouts implements PayoutsPort {
   ): Promise<{ beneficiaryId: string }> {
     const s = BeneficiarySpec.parse(spec);
     await this.guard(call);
+    const name = cashfreeBeneficiaryName(s.name);
+    const checkRef = await this.checked(s, call);
+    const beneficiaryId = await this.atCashfree(s, name);
+    const hours = (await this.o.receiverWaitHours?.()) ?? PAYOUT_RECEIVER_WAIT_HOURS;
+    await this.o.records.addReceiver(
+      { ...this.payer(), beneficiaryRef: s.beneficiaryRef, beneficiaryId, checkRef },
+      // What is no number of hours, or fewer, is the least.
+      hours > PAYOUT_RECEIVER_WAIT_HOURS ? Math.ceil(hours) : PAYOUT_RECEIVER_WAIT_HOURS,
+      new Date(this.now()),
+    );
+    return { beneficiaryId };
+  }
+
+  private payer(): PayoutAccount {
+    const { tenantId, fundSourceId } = this.o.account;
+    return { tenantId, adapter: ADAPTER, accountRef: fundSourceId };
+  }
+
+  /** Nobody is paid whose name the bank did not confirm for this account. */
+  private async checked(s: BeneficiaryAsked, call?: PortCall): Promise<string> {
+    if (!this.o.accountCheck || !s.account || !s.ifsc)
+      throw refused(
+        "only a bank account whose name was checked is paid, and no check is here for this one",
+        "receiver_not_checked",
+      );
+    const a = await this.o.accountCheck.bankAccountVerify(
+      { ifsc: s.ifsc, accountNumber: s.account },
+      { ...call, idempotencyKey: newId("pck") },
+    );
+    if (a.status !== "valid" || !a.nameAtBank)
+      throw refused("the bank did not confirm this account", "receiver_not_checked");
+    if (bankNameMatch(s.name, a.nameAtBank) !== "match")
+      throw refused("the account belongs to another name at the bank", "receiver_name_differs");
+    return a.vendorRef.slice(0, 200) || a.adapter;
+  }
+
+  private async atCashfree(s: BeneficiaryAsked, name: string): Promise<string> {
     // A new number each time: a changed account is a new receiver, and no hash of an account number
     // is ever in a number that goes into logs. An account that is there already keeps its number.
     const beneficiaryId = newId("bnf").replace(/[^A-Za-z0-9]/g, "");
@@ -269,13 +335,13 @@ export class CashfreePayouts implements PayoutsPort {
       "/beneficiary",
       JSON.stringify({
         beneficiary_id: beneficiaryId,
-        beneficiary_name: cashfreeBeneficiaryName(s.name),
+        beneficiary_name: name,
         beneficiary_instrument_details: s.account
           ? { bank_account_number: s.account, bank_ifsc: s.ifsc }
           : { vpa: s.vpa },
       }),
     );
-    if (r.status < 300) return { beneficiaryId: this.receiver(r, beneficiaryId) };
+    if (r.status < 300) return this.receiver(r, beneficiaryId);
     if (r.status === 409 && codeOf(r) === "beneficiary_already_exists" && s.account) {
       const q = new URLSearchParams({ bank_account_number: s.account, bank_ifsc: s.ifsc! });
       const there = await this.call("GET", `/beneficiary?${q}`);
@@ -284,7 +350,7 @@ export class CashfreePayouts implements PayoutsPort {
         const i = b?.beneficiary_instrument_details;
         if (i?.["bank_account_number"] !== s.account || i["bank_ifsc"] !== s.ifsc)
           throw unresolved("Cashfree named another account for this one", "beneficiary_mismatch");
-        return { beneficiaryId: this.receiver(there) };
+        return this.receiver(there);
       }
       throw vendorError(PORT, ADAPTER, there.status, "createBeneficiary");
     }
@@ -372,8 +438,11 @@ export class CashfreePayouts implements PayoutsPort {
       // Read before the right to send is taken, so that nothing slow stands between it and the sending.
       keys = await this.keys();
       at = new Date(this.now());
+      const set = (await this.o.limits?.()) ?? NO_PAYOUTS;
+      const limits = payoutLimits(this.o.env, set, this.o.ceilings);
       const { tenantId, payoutId, sentAt } = record;
-      if (!(await this.o.records.claimSend(tenantId, payoutId, sentAt, at))) throw this.stillOpen();
+      if (!(await this.o.records.claimSend(tenantId, payoutId, sentAt, at, limits)))
+        throw this.stillOpen();
     } catch (e) {
       throw (await this.mayHaveLeft(asked, e))
         ? unresolved(
