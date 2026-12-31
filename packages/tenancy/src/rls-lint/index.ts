@@ -55,6 +55,8 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // whether a module is licensed, for the transaction's own tenant; and the sweep's list, which
   // returns nothing outside a platform context.
   "tenancy.entitlement_limit",
+  // The same, with 0 for a meter that a newer licence leaves out (tenancy/0067, R1-D-819).
+  "tenancy.entitlement_limit_kept",
   "tenancy.entitlement_module",
   "tenancy.entitlement_lapses_open",
   "tenancy.licence_notices_due",

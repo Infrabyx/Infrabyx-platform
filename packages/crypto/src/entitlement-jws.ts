@@ -19,6 +19,8 @@ export interface EntitlementClaims {
   limits: Readonly<Record<string, number>>;
   start: string;
   end: string | null;
+  /** Signed only where it is given, so a licence without it is signed as before (PR-OH-57). */
+  state?: "OVER" | undefined;
   contract_ref: string;
 }
 
@@ -34,6 +36,7 @@ const payloadOf = (tenantId: string, c: EntitlementClaims): Uint8Array => {
       limits: { ...c.limits },
       start: c.start,
       end: c.end,
+      ...(c.state === undefined ? {} : { state: c.state }),
       contract_ref: c.contract_ref,
     }),
   );

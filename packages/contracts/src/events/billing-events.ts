@@ -111,11 +111,22 @@ export const EntitlementChangedData = z
     start: at,
     /** `null`: until it is changed. */
     end: at.nullable(),
+    /**
+     * The licence is over from this version on, without an end date (PR-OH-57). Left out: it goes
+     * on. Such a version names no module and no meter above 0.
+     */
+    state: z.literal("OVER").optional(),
     contract_ref: ref,
     entitlement_jws: compactJws(65_536),
   })
   .strict()
   .refine((d) => d.end === null || Date.parse(d.end) > Date.parse(d.start), "ends before it starts")
+  .refine(
+    (d) =>
+      d.state !== "OVER" ||
+      (d.modules.length === 0 && Object.values(d.limits).every((n) => n === 0)),
+    "a licence that is over names no module and no meter above 0",
+  )
   .superRefine(noPersonalData("entitlement_jws"))
   .superRefine((d, ctx) => noPersonalData()({ meters: Object.keys(d.limits) }, ctx));
 export type EntitlementChangedData = z.infer<typeof EntitlementChangedData>;
