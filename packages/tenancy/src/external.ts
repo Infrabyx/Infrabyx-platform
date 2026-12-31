@@ -35,6 +35,9 @@ export const EXTERNAL_GRANTEE_KINDS = [
   "tax_auditor",
   "concurrent_auditor",
   "cooperative_auditor",
+  // Finbyx PR-FBX-2004 (R1-D-823; tenancy/0071), named as in the event of an external grant.
+  "co_lender_or_investor_auditor",
+  "provider_assurance",
 ] as const;
 export type ExternalGranteeKind = (typeof EXTERNAL_GRANTEE_KINDS)[number];
 
@@ -51,13 +54,26 @@ export interface ExternalGrantRequest {
   purpose: string;
   /** Legal entities of the tenant the grant covers (1 to 100). */
   entityIds: readonly string[];
-  /** Branches it covers; omitted, every branch of those entities. */
+  /** Branches it covers; omitted, every branch of those entities. An empty list is refused. */
   branchIds?: readonly string[];
   /** The period of the records it covers (`YYYY-MM-DD`, inclusive). */
   periodFrom: string;
   periodTo: string;
   /** Days the grant lasts once approved (default 30, at most 90). */
   days?: number;
+  /**
+   * The grantee may also read the audit ledger, for the period and branches of the grant (default
+   * false; PR-FBX-2004). A grant without branches reads it only when it covers every legal entity.
+   */
+  auditTrail?: boolean;
+}
+
+/** A list that came out empty must not open every branch. */
+function branchesOf(list: readonly string[] | undefined): string[] | null {
+  if (!list) return null;
+  if (!list.length)
+    throw new RangeError("branchIds is empty: leave it out for every branch, or name the branches");
+  return [...new Set(list)];
 }
 
 /** How much personal data an external grantee may see (R1-D-40). */
@@ -97,6 +113,7 @@ export interface ExternalGrant {
   sourceApprovalId: string | null;
   piiLevel: ExternalPiiLevel;
   exportAllowed: boolean;
+  auditTrail: boolean;
 }
 
 interface Row {
@@ -120,11 +137,12 @@ interface Row {
   source_approval_id: string | null;
   pii_level: ExternalPiiLevel;
   export_allowed: boolean;
+  audit_trail: boolean;
 }
 const COLUMNS = `id, grantee_id, grantee_name, organisation, kind, purpose, entity_ids, branch_ids,
   to_char(period_from, 'YYYY-MM-DD') as period_from, to_char(period_to, 'YYYY-MM-DD') as period_to,
   duration_days, state, requested_by, approved_by, expires_at, revoked_at,
-  source, source_approval_id, pii_level, export_allowed`;
+  source, source_approval_id, pii_level, export_allowed, audit_trail`;
 const toGrant = (r: Row): ExternalGrant => ({
   id: r.id,
   granteeId: r.grantee_id,
@@ -146,6 +164,7 @@ const toGrant = (r: Row): ExternalGrant => ({
   sourceApprovalId: r.source_approval_id,
   piiLevel: r.pii_level,
   exportAllowed: r.export_allowed,
+  auditTrail: r.audit_trail,
 });
 
 function assertManager(ctx: KernelContext): void {
@@ -178,6 +197,7 @@ export class ExternalGrants {
     if (!DATE.test(req.periodFrom) || !DATE.test(req.periodTo) || req.periodFrom > req.periodTo)
       throw new RangeError("the grant's period is two dates, from no later than to");
     const entities = [...new Set(req.entityIds)];
+    const branches = branchesOf(req.branchIds);
     return this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -191,8 +211,8 @@ export class ExternalGrants {
         const r = await tx.query<Row>(
           `insert into tenancy.external_grant
              (id, tenant_id, grantee_id, grantee_name, organisation, kind, purpose, entity_ids,
-              branch_ids, period_from, period_to, duration_days, requested_by)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning ${COLUMNS}`,
+              branch_ids, period_from, period_to, duration_days, requested_by, audit_trail)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning ${COLUMNS}`,
           [
             id,
             ctx.tenantId,
@@ -202,11 +222,12 @@ export class ExternalGrants {
             req.kind,
             req.purpose,
             entities,
-            req.branchIds?.length ? [...new Set(req.branchIds)] : null,
+            branches,
             req.periodFrom,
             req.periodTo,
             days,
             ctx.principal.id,
+            req.auditTrail === true,
           ],
         );
         await this.o.audit.record(tx, {
@@ -217,9 +238,10 @@ export class ExternalGrants {
             grantee_id: req.granteeId,
             kind: req.kind,
             entity_ids: entities,
-            branch_ids: req.branchIds ?? null,
+            branch_ids: branches,
             period: [req.periodFrom, req.periodTo],
             days,
+            audit_trail: req.auditTrail === true,
           },
         });
         return toGrant(r.rows[0] as Row);
@@ -317,6 +339,7 @@ export class ExternalGrants {
     );
     if (prior.rows[0]) return toGrant(prior.rows[0]);
     const entities = [...new Set(g.entityIds)];
+    const branches = branchesOf(g.branchIds);
     const known = await tx.query<{ n: number }>(
       "select count(*)::int as n from tenancy.legal_entity where id = any($1::text[])",
       [entities],
@@ -328,9 +351,9 @@ export class ExternalGrants {
       `insert into tenancy.external_grant
          (id, tenant_id, grantee_id, grantee_name, organisation, kind, purpose, entity_ids, branch_ids,
           period_from, period_to, duration_days, state, requested_by, approved_by, approved_at, expires_at,
-          source, source_approval_id, pii_level, export_allowed)
+          source, source_approval_id, pii_level, export_allowed, audit_trail)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'active', $13, $14, now(),
-               now() + make_interval(days => $12), 'product', $15, $16, $17)
+               now() + make_interval(days => $12), 'product', $15, $16, $17, $18)
        returning ${COLUMNS}`,
       [
         id,
@@ -341,7 +364,7 @@ export class ExternalGrants {
         g.kind,
         g.purpose,
         entities,
-        g.branchIds?.length ? [...new Set(g.branchIds)] : null,
+        branches,
         g.periodFrom,
         g.periodTo,
         g.days,
@@ -350,6 +373,7 @@ export class ExternalGrants {
         g.sourceApprovalId,
         g.piiLevel,
         g.exportAllowed,
+        g.auditTrail === true,
       ],
     );
     const out = toGrant(r.rows[0] as Row);
@@ -367,11 +391,12 @@ export class ExternalGrants {
         grantee_id: g.granteeId,
         kind: g.kind,
         entity_ids: entities,
-        branch_ids: g.branchIds ?? null,
+        branch_ids: branches,
         period: [g.periodFrom, g.periodTo],
         days: g.days,
         pii_level: g.piiLevel,
         export_allowed: g.exportAllowed,
+        audit_trail: g.auditTrail === true,
         maker_id: g.makerId,
         checker_id: g.checkerId,
       },
