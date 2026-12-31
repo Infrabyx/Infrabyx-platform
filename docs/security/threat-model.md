@@ -4603,6 +4603,13 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **I:** no text of the statement is kept, because it can hold names: only the bank's number of the line, its day and amount, and the reference of a payment.
 - **Accepted:** the statement comes from the product; whoever can change it there can hide a line. A payout is asked for during 30 days: a return that the vendor reports later, and whose money never comes, is told by the vendor's notice only. A line without the bank's reference and without our number is an `unknown_debit`, and its payout is `paid_but_missing` as well: two entries for one payment.
 
+### 3.442 The payout screens (`ui`, `hlp`; R1-D-785)
+
+- **S, E (somebody approves the own payout or release, or approves twice):** the screen shows no button to who asked and to who approved already. It decides nothing: the approvals engine refuses it too.
+- **R (a payout that may have left is read as "not paid" and paid again):** everything that is not known is "Unclear", with a warning and no button: also an approval without an answer, and a payout with an open difference. A return says first to look for the money.
+- **T (a click on another site approves):** each form posts with the product's CSRF token.
+- **I:** the screens show the receiver's name and the end of the account, to the people whom the product lets in.
+
 ### 3.443 Two ways to Claude, and a limit for each caller (`connectors`, `ai`; PR-OH-52; R1-D-787)
 
 - **I (data leaves India through Bedrock):** a model id with its maker, or a profile that begins with `in.`; anything else is refused before a request. For a profile AWS is asked where it leads, and a target outside the two Indian regions stops the call.
