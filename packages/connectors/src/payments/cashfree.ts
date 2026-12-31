@@ -33,6 +33,7 @@ import {
   type LookupResult,
   type Order,
   type OrderCancellation,
+  type PaymentDispute,
   type PaymentEvent,
   type PaymentsPort,
   type PaymentStatus,
@@ -103,6 +104,40 @@ const REFUND_STATUS: Readonly<Record<string, Refund["status"]>> = {
   ONHOLD: "pending",
   CANCELLED: "failed",
   FAILED: "failed",
+};
+
+/**
+ * [CASHFREE, "Dispute Webhooks" and "Disputes States"] A status is the kind (DISPUTE, CHARGEBACK,
+ * PRE_ARBITRATION, ...) with one of these endings.
+ */
+const DISPUTE_STATE: ReadonlyArray<readonly [string, PaymentDispute["state"]]> = [
+  ["_CREATED", "action_required"],
+  ["_INSUFFICIENT_EVIDENCE", "action_required"],
+  ["_DOCS_RECEIVED", "under_review"],
+  ["_UNDER_REVIEW", "under_review"],
+  ["_MERCHANT_WON", "won"],
+  ["_MERCHANT_LOST", "lost"],
+  ["_MERCHANT_ACCEPTED", "accepted"],
+];
+const DISPUTE_NOTICES = ["DISPUTE_CREATED", "DISPUTE_UPDATED", "DISPUTE_CLOSED"];
+
+interface CfDispute {
+  dispute_id?: string | number;
+  dispute_status?: string;
+  dispute_amount?: number | string;
+  dispute_amount_currency?: string;
+  respond_by?: string;
+  reason_code?: string;
+}
+
+const disputeOf = (d: CfDispute): PaymentDispute => {
+  const until = Date.parse(d.respond_by ?? "");
+  return {
+    disputeId: String(d.dispute_id ?? ""),
+    state: DISPUTE_STATE.find(([end]) => d.dispute_status?.endsWith(end))?.[1] ?? "unknown",
+    ...(Number.isFinite(until) ? { respondBy: new Date(until).toISOString() } : {}),
+    ...(d.reason_code ? { reasonCode: d.reason_code } : {}),
+  };
 };
 
 /** A stable UUID (version 4 layout) derived from our key for `x-idempotency-key`. */
@@ -482,11 +517,38 @@ export class CashfreePayments implements PaymentsPort {
           payment_group?: string;
         };
         refund?: CfRefund;
+        dispute?: CfDispute;
+        order_details?: {
+          order_id?: string;
+          order_currency?: string;
+          cf_payment_id?: string | number;
+        };
       };
     };
     const vendorEventId =
       header(headers, "x-idempotency-header") ?? sha256Hex(rawBody).slice(0, 40);
     const t = b.type ?? "";
+    const at = Date.parse(b.event_time ?? "");
+    const when = Number.isFinite(at) ? new Date(at).toISOString() : new Date().toISOString();
+    const asked = b.data?.dispute;
+    if (DISPUTE_NOTICES.includes(t) && asked) {
+      const of = b.data?.order_details;
+      // The adapter takes INR alone: an amount in another currency is left out, never misread.
+      const inr = (asked.dispute_amount_currency ?? of?.order_currency) === "INR";
+      return [
+        {
+          vendorEventId,
+          type: "payment.disputed",
+          ...(of?.order_id ? { orderId: of.order_id } : {}),
+          ...(of?.cf_payment_id !== undefined ? { paymentId: String(of.cf_payment_id) } : {}),
+          ...(inr && asked.dispute_amount !== undefined
+            ? { amountMinor: minor(asked.dispute_amount) }
+            : {}),
+          dispute: disputeOf(asked),
+          at: when,
+        },
+      ];
+    }
     const refund = b.data?.refund;
     const type: PaymentEvent["type"] =
       t === "PAYMENT_SUCCESS_WEBHOOK"
@@ -505,7 +567,6 @@ export class CashfreePayments implements PaymentsPort {
     const orderId = b.data?.order?.order_id ?? refund?.order_id;
     const paymentId = b.data?.payment?.cf_payment_id ?? refund?.cf_payment_id;
     const amount = refund?.refund_amount ?? b.data?.payment?.payment_amount;
-    const at = Date.parse(b.event_time ?? "");
     return [
       {
         vendorEventId,
@@ -516,7 +577,7 @@ export class CashfreePayments implements PaymentsPort {
         ...(b.data?.payment?.payment_group
           ? { method: methodCategory(b.data.payment.payment_group) }
           : {}),
-        at: Number.isFinite(at) ? new Date(at).toISOString() : new Date().toISOString(),
+        at: when,
       },
     ];
   }

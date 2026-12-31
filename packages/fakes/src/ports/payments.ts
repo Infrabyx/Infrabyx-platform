@@ -16,6 +16,7 @@ import {
   type LookupResult,
   type Order,
   type OrderCancellation,
+  type PaymentDispute,
   type PaymentEvent,
   type PaymentPage,
   type PaymentsPort,
@@ -259,8 +260,47 @@ export class FakePayments implements PaymentsPort {
       method: order.currency === "INR" ? "upi" : "card",
       at: new Date(this.now()).toISOString(),
     };
+    return { paymentId, ...this.signed(event) };
+  }
+
+  private signed(event: PaymentEvent): { body: Uint8Array; headers: Record<string, string> } {
     const body = new TextEncoder().encode(JSON.stringify(event));
-    return { paymentId, body, headers: { [SIGNATURE]: hmacSha256Hex(this.key, body) } };
+    return { body, headers: { [SIGNATURE]: hmacSha256Hex(this.key, body) } };
+  }
+
+  /**
+   * The payer's bank asks a payment back, or that changed (PR-EQ-1007 (2)): answers the webhook. The
+   * payment itself stays as it is. Call it again with the same `disputeId` for the next state.
+   */
+  dispute(
+    paymentId: string,
+    o: Partial<PaymentDispute> & { amountMinor?: number } = {},
+  ): { disputeId: string; body: Uint8Array; headers: Record<string, string> } {
+    const p = this.payments.get(paymentId) ?? this.refuse("no such payment", "not_found");
+    const { amountMinor = p.amountMinor, ...given } = o;
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 1 || amountMinor > p.amountMinor)
+      throw new RangeError("a bank asks for the amount of the payment, or a part of it");
+    const n = ++this.seq;
+    const currency = this.orders.get(p.orderId)?.currency ?? "INR";
+    const dispute: PaymentDispute = {
+      disputeId: `disp_fake_${this.run}_${n}`,
+      state: "action_required",
+      respondBy: new Date(this.now() + 3 * 86_400_000).toISOString(),
+      ...given,
+    };
+    return {
+      disputeId: dispute.disputeId,
+      ...this.signed({
+        vendorEventId: `evt_fake_${this.run}_${n}`,
+        type: "payment.disputed",
+        orderId: p.orderId,
+        paymentId,
+        amountMinor,
+        ...(currency === "INR" ? {} : { currency }),
+        dispute,
+        at: new Date(this.now()).toISOString(),
+      }),
+    };
   }
 
   /** A hosted page of one amount (PR-OH-41). */

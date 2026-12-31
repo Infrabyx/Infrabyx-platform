@@ -183,6 +183,31 @@ export interface Refund {
   status: "pending" | "processed" | "failed";
 }
 
+/**
+ * How a payment stands that the payer's bank asks back (PR-EQ-1007 (2)). `action_required`: a person
+ * answers at the provider's own page, before `respondBy`. `unknown`: the provider said something new, so a
+ * person looks. After `won` the bank can ask once more, under the same or another id.
+ */
+export const PAYMENT_DISPUTE_STATES = [
+  "action_required",
+  "under_review",
+  "won",
+  "lost",
+  "accepted",
+  "unknown",
+] as const;
+export type PaymentDisputeState = (typeof PAYMENT_DISPUTE_STATES)[number];
+
+/** Never the payer's name, contact details or the provider's free text. */
+export interface PaymentDispute {
+  disputeId: string;
+  state: PaymentDisputeState;
+  /** The last moment for an answer, when the provider names one. No answer means that the money is lost. */
+  respondBy?: string;
+  /** The code of the reason, as the card network or the provider names it. */
+  reasonCode?: string;
+}
+
 export interface PaymentEvent {
   /** Vendor event id used for inbox de-duplication (Razorpay `x-razorpay-event-id`, P-09). */
   vendorEventId: string;
@@ -200,6 +225,11 @@ export interface PaymentEvent {
     | "subscription.halted"
     /** A payment page changed: read its state (`paymentPage`). The payment has an event of its own. */
     | "payment_page.updated"
+    /**
+     * A bank asks a payment back, or that changed: read `dispute`. `amountMinor` is what it asks for. A
+     * message alone: the port has no call to answer it (owner, 31 Dec 2026; R1-D-804).
+     */
+    | "payment.disputed"
     | "other";
   orderId?: string;
   paymentId?: string;
@@ -207,6 +237,8 @@ export interface PaymentEvent {
   subscriptionId?: string;
   /** For `payment_page.updated`. */
   pageId?: string;
+  /** For `payment.disputed`. */
+  dispute?: PaymentDispute;
   amountMinor?: number;
   /** The currency of `amountMinor`, when it is not INR (PR-EQ-1001). Absent: INR. */
   currency?: CurrencyCode;
