@@ -108,7 +108,12 @@ import {
   type AddressKind,
   type SecretKey,
 } from "@infrabyx/crypto";
-import { NotFoundError, ServiceReader, type ServiceReadRecord } from "@infrabyx/tenancy";
+import {
+  NotFoundError,
+  ServiceReader,
+  type FieldCrypto,
+  type ServiceReadRecord,
+} from "@infrabyx/tenancy";
 import { keepAttachment } from "./attachment.js";
 import type { Catalogue } from "./catalogue.js";
 import {
@@ -175,6 +180,15 @@ const CLAIM_MINUTES = 10;
 const REDACTED = "[redacted]";
 /** The value of a secret variable: printable, on one line. */
 const SECRET_VALUE = /^[\x21-\x7e]{8,2000}$/;
+/** The longest a secret may wait in a letter (`enqueueSecretTo`). */
+export const WAITING_SECRET_MAX_DAYS = 30;
+const waitingSecret = (deliveryId: string) => ({
+  table: "notify.waiting_secret",
+  column: "secret_enc",
+  rowId: deliveryId,
+});
+/** Part of the statement that settles a delivery: nothing waits for it any more. */
+const FORGET_SECRET = "delete from notify.waiting_secret where delivery_id = $1";
 /** A queued delivery that is due and that no worker has. */
 const DUE =
   "id = $1 and state = 'queued' and send_after <= now() and (claimed_until is null or claimed_until <= now())";
@@ -281,7 +295,8 @@ export interface NotifyServiceOptions {
    * The last question before a delivery leaves (PR-EQ-1011): may this still go? A rule of the product
    * can change between `send` and `dispatchDue`. `true` lets it go; a refusal settles it as `suppressed`
    * with the product's code. An error sends nothing: the delivery waits and is asked about again. Not
-   * asked for a security message, nor for a code or a secret, which goes out at once or not at all.
+   * asked for a security message, nor for a code or a secret that goes out at once. It is asked for a
+   * letter of `enqueueSecretTo`, and `vars` then holds `[redacted]` in place of the secret.
    */
   mayDeliver?: (ctx: KernelContext, d: DeliveryQuestion) => Promise<true | DeliveryRefusal>;
   /** Leave due deliveries for `dispatchDue` (a worker) instead of delivering after `send`. */
@@ -303,7 +318,24 @@ export interface NotifyServiceOptions {
    * attachment's bytes are read at send and checked against the request's SHA-256.
    */
   attachments?: { storage: StoragePort };
+  /** Seals the secret of a letter that waits to be sent; `enqueueSecretTo` needs it (LDC-97). */
+  fieldCrypto?: Pick<FieldCrypto, "encryptField" | "decryptFieldText">;
   now?: () => Date;
+}
+
+/** A message with a secret of the product's own (PR-LD-65). */
+export interface SecretMessage {
+  /** A class with `secret_variables` and a template for the channel. */
+  class: string;
+  /** The recipient as `contacts` knows them: the account's id, or an id of the product's own. */
+  ref: string;
+  channel: "sms" | "whatsapp" | "email";
+  /** A value for each of the class's secret variables: 8 to 2000 printable characters, no space. */
+  secrets: Record<string, string>;
+  /** The other variables. They are stored. */
+  vars?: Record<string, string | number>;
+  locale?: string;
+  idempotencyKey: string;
 }
 
 /** What `mayDeliver` is asked about; no address, only the reference. */
@@ -524,7 +556,7 @@ export class NotifyService implements NotifyPort {
     // `send` keeps every variable, for the dispatcher; a secret must not lie there (PR-LD-65).
     if (cls.secret_variables)
       throw new IpbError("IPB-NTF-003", {
-        detail: `${cls.id} carries a secret: send it with sendSecretTo`,
+        detail: `${cls.id} carries a secret: send it with sendSecretTo or enqueueSecretTo`,
         meta: { class: cls.id },
       });
     if (req.attachments) await this.admitAttachments(ctx, cls, req.attachments);
@@ -871,27 +903,71 @@ export class NotifyService implements NotifyPort {
    * product nor a table; of each secret the stored `vars` hold `[redacted]`. One channel, at once, no
    * resend: when it was not sent, make a new secret and send again with a new idempotency key.
    */
-  async sendSecretTo(
-    ctx: KernelContext,
-    m: {
-      /** A class with `secret_variables` and a template for the channel. */
-      class: string;
-      /** The recipient as `contacts` knows them: the account's id, or an id of the product's own. */
-      ref: string;
-      channel: "sms" | "whatsapp" | "email";
-      /** A value for each of the class's secret variables: 8 to 2000 printable characters, no space. */
-      secrets: Record<string, string>;
-      /** The other variables. They are stored. */
-      vars?: Record<string, string | number>;
-      locale?: string;
-      idempotencyKey: string;
+  async sendSecretTo(ctx: KernelContext, m: SecretMessage): Promise<SecretMessageResult> {
+    const { cls, stored } = this.secretMessage(m);
+    const { ref, ...rest } = m;
+    return this.sendToAddress(
+      ctx,
+      cls,
+      { ...rest, recipientRef: ref },
+      { ...(m.vars ?? {}), ...m.secrets },
+      stored,
+      { secret_message: true },
+    );
+  }
+
+  /**
+   * `sendSecretTo` for a letter that belongs to the caller's transaction (LDC-97; R1-D-799): nothing is
+   * sent if the caller rolls back, and `dispatchDue` sends it, tries again and holds it as the class
+   * says. Until then the secret waits sealed under the tenant's key, and nowhere in clear. It is gone
+   * once the letter is settled, or when `expiresAt` has passed: then the letter is not sent
+   * (`secret_expired`). Quiet hours and digests do not apply.
+   */
+  async enqueueSecretTo(
+    tx: Tx,
+    m: SecretMessage & {
+      /** When the link or code stops working: in the future, `WAITING_SECRET_MAX_DAYS` at most. */
+      expiresAt: Date;
     },
-  ): Promise<SecretMessageResult> {
+  ): Promise<{ notificationId: string; deliveryId: string; state: DeliveryState }> {
+    const crypto = this.o.fieldCrypto;
+    if (!crypto) throw new TypeError("enqueueSecretTo needs the option fieldCrypto");
+    const { cls, stored } = this.secretMessage(m);
+    this.assertSecretRoute(cls, m.channel);
+    const wait = m.expiresAt.getTime() - this.now().getTime();
+    if (!(wait > 0 && wait <= WAITING_SECRET_MAX_DAYS * 86_400_000))
+      throw new RangeError(
+        `expiresAt is in the future and at most ${WAITING_SECRET_MAX_DAYS} days away`,
+      );
+    const prior = await this.priorDelivery(tx, m.idempotencyKey);
+    if (prior)
+      return { notificationId: prior.notification_id, deliveryId: prior.id, state: prior.state };
+    const said = await describeNotice(this.o.notices, tx, cls, stored, cls.deep_link);
+    const d = await this.recordOne(tx, cls, m, m.ref, said.vars, said.deepLink, {
+      resend: cls.resend,
+      claimMinutes: null,
+      ledger: { secret_message: true, waits: true },
+    });
+    const sealed = await crypto.encryptField(
+      tx.ctx.tenantId,
+      "SECRET",
+      JSON.stringify(m.secrets),
+      waitingSecret(d.id),
+    );
+    await tx.query(
+      `insert into notify.waiting_secret (delivery_id, tenant_id, secret_enc, secret_key_id, expires_at)
+       values ($1, $2, $3, $4, $5)`,
+      [d.id, tx.ctx.tenantId, Buffer.from(sealed.enc), sealed.keyId, m.expiresAt],
+    );
+    return { notificationId: d.notification_id, deliveryId: d.id, state: d.state };
+  }
+
+  /** What is wrong with a message with a secret is said without the values. */
+  private secretMessage(m: SecretMessage) {
     const cls = this.o.catalogue.get(m.class);
     const names = cls.secret_variables ?? [];
     const vars = m.vars ?? {};
     const given = Object.keys(m.secrets);
-    // What is wrong is said without the values.
     if (
       !names.length ||
       given.length !== names.length ||
@@ -908,15 +984,79 @@ export class NotifyService implements NotifyPort {
       if (Object.values(vars).some((x) => String(x).includes(secret)))
         throw new RangeError(`the value of ${v} is also in vars, which are stored`);
     }
-    const { ref, ...rest } = m;
-    return this.sendToAddress(
-      ctx,
-      cls,
-      { ...rest, recipientRef: ref },
-      { ...vars, ...m.secrets },
-      { ...vars, ...Object.fromEntries(names.map((v) => [v, REDACTED])) },
-      { secret_message: true },
+    const stored = { ...vars, ...Object.fromEntries(names.map((v) => [v, REDACTED])) };
+    return { cls, stored };
+  }
+
+  private assertSecretRoute(cls: NotificationClass, channel: "sms" | "whatsapp" | "email"): void {
+    if (cls.never_channels.includes(channel) || !cls.templates[channel])
+      throw new IpbError("IPB-NTF-003", {
+        detail:
+          "a class with a secret goes out through sendSecretTo or enqueueSecretTo, on a channel it has a template for",
+        meta: { class: cls.id, channel },
+      });
+  }
+
+  /** The delivery an idempotency key already made, with the replay in the ledger. */
+  private async priorDelivery(tx: Tx, idempotencyKey: string): Promise<DeliveryRow | undefined> {
+    const prior = await tx.query<DeliveryRow>(
+      `select d.* from notify.notification n join notify.delivery d on d.notification_id = n.id
+        where n.idempotency_key = $1`,
+      [idempotencyKey],
     );
+    if (prior.rows[0])
+      await this.o.audit.record(tx, {
+        action: "notify.notification.replay",
+        resourceType: "notification",
+        resourceId: prior.rows[0].notification_id,
+      });
+    return prior.rows[0];
+  }
+
+  /** One notification with one delivery on one channel, due now. */
+  private async recordOne(
+    tx: Tx,
+    cls: NotificationClass,
+    m: { channel: NotifyChannel; idempotencyKey: string; locale?: string },
+    recipientRef: string,
+    stored: Record<string, unknown>,
+    deepLink: string,
+    o: {
+      resend: "safe" | "hold";
+      /** Taken by the caller from the start, for this long; null: any dispatcher may send it. */
+      claimMinutes: number | null;
+      ledger: Record<string, boolean>;
+    },
+  ): Promise<DeliveryRow> {
+    const id = newId("ntf");
+    await tx.query(
+      `insert into notify.notification (id, tenant_id, class_id, idempotency_key, deep_link, vars, locale, created_by)
+       values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
+      [
+        id,
+        tx.ctx.tenantId,
+        cls.id,
+        m.idempotencyKey,
+        deepLink,
+        JSON.stringify(stored),
+        m.locale ?? null,
+        tx.ctx.principal.id,
+      ],
+    );
+    const d = (
+      await tx.query<DeliveryRow>(
+        `insert into notify.delivery (id, tenant_id, notification_id, recipient_ref, channel, state, resend_class, send_after, claimed_until)
+         values ($1, $2, $3, $4, $5, 'queued', $6, now(), now() + make_interval(mins => $7)) returning *`,
+        [newId("dlv"), tx.ctx.tenantId, id, recipientRef, m.channel, o.resend, o.claimMinutes],
+      )
+    ).rows[0] as DeliveryRow;
+    await this.o.audit.record(tx, {
+      action: "notify.notification.create",
+      resourceType: "notification",
+      resourceId: id,
+      after: { class: cls.id, recipients: 1, deliveries: { queued: 1 }, ...o.ledger },
+    });
+    return d;
   }
 
   /**
@@ -958,64 +1098,27 @@ export class NotifyService implements NotifyPort {
     ledger: Record<string, boolean>,
   ): Promise<SecretMessageResult> {
     const secret = cls.secret_variables !== undefined;
-    if (
-      (secret
-        ? m.address !== undefined || cls.never_channels.includes(m.channel)
-        : cls.category !== "security") ||
-      !cls.templates[m.channel]
-    )
+    if (secret && m.address === undefined) this.assertSecretRoute(cls, m.channel);
+    else if (secret || cls.category !== "security" || !cls.templates[m.channel])
       throw new IpbError("IPB-NTF-003", {
         detail: secret
-          ? "a class with a secret goes out through sendSecretTo, on a channel it has a template for"
+          ? "a class with a secret goes out through sendSecretTo or enqueueSecretTo"
           : "one-time codes and security notices go out through a security class with a template for the channel",
         meta: { class: cls.id, channel: m.channel },
       });
     const res = await this.o.kernel.mutate(
       ctx,
       async (tx) => {
-        const prior = await tx.query<DeliveryRow>(
-          `select d.* from notify.notification n join notify.delivery d on d.notification_id = n.id
-            where n.idempotency_key = $1`,
-          [m.idempotencyKey],
-        );
-        if (prior.rows[0]) {
-          await this.o.audit.record(tx, {
-            action: "notify.notification.replay",
-            resourceType: "notification",
-            resourceId: prior.rows[0].notification_id,
-          });
-          return { d: prior.rows[0], replay: true, sandbox: sandboxes(tx.ctx, m.channel) };
-        }
-        const id = newId("ntf");
-        await tx.query(
-          `insert into notify.notification (id, tenant_id, class_id, idempotency_key, deep_link, vars, locale, created_by)
-           values ($1, $2, $3, $4, $5, $6::jsonb, $7, $8)`,
-          [
-            id,
-            tx.ctx.tenantId,
-            cls.id,
-            m.idempotencyKey,
-            cls.deep_link,
-            JSON.stringify(stored),
-            m.locale ?? null,
-            tx.ctx.principal.id,
-          ],
-        );
-        const d = (
-          await tx.query<DeliveryRow>(
-            `insert into notify.delivery (id, tenant_id, notification_id, recipient_ref, channel, state, resend_class, send_after, claimed_until)
-             values ($1, $2, $3, $4, $5, 'queued', 'hold', now(), now() + make_interval(mins => $6)) returning *`,
-            // Taken by this call from the start: a dispatcher has no code to send.
-            [newId("dlv"), tx.ctx.tenantId, id, m.recipientRef, m.channel, CLAIM_MINUTES],
-          )
-        ).rows[0] as DeliveryRow;
-        await this.o.audit.record(tx, {
-          action: "notify.notification.create",
-          resourceType: "notification",
-          resourceId: id,
-          after: { class: cls.id, recipients: 1, deliveries: { queued: 1 }, ...ledger },
+        const sandbox = sandboxes(tx.ctx, m.channel);
+        const prior = await this.priorDelivery(tx, m.idempotencyKey);
+        if (prior) return { d: prior, replay: true, sandbox };
+        // Taken by this call from the start: a dispatcher has no code to send.
+        const d = await this.recordOne(tx, cls, m, m.recipientRef, stored, cls.deep_link, {
+          resend: "hold",
+          claimMinutes: CLAIM_MINUTES,
+          ledger,
         });
-        return { d, replay: false, sandbox: sandboxes(tx.ctx, m.channel) };
+        return { d, replay: false, sandbox };
       },
       { action: "notify.notification.create" },
     );
@@ -1119,8 +1222,8 @@ export class NotifyService implements NotifyPort {
     );
   }
 
-  /** The product could not be asked: the delivery stays queued, and the ones behind it go first. */
-  private async askAgain(ctx: KernelContext, d: DeliveryRow): Promise<void> {
+  /** The product or the key could not be asked: the delivery stays queued, and the others go first. */
+  private async askAgain(ctx: KernelContext, d: DeliveryRow, reason?: string): Promise<void> {
     await this.o.kernel.mutate(
       ctx,
       async (tx) => {
@@ -1134,7 +1237,7 @@ export class NotifyService implements NotifyPort {
           action: "notify.delivery.ask_again",
           resourceType: "delivery",
           resourceId: d.id,
-          after: { minutes: ASK_AGAIN_MINUTES },
+          after: { minutes: ASK_AGAIN_MINUTES, ...(reason ? { reason } : {}) },
         });
       },
       { action: "notify.delivery.ask_again" },
@@ -1163,12 +1266,23 @@ export class NotifyService implements NotifyPort {
     });
     if (!loaded) return null;
     const { d, n, sandbox } = loaded;
-    // The sender stopped before its code or secret went out: it is gone, so nothing is sent.
-    const lost = this.o.catalogue.has(n.class_id)
+    const hidden = this.o.catalogue.has(n.class_id)
       ? this.o.catalogue.get(n.class_id).secret_variables
       : undefined;
-    if (["code", ...(lost ?? [])].some((v) => n.vars?.[v] === REDACTED))
-      return this.settle(ctx, d, "failed", { error: "code_lost" });
+    let secrets: Record<string, string> | undefined;
+    if (["code", ...(hidden ?? [])].some((v) => n.vars?.[v] === REDACTED)) {
+      let waits: Awaited<ReturnType<NotifyService["openWaiting"]>>;
+      try {
+        waits = await this.openWaiting(ctx, d.id);
+      } catch {
+        // The key could not be reached: the letter keeps its place, and the others go on.
+        await this.askAgain(ctx, d, "secret_not_opened");
+        return null;
+      }
+      // Nothing waits: the sender stopped before its code or secret went out, so nothing is sent.
+      if (typeof waits !== "object") return this.settle(ctx, d, "failed", { error: waits });
+      secrets = waits;
+    }
     // A sandbox tenant: recorded and ledgered, never handed to an adapter (R1-D-87).
     if (sandbox) return this.settle(ctx, d, "sandboxed", {});
     const cls = this.o.catalogue.get(n.class_id);
@@ -1213,9 +1327,11 @@ export class NotifyService implements NotifyPort {
         });
       }
     }
+    // Only the call itself sees the secret; what is written down afterwards comes from `n`.
+    const live = secrets ? { ...n, vars: { ...n.vars, ...secrets } } : n;
     for (let attempt = d.attempt; ; attempt++) {
       try {
-        const sent = await this.callChannel(ctx, d, n, cls, address, attempt, name);
+        const sent = await this.callChannel(ctx, d, live, cls, address, attempt, name);
         return this.settle(ctx, d, sent.delivered ? "delivered" : "sent", { attempt, ...sent });
       } catch (e) {
         if (!unknownOutcome(e)) {
@@ -1229,6 +1345,33 @@ export class NotifyService implements NotifyPort {
         return this.hold(ctx, d, n, attempt, codeOf(e));
       }
     }
+  }
+
+  /** The secret that waits for this delivery, opened, or why there is none. */
+  private async openWaiting(
+    ctx: KernelContext,
+    deliveryId: string,
+  ): Promise<Record<string, string> | "code_lost" | "secret_expired"> {
+    const row = await this.o.kernel.read(
+      ctx,
+      async (tx) =>
+        (
+          await tx.query<{ secret_enc: Buffer; secret_key_id: string; expires_at: Date }>(
+            "select secret_enc, secret_key_id, expires_at from notify.waiting_secret where delivery_id = $1",
+            [deliveryId],
+          )
+        ).rows[0],
+    );
+    if (!row) return "code_lost";
+    if (row.expires_at <= this.now()) return "secret_expired";
+    const crypto = this.o.fieldCrypto;
+    if (!crypto) throw new TypeError("a letter with a waiting secret needs the option fieldCrypto");
+    const text = await crypto.decryptFieldText(
+      ctx.tenantId,
+      { enc: new Uint8Array(row.secret_enc), keyId: row.secret_key_id, alg: "aes-256-gcm" },
+      waitingSecret(deliveryId),
+    );
+    return JSON.parse(text) as Record<string, string>;
   }
 
   private async contact(tenantId: string, ref: string, channel: "email" | "sms" | "whatsapp") {
@@ -1663,7 +1806,8 @@ export class NotifyService implements NotifyPort {
       ctx,
       async (tx) => {
         await tx.query(
-          `update notify.delivery set state = $2, attempt = $3, adapter = coalesce($4, adapter),
+          `with gone as (${FORGET_SECRET})
+           update notify.delivery set state = $2, attempt = $3, adapter = coalesce($4, adapter),
                   vendor_ref = coalesce($5, vendor_ref), last_error_code = $6,
                   inbox_item_id = coalesce($7, inbox_item_id),
                   attachments = coalesce($8::jsonb, attachments), updated_at = now()
@@ -1878,7 +2022,8 @@ export class NotifyService implements NotifyPort {
       ctx,
       async (tx) => {
         const r = await tx.query<DeliveryRow>(
-          `update notify.delivery set state = $2, attempt = least(attempt + $3, 3), send_after = now(),
+          `with gone as (${FORGET_SECRET} and $2 = 'failed')
+           update notify.delivery set state = $2, attempt = least(attempt + $3, 3), send_after = now(),
                   last_error_code = $4, updated_at = now()
             where id = $1 and state = 'held' returning *`,
           [
@@ -1951,7 +2096,34 @@ export class NotifyService implements NotifyPort {
       digests.set(k, g);
     }
     for (const g of digests.values()) await this.sendDigest(g);
+    await this.forgetExpired(limit);
     return { delivered, digests: digests.size };
+  }
+
+  /** Secrets that ran out while their letter waited or was held: removed, and the letter ends. */
+  private async forgetExpired(limit: number): Promise<void> {
+    const old = await this.dispatcher.read<{ tenant_id: string; delivery_id: string }>(
+      "notify.waiting_secret",
+      `select tenant_id, delivery_id from notify.waiting_secret
+        where expires_at <= $2 order by expires_at limit $1`,
+      [limit, this.now()],
+    );
+    for (const { tenant_id, delivery_id } of old) {
+      const ctx = serviceContext(tenant_id);
+      const d = await this.o.kernel.read(
+        ctx,
+        async (tx) =>
+          (
+            await tx.query<DeliveryRow>(
+              // One that a worker has right now is that worker's to settle.
+              `select * from notify.delivery where id = $1 and state in ('queued', 'held')
+                 and (claimed_until is null or claimed_until <= now())`,
+              [delivery_id],
+            )
+          ).rows[0],
+      );
+      if (d) await this.settle(ctx, d, "failed", { error: "secret_expired" });
+    }
   }
 
   /** One digest message per recipient and channel (IPB-07-25), then the entries are marked sent. */

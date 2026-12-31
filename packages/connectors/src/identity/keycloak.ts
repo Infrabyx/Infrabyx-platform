@@ -65,6 +65,7 @@ import {
   type StaffClaimOptions,
   namesOf,
 } from "./common.js";
+import { callName, keycloakHint } from "./error-text.js";
 
 const nameOf = (u: KcUser): string | undefined =>
   (u.attributes?.display_name?.[0] ?? u.firstName ?? "").trim() || undefined;
@@ -919,27 +920,6 @@ export function keycloakPersonName(displayName: string): string {
   return displayName.replace(PERSON_NAME_PROHIBITED, " ").replace(/\s+/g, " ").trim();
 }
 
-/**
- * The admin API's validation hint on a 4xx: its `field` and `errorMessage` (user profile), or its
- * `error_description` (password policy); never the body itself.
- */
-function validation(r: EgressResponse): string {
-  if (r.status < 400 || r.status >= 500 || !r.body.byteLength) return "";
-  try {
-    const b = r.json<{ field?: unknown; errorMessage?: unknown; error_description?: unknown }>();
-    const msg =
-      typeof b.errorMessage === "string"
-        ? b.errorMessage
-        : typeof b.error_description === "string"
-          ? b.error_description
-          : "";
-    if (!msg) return "";
-    return typeof b.field === "string" ? ` (${b.field}: ${msg})` : ` (${msg})`;
-  } catch {
-    return "";
-  }
-}
-
 export class KeycloakIdentity implements IdentityPort {
   readonly descriptor: AdapterDescriptor = {
     port: "IDENTITY",
@@ -1039,7 +1019,7 @@ export class KeycloakIdentity implements IdentityPort {
           detail: "the user or link already exists",
           meta: { status: 409, definite: true },
         });
-      this.fail(r.status, `${method} ${path.split("/").slice(0, 2).join("/")}`, validation(r));
+      this.fail(r.status, callName(method, path, 1), keycloakHint(r));
     }
     return {
       status: r.status,
@@ -1051,7 +1031,7 @@ export class KeycloakIdentity implements IdentityPort {
   private notFound(path: string): never {
     throw new PortError("IPB-PORT-001", "IDENTITY", {
       adapter: "keycloak",
-      detail: `not found: ${path.split("/").slice(0, 2).join("/")}`,
+      detail: callName("not found:", path, 1),
       meta: { status: 404, reason: "not_found", definite: true },
     });
   }
@@ -2167,8 +2147,7 @@ export class KeycloakIdentity implements IdentityPort {
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      if (r.status >= 300)
-        fail(r.status, `${method} /admin/realms${path.split("/").slice(0, 3).join("/")}`);
+      if (r.status >= 300) fail(r.status, callName(method, `/admin/realms${path}`, 4));
       return (r.body.byteLength ? r.json<T>() : undefined) as T;
     };
     const realm = o.spec.realm;

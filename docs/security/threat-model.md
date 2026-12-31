@@ -4683,6 +4683,15 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (another letter is printed than was approved):** the document is given only while it has the SHA-256 of the request.
 - **I (addresses of people in a list):** the list is for the people of the tenant who post letters: the product guards the page. A document and its scans of two tenants are refused.
 
+### 3.450 A secret in a letter that waits, and what an identity error says (`notify`, `connectors`; LDC-97; R1-D-799)
+
+- **I (a link or code is read in the database, a copy of it or an export):** it waits only in `notify.waiting_secret`, sealed under the tenant's key and bound to its delivery, so it cannot be opened for another letter or tenant. The read-only role has no right to the table, and the dispatcher's own role sees no sealed value.
+- **I (it stays after it was used):** the statement that settles the delivery removes it, and every run of the dispatcher removes what has run out. Copies of the database made in between hold the sealed value; the key is not in them.
+- **I (it gets out on the way):** the ledger, the held item, the product's last question and the notice about a refused template are made from the notification, which holds `[redacted]`.
+- **T (a link that has run out is sent):** the end is checked before the sealed value is opened.
+- **D (the key service is down, or a worker has no key):** the letter waits five minutes at a time, the others go on, and the secret is not lost.
+- **I (an address in an error text or a log):** the sentence is made of the path without its query. Zitadel's answer is reduced to its error id. **Accepted:** the id of an account stays in some sentences; it says nothing outside the identity provider.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

@@ -54,6 +54,7 @@ import {
   type StaffClaimOptions,
   namesOf,
 } from "./common.js";
+import { callName, zitadelErrorId } from "./error-text.js";
 
 type Egress = ReturnType<typeof createEgress>;
 
@@ -335,7 +336,7 @@ export class ZitadelIdentity implements IdentityPort {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (r.status >= 300) this.fail(r.status, `${method} ${path.split("/").slice(0, 4).join("/")}`);
+    if (r.status >= 300) this.fail(r.status, callName(method, path, 3));
     return (r.body.byteLength ? r.json<T>() : {}) as T;
   }
 
@@ -1113,13 +1114,13 @@ export class ZitadelIdentity implements IdentityPort {
           }
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel",
-            detail: `${method} ${path} failed: ${(e as Error).message} ${lastError}`,
+            detail: `${callName(method, path, 6)} failed: ${(e as Error).message} ${lastError}`,
           });
         }
         if (r.status >= 300)
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel",
-            detail: `${method} ${path} answered ${r.status}: ${r.text().slice(0, 300)}`,
+            detail: `${callName(method, path, 6)} answered ${r.status}${zitadelErrorId(r)}`,
           });
         return (r.body.byteLength ? r.json<T>() : {}) as T;
       }

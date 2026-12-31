@@ -79,7 +79,8 @@ export const NotificationClass = z
     variables: z.array(VarName).max(50).optional(),
     /**
      * The variables whose value is a secret, such as a link that opens a letter (PR-LD-65). The class
-     * then goes out only through `NotifyService.sendSecretTo`, which keeps none of them.
+     * then goes out only through `NotifyService.sendSecretTo`, which keeps none of them, or
+     * `enqueueSecretTo`, which keeps them sealed until the message is settled (LDC-97).
      */
     secret_variables: z.array(VarName).min(1).max(5).optional(),
     /**
@@ -564,7 +565,7 @@ export class SealedAddress {
 /** What became of a message with a secret; `reason` when it was not sent (PR-LD-65). */
 export interface SecretMessageResult {
   state: DeliveryState;
-  /** `no_address`, `suppressed`, or the code of the error. */
+  /** `no_address`, `suppressed`, `secret_expired`, or the code of the error. */
   reason?: string;
 }
 
