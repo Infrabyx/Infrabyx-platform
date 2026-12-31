@@ -65,3 +65,10 @@ entries:
     review_by: 2027-12-29
     status: published
     visibility: public
+  - key: hlp.int.payouts
+    term: "Difference with the bank statement"
+    plain: "Each day the payouts are compared with the bank statement. Look at the payment in both places first. Then choose what it was. If somebody was paid twice, stop the payouts and tell your administrator before you close it."
+    effective_date: 2026-12-30
+    review_by: 2027-12-30
+    status: published
+    visibility: public

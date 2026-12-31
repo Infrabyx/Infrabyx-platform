@@ -74,6 +74,7 @@ export * from "./components/changes.js";
 export * from "./components/incidents.js";
 export * from "./components/factor-desk.js";
 export * from "./components/connections.js";
+export * from "./components/payouts.js";
 export * from "./components/notifications.js";
 export * from "./components/arrange.js";
 export * from "./components/settings-core.js";

@@ -10306,7 +10306,7 @@ identity.accountErasure({
 - **Call `payout` outside of any `kernel.ambient`.** Inside one it is refused: a rollback would take back the record of a payment that has left.
 - **Notices:** answer 401 to `IPB-API-018` and 200 to everything else that was signed, also to `ignored_event` and `not_found`. Cashfree switches an address off that does not.
 - **`balance` is refused** (`capabilities.balance: "unsupported"`).
-- Limits, the waiting time after a changed account and the stop are step 2 (§7qh); the daily comparison is step 3 (§7qi). The screens follow.
+- Limits, the waiting time after a changed account and the stop are step 2 (§7qh); the daily comparison is step 3 (§7qi); the screens are step 4 (§7qj).
 
 ## 7qh. Bank payouts: limits, the checked receiver, the stop (minors of `connectors`, `config`, `testing`; R1-D-783). Off: no money moves
 
@@ -10348,6 +10348,20 @@ Step 3 of the same plan. `PayoutComparison` of `@infrabyx/connectors/payouts` fi
 - **Tell somebody when `lastDay()` stands still,** and when `unanswered` stays high for days: the vendor is silent. Its last answers count until then.
 - **A payout is asked for during 30 days,** and longer while it is not over. One of which the vendor shows nothing, or something else, is let go when a person has closed its differences. A return that the vendor reports later than that is seen by its credit; when no money comes either, only the vendor's notice tells it.
 - **Use the account for payouts only.**
+
+## 7qj. Bank payouts: the screens (minors of `ui`, `hlp`; R1-D-785). Off: no money moves
+
+Step 4 of the same plan. Server components without a script, in English and Hindi (the Hindi is a draft). They show what your service decides; every rule stays in the adapter, the approvals engine and the database.
+
+- **`PayoutsPage`:** the list, the stop button, whether payouts are stopped, and how far the comparison came. Pass `stop` and `askRelease` only to people who may use them, and `comparisonLate` when `lastDay()` stands still.
+- **`PayoutPage`:** one payout. Pass `approve` and `decline` only to a person who may approve. Who asked, and who approved already (`approvedBy`), sees no button: use the same kind of id in `askedBy`, `approvedBy` and `viewerId`. Show the end of the receiver's account only.
+- **`PayoutReleasePage`:** another person releases a stop.
+- **`PayoutDifferencesPage` and `PayoutDifferencePage`:** what the comparison found. `payoutClosingFrom` reads the form.
+- **`payoutViewState(…)` gives the state to show.** Only `settled` is "Paid". What is not known is "Unclear", never "Not paid" and never "not sent yet". So give it all it asks for:
+  - `sent`: whether the payout may have left. When you cannot tell, it is true.
+  - `unresolved`: the last call ended in an `IPB-PORT-002` that is not `definite`, with no final answer before it, or with the reason `payout_mismatch` or `seen_before`.
+  - `difference`: `open()` has a difference of this payout. Give its page as `differenceHref`.
+- **Approve with the approvals engine, as for every other request (R3).** The button posts; your handler asks the engine, which checks the person again.
 
 - Limits, the waiting time after a changed account, the daily comparison and the screen are steps 2 to 4.
 
