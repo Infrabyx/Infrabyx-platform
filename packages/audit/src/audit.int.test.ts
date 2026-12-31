@@ -371,9 +371,9 @@ describe("an outside reader and the ledger (PR-FBX-2004, R1-D-823)", () => {
     await expect(lines(id, "resource_id, ua_hash")).rejects.toThrow(/permission denied/);
     const reads = new ExternalReads({ kernel, audit: sink });
     const as = externalContext("tnt_led", "ext_led", id);
-    await expect(reads.read(as, "audit.capture", "select tenant_id from audit.capture")).rejects.toThrow(
-      /permission denied/,
-    );
+    await expect(
+      reads.read(as, "audit.capture", "select tenant_id from audit.capture"),
+    ).rejects.toThrow(/permission denied/);
     const all = await reads.read<{ tenant_id: string }>(
       as,
       "audit.ledger",
