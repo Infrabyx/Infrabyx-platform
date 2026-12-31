@@ -534,6 +534,80 @@ describe("@IPB-01-15 PAYMENTS hermetic leg: cashfree (stub, sandbox)", () => {
     }
   });
 
+  // The bodies are those of Cashfree's page "Dispute Webhooks", version 2023-08-01.
+  it("a bank asks a payment back: a message with the last day, and nothing about the payer (PR-EQ-1007)", async () => {
+    const p = cashfree();
+    const key = new SecretKey("cf-secret", "hmac-sha-256", new TextEncoder().encode(cf.secret));
+    const tell = async (type: string, dispute: Record<string, unknown>) => {
+      const body = Buffer.from(
+        JSON.stringify({
+          data: {
+            dispute: {
+              dispute_id: "433475258",
+              dispute_type: "DISPUTE",
+              reason_code: "1402",
+              reason_description: "Duplicate Processing",
+              dispute_amount: 3,
+              respond_by: "2023-06-18T23:59:59+05:30",
+              cf_dispute_remarks: "free text",
+              dispute_action_on: "MERCHANT",
+              ...dispute,
+            },
+            order_details: {
+              order_id: "order_1",
+              order_amount: 30,
+              order_currency: "INR",
+              cf_payment_id: 885473311,
+              payment_amount: 30,
+              payment_currency: "INR",
+            },
+            customer_details: {
+              customer_name: "A Payer",
+              customer_phone: "8000000000",
+              customer_email: "payer@example.com",
+            },
+          },
+          event_time: "2023-06-15T21:50:04+05:30",
+          type,
+        }),
+      );
+      const at = String(Math.floor(Date.now() / 1000));
+      const [event] = await p.verifyWebhook(body, {
+        "x-webhook-timestamp": at,
+        "x-webhook-signature": b64(hmacSha256(key, Buffer.concat([Buffer.from(at), body]))),
+      });
+      return event!;
+    };
+    const made = await tell("DISPUTE_CREATED", { dispute_status: "DISPUTE_CREATED" });
+    expect(made).toEqual({
+      vendorEventId: made.vendorEventId,
+      type: "payment.disputed",
+      orderId: "order_1",
+      paymentId: "885473311",
+      amountMinor: 300,
+      dispute: {
+        disputeId: "433475258",
+        state: "action_required",
+        respondBy: "2023-06-18T18:29:59.000Z",
+        reasonCode: "1402",
+      },
+      at: "2023-06-15T16:20:04.000Z",
+    });
+    for (const [type, dispute_status, state] of [
+      ["DISPUTE_UPDATED", "PRE_ARBITRATION_CREATED", "action_required"],
+      ["DISPUTE_UPDATED", "CHARGEBACK_INSUFFICIENT_EVIDENCE", "action_required"],
+      ["DISPUTE_UPDATED", "CHARGEBACK_DOCS_RECEIVED", "under_review"],
+      ["DISPUTE_UPDATED", "SOMETHING_NEW", "unknown"],
+      ["DISPUTE_CLOSED", "CHARGEBACK_MERCHANT_WON", "won"],
+      ["DISPUTE_CLOSED", "DISPUTE_MERCHANT_LOST", "lost"],
+      ["DISPUTE_CLOSED", "DISPUTE_MERCHANT_ACCEPTED", "accepted"],
+    ] as const)
+      expect((await tell(type, { dispute_status })).dispute?.state, dispute_status).toBe(state);
+    const foreign = await tell("DISPUTE_CREATED", { dispute_amount_currency: "USD" });
+    expect(foreign).toMatchObject({ type: "payment.disputed", dispute: { state: "unknown" } });
+    expect(foreign.amountMinor).toBeUndefined();
+  });
+
   it("webhooks outside ±5 minutes are refused", async () => {
     const p = cashfree();
     const w = cfHarness.captured("ipb_x", 100, "e1");

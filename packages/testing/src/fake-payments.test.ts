@@ -137,6 +137,34 @@ describe("PR-EQ-1004 and PR-EQ-1007 (1): numbers, an earlier payment, and what w
     expect(() => p.remember({ ...old, paymentId: "x", refundedMinor: 10_001 })).toThrow();
   });
 
+  it("a bank asks a payment back: the signed message, one id through its states, no more than was paid", async () => {
+    const p = new FakePayments({ seed: "s", now: () => Date.parse("2026-12-31T06:00:00Z") });
+    const { orderId } = await p.createOrder({ ...spec, amountMinor: 10_000 }, "k");
+    const { paymentId } = p.pay(orderId);
+    const asked = p.dispute(paymentId, { amountMinor: 4_000 });
+    expect(await p.verifyWebhook(asked.body, asked.headers)).toEqual([
+      {
+        vendorEventId: "evt_fake_s_2",
+        type: "payment.disputed",
+        orderId,
+        paymentId,
+        amountMinor: 4_000,
+        dispute: {
+          disputeId: "disp_fake_s_2",
+          state: "action_required",
+          respondBy: "2027-01-03T06:00:00.000Z",
+        },
+        at: "2026-12-31T06:00:00.000Z",
+      },
+    ]);
+    const lost = p.dispute(paymentId, { disputeId: asked.disputeId, state: "lost" });
+    const [event] = await p.verifyWebhook(lost.body, lost.headers);
+    expect(event?.dispute).toMatchObject({ disputeId: asked.disputeId, state: "lost" });
+    expect(event?.vendorEventId).toBe("evt_fake_s_3");
+    expect(() => p.dispute(paymentId, { amountMinor: 10_001 })).toThrow(/amount of the payment/);
+    expect(() => p.dispute("pay_none")).toThrow();
+  });
+
   it("answers the entries of a day with the fee and the tax, each payment and refund once", async () => {
     const p = new FakePayments({ seed: "s" });
     const { orderId } = await p.createOrder({ ...spec, amountMinor: 99_999 }, "k");
