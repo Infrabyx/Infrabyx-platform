@@ -2,15 +2,21 @@
 // bundle would, so the search filters as the person types.
 import { hydrateRoot } from "react-dom/client";
 import { SettingsTestPage } from "./settings-page-fixture.js";
+import { Ready } from "./ready.js";
 
 const root = document.getElementById("root")!;
 const view = (document.documentElement.dataset["view"] ?? "home") as "home" | "section";
 (window as unknown as { hydrated: Promise<void> }).hydrated = new Promise((resolve) => {
-  hydrateRoot(root, <SettingsTestPage view={view} />, {
-    onRecoverableError: (e) => {
-      (window as unknown as { hydrationErrors: string[] }).hydrationErrors ??= [];
-      (window as unknown as { hydrationErrors: string[] }).hydrationErrors.push(String(e));
+  hydrateRoot(
+    root,
+    <Ready done={resolve}>
+      <SettingsTestPage view={view} />
+    </Ready>,
+    {
+      onRecoverableError: (e) => {
+        (window as unknown as { hydrationErrors: string[] }).hydrationErrors ??= [];
+        (window as unknown as { hydrationErrors: string[] }).hydrationErrors.push(String(e));
+      },
     },
-  });
-  requestAnimationFrame(() => setTimeout(resolve, 0));
+  );
 });

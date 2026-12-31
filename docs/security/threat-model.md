@@ -4726,6 +4726,17 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **R (the last day passes unseen):** the message has that day; the product makes a task of it. The guide says so.
 - **Left:** if the product is not subscribed to these events at the provider, nothing arrives.
 
+### 3.456 The clean-up of messages and sent envelopes (`tenancy`, `notify`; PR-UDF-179; R1-D-806). Off
+
+- **I (telephone numbers and words of messages pile up for ever):** the reason for it. Until it is on, they stay.
+- **T, D (the app deletes messages that are still needed):** the app has the right to delete in these tables now. A rule of PostgreSQL lets go only what is older than the days of the tenant's report and 30 more, 72 hours after that report. The days are 365 at least, and the time of the report is the database's own. Without a report nothing goes. A trigger keeps the times that count: the moment of sending is the database's own, and no change makes a message older.
+- **I (a file that a person sent with a reply stays behind and nobody can find it):** the product deletes it through `removeFiles` before the message goes. Without that function the message stays.
+- **D (the clean-up holds the lock of the erasures for long):** each batch is short, with an index for every look; 40,000 messages took 7 seconds in a test.
+- **E (one person shortens the days):** the setting needs two people, and the code has to say the same. Other days begin with a new count and 72 hours.
+- **R (nobody knows what went):** one line in the ledger for each batch, and one for the count before.
+- **T (a hold that is placed while a batch runs):** both take one lock. A product that places a hold without `lockErasures` can be passed; the guide says so.
+- **Left:** code of the product that writes SQL of its own can delete what is due already without asking for holds. It is a year old at least, and the switch does not stop that code. The job itself always asks.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

@@ -26,6 +26,7 @@ export * from "./elevation.js";
 export * from "./hardware-passkey.js";
 export * from "./fresh-proof.js";
 export * from "./erasure/index.js";
+export * from "./cleanup.js";
 export * from "./staff-keys.js";
 export * from "./staff-register.js";
 export * from "./staff-access-readiness.js";

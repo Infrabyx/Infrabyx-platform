@@ -4,6 +4,7 @@ import { useState } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { FilterBarNavigate } from "../components/live-search-client.js";
 import { FinderTestPage, ListTestPage } from "./live-search-page.js";
+import { Ready } from "./ready.js";
 
 const root = document.getElementById("root")!;
 const live = root.dataset["live"] === "1";
@@ -29,11 +30,14 @@ function Finder() {
 }
 
 (window as unknown as { hydrated: Promise<void> }).hydrated = new Promise((resolve) => {
-  hydrateRoot(root, location.pathname === "/settings" ? <Finder /> : <List />, {
-    onRecoverableError: (e) => {
-      (window as unknown as { hydrationErrors: string[] }).hydrationErrors ??= [];
-      (window as unknown as { hydrationErrors: string[] }).hydrationErrors.push(String(e));
+  hydrateRoot(
+    root,
+    <Ready done={resolve}>{location.pathname === "/settings" ? <Finder /> : <List />}</Ready>,
+    {
+      onRecoverableError: (e) => {
+        (window as unknown as { hydrationErrors: string[] }).hydrationErrors ??= [];
+        (window as unknown as { hydrationErrors: string[] }).hydrationErrors.push(String(e));
+      },
     },
-  });
-  requestAnimationFrame(() => setTimeout(resolve, 0));
+  );
 });
