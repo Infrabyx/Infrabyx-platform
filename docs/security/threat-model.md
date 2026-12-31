@@ -4692,6 +4692,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (the key service is down, or a worker has no key):** the letter waits five minutes at a time, the others go on, and the secret is not lost.
 - **I (an address in an error text or a log):** the sentence is made of the path without its query. Zitadel's answer is reduced to its error id. **Accepted:** the id of an account stays in some sentences; it says nothing outside the identity provider.
 
+### 3.451 The virus scanner in the cluster (`infra/helm/infrabyx-app`, kind `scanner`; PR-LD-73; R1-D-800)
+
+- **S, I (anybody in the cluster sends files or stops `clamd`):** it speaks plain TCP and has no sign-in, so the chart does not render until the pods that may ask are named; all others are refused by the network rule.
+- **T (false signatures):** ClamAV signs its sets, and `freshclam` tests a new one before it is taken. `clamd` can read them and never write them.
+- **E (a crafted file takes over the scanner):** no secret, token or variable is in the pod; it runs without root and without capabilities on a read-only disk, and it reaches only DNS and the place of the signatures. **Accepted:** with ClamAV's own servers that is port 443 to anywhere, because a network rule cannot name a host; a mirror of your own closes it.
+- **D (signatures get old, or `clamd` is down):** the adapter answers `ERROR` and the file stays closed. Two pods in prod.
+- **I (a scanned file stays behind):** it goes through the pod's own `/tmp`, which ends with the pod.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

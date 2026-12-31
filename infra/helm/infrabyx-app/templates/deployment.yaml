@@ -1,4 +1,5 @@
 {{- include "infrabyx-app.validate" . -}}
+{{- if not (include "infrabyx-app.scanner" .) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -79,3 +80,4 @@ spec:
             {{- include "infrabyx-app.mounts" . | nindent 12 }}
       volumes:
         {{- include "infrabyx-app.volumes" . | nindent 8 }}
+{{- end }}

@@ -10776,3 +10776,17 @@ await kernel.mutate(
 - **To move a class over,** name the secret in `secret_variables` and change the call in the same release: from then on `send` and `enqueue` refuse that class. Let the letters that wait go out first; one that was written the old way is still sent.
 
 **LDC-98:** `TEST_IMAGES.keycloak` is 26.8.4-2 since `testing` 1.88.0 (run 882). Install it and take your own digest out.
+
+## 7qu. The virus scanner in the shared chart, and `openpgp` kept out (PR-LD-73, PR-OH-54; R1-D-800)
+
+No package and no migration: this is the chart `infra/helm/infrabyx-app` 0.2.0. Nothing changes for your other values files.
+
+**1. The scanner beside your apps.** Copy `infra/helm/infrabyx-app/ci/scanner-prod-values.yaml` to `infra/helm/scanner/values.<env>.yaml` (a new product has it from the scaffold) and set:
+
+- **`image`:** ClamAV's `clamav/clamav-debian` 1.5.x, copied to your registry, by digest.
+- **`networkPolicy.ingressFrom`:** the pods that ask for a scan and no others. `clamd` has no sign-in.
+- **`networkPolicy.egressTo`:** where the signatures come from: your own mirror (`scanner.signatures.mirror`), or port 443 for ClamAV's servers.
+
+Then give the adapter of §7bl its address, `<release>-scanner`, port 3310, and let the pods that ask reach it in their own `egressTo`. **`int.av.clamav.enabled` stays off until you turn it on.** Watch `health()`: `degraded` means that the signatures are too old, and then every scan is an error and no file passes. All values: `infra/helm/README.md`.
+
+**2. `openpgp` is there and you do not use it?** Put the `packageExtensions` lines of §7mi ("Keep the packages out") into `pnpm-workspace.yaml` and take an override of your own such as `"@infrabyx/connectors>openpgp": "-"` out; both keep it away, one is enough. Your licence check stays as it is.

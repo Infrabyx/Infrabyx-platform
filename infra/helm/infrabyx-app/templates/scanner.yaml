@@ -1,0 +1,151 @@
+{{/*
+The virus scanner of the AV port (IPB-02-44; LawDocs PR-LD-73): clamd on port 3310, and beside it
+freshclam, which renews the signatures and tells clamd. It holds no secret, no token and no file:
+what is scanned passes through /tmp, which is gone with the pod. The signatures of the image are
+copied first, so that a pod starts without the network and asks only for what is newer.
+*/}}
+{{- if include "infrabyx-app.scanner" . }}
+{{- $s := .Values.scanner }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "infrabyx-app.name" . }}
+  labels:
+    {{- include "infrabyx-app.labels" . | nindent 4 }}
+data:
+  clamd.conf: |
+    Foreground yes
+    DatabaseDirectory /var/lib/clamav
+    TemporaryDirectory /tmp
+    TCPSocket 3310
+    TCPAddr 0.0.0.0
+    StreamMaxLength {{ $s.maxFileMiB }}M
+    SelfCheck 600
+  freshclam.conf: |
+    Foreground yes
+    DatabaseDirectory /var/lib/clamav
+    Checks {{ $s.signatures.checksPerDay }}
+    NotifyClamd /etc/infrabyx/scanner/clamd.conf
+    {{- if $s.signatures.mirror }}
+    PrivateMirror {{ $s.signatures.mirror }}
+    {{- else }}
+    DatabaseMirror database.clamav.net
+    {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "infrabyx-app.name" . }}
+  labels:
+    {{- include "infrabyx-app.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.replicas }}
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      {{- include "infrabyx-app.selector" . | nindent 6 }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  template:
+    metadata:
+      labels:
+        {{- include "infrabyx-app.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ toJson $s | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "infrabyx-app.name" . }}
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {{- include "infrabyx-app.podSecurity" . | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              {{- include "infrabyx-app.selector" . | nindent 14 }}
+      initContainers:
+        - name: first-signatures
+          image: {{ include "infrabyx-app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["sh", "-c", "cp /var/lib/clamav/*.c?d* /signatures/"]
+          securityContext:
+            {{- include "infrabyx-app.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml $s.signatures.resources | nindent 12 }}
+          volumeMounts:
+            - { name: signatures, mountPath: /signatures }
+      containers:
+        - name: clamd
+          image: {{ include "infrabyx-app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["clamd", "--config-file=/etc/infrabyx/scanner/clamd.conf"]
+          ports:
+            - name: clamd
+              containerPort: 3310
+              protocol: TCP
+          securityContext:
+            {{- include "infrabyx-app.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml $s.resources | nindent 12 }}
+          startupProbe:
+            exec: { command: ["clamdcheck.sh"] }
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            exec: { command: ["clamdcheck.sh"] }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec: { command: ["clamdcheck.sh"] }
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: signatures, mountPath: /var/lib/clamav, readOnly: true }
+            - { name: config, mountPath: /etc/infrabyx/scanner, readOnly: true }
+        - name: freshclam
+          image: {{ include "infrabyx-app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["freshclam", "--daemon", "--foreground", "--stdout", "--config-file=/etc/infrabyx/scanner/freshclam.conf"]
+          securityContext:
+            {{- include "infrabyx-app.containerSecurity" . | nindent 12 }}
+          resources:
+            {{- toYaml $s.signatures.resources | nindent 12 }}
+          # Whether the signatures are new enough is for the AV adapter: after 48 hours it scans nothing.
+          readinessProbe:
+            exec: { command: ["sh", "-c", "ls /var/lib/clamav/daily.c?d"] }
+            periodSeconds: 60
+          livenessProbe:
+            exec: { command: ["sh", "-c", "ls /var/lib/clamav/daily.c?d"] }
+            periodSeconds: 60
+          volumeMounts:
+            - { name: tmp-freshclam, mountPath: /tmp }
+            - { name: signatures, mountPath: /var/lib/clamav }
+            - { name: config, mountPath: /etc/infrabyx/scanner, readOnly: true }
+      volumes:
+        - name: tmp
+          emptyDir: { sizeLimit: 2Gi }
+        - name: tmp-freshclam
+          emptyDir: { sizeLimit: 1Gi }
+        - name: signatures
+          emptyDir: { sizeLimit: 2Gi }
+        - name: config
+          configMap:
+            name: {{ include "infrabyx-app.name" . }}
+{{- end }}

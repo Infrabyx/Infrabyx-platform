@@ -10,8 +10,15 @@ spec:
   selector:
     {{- include "infrabyx-app.selector" . | nindent 4 }}
   ports:
+    {{- if include "infrabyx-app.scanner" . }}
+    - name: clamd
+      port: 3310
+      targetPort: clamd
+      protocol: TCP
+    {{- else }}
     - name: http
       port: 80
       targetPort: http
       protocol: TCP
+    {{- end }}
 {{- end }}

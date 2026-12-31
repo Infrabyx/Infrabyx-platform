@@ -115,6 +115,7 @@ describe("scaffold-product", () => {
     for (const line of [".cerbos/", "*.local", "SEED_CREDENTIALS.md", ".env.*", "!.env.example"])
       expect(ignore.split("\n")).toContain(line);
     expect(existsSync(join(out, "infra/helm/api/values.prod.yaml"))).toBe(true);
+    expect(existsSync(join(out, "infra/helm/scanner/values.prod.yaml"))).toBe(true);
     for (const env of ["dev", "staging", "prod"])
       expect(read(`infra/terraform/envs/udf/${env}/main.tf`)).toContain(
         `git::https://github.com/Infrabyx/Infrabyx-platform.git//infra/terraform/modules/aws/platform?ref=${platformCommit()}"`,

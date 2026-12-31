@@ -8,7 +8,7 @@ image:
   pullPolicy: IfNotPresent
 
 app:
-  # api | worker | web | public | console
+  # api | worker | web | public | console, or scanner: the virus scanner (ClamAV) beside the apps
   kind: ""
   port: 3000
   # Extra arguments after the image entrypoint (for example the worker entrypoint).
@@ -40,6 +40,22 @@ replicas: 1
 resources:
   requests: { cpu: 100m, memory: 256Mi }
   limits: { memory: 512Mi }
+
+# Only for app.kind scanner (IPB-02-44): clamd on port 3310 and freshclam, which renews its signatures.
+scanner:
+  resources:
+    requests: { cpu: 250m, memory: 1536Mi }
+    # clamd holds two sets of signatures for a moment when it takes over a new one.
+    limits: { memory: 3Gi }
+  # clamd's StreamMaxLength; at least the `maxBytes` of the AV adapter (25 MiB).
+  maxFileMiB: 25
+  signatures:
+    # Your own mirror (http or https); empty: ClamAV's own servers.
+    mirror: ""
+    checksPerDay: 6
+    resources:
+      requests: { cpu: 50m, memory: 256Mi }
+      limits: { memory: 1Gi }
 
 autoscaling:
   enabled: false

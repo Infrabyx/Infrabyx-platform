@@ -1,0 +1,23 @@
+# Virus scanner in prod: ClamAV's own image from your registry, reached by the API and the worker only.
+image:
+  {
+    repository: registry.example.test/clamav/clamav-debian,
+    digest: "sha256:0000000000000000000000000000000000000000000000000000000000000001",
+  }
+app: { kind: scanner }
+env: { name: prod }
+replicas: 2
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - podSelector:
+        matchExpressions:
+          - { key: app.kubernetes.io/component, operator: In, values: [api, worker] }
+  # Where the signatures come from: your own mirror, or the internet on port 443 for ClamAV's servers.
+  egressTo:
+    - to:
+        - ipBlock: { cidr: 10.0.0.0/16 }
+      ports:
+        - { port: 443, protocol: TCP }
+scanner:
+  signatures: { mirror: "https://clamav-mirror.example.test" }
