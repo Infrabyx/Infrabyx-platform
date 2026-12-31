@@ -1,6 +1,6 @@
 # Three requests of Udofin: what may go, and when
 
-31 December 2026. PR-UDF-178, PR-UDF-179 and PR-UDF-180, received from the owner on this day. All three are built off. They delete data, so each needs the owner's own yes before it is turned on. The points that are the owner's are in OWNER-QUESTIONS #420, each with a recommendation.
+31 December 2026. PR-UDF-178, PR-UDF-179 and PR-UDF-180, received from the owner on this day. All three are built off. They delete data, so each needs the owner's own yes before it is turned on. The owner said yes to PR-UDF-179 and PR-UDF-180 on 31 December 2026 (R1-D-809). The plan of PR-UDF-178 has the owner's yes too (R1-D-812); nothing of it is built now, and a product whose law asks for more than eight years sets the longer time.
 
 | Request    | What it is                                                          | State                                                     |
 | ---------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -19,7 +19,7 @@
    - **the client's written yes:** the key of the stored file, its SHA-256 and its date. The file is of the class `REGULATED`, so it stays longer than the workspace;
    - **the exit is complete:** a check of the product, `exitComplete`, that answers `clear`. It is asked again at every step and before every batch;
    - **no hold and no open request:** the three checks that every erasure has.
-3. One person asks, two others approve. None of them is among those who changed the switch. Each uses the hardware passkey. In all, three people of the product's staff.
+3. One person asks, two others approve ("always two people", the owner). None of them is among those who changed the switch. Each uses the hardware passkey. In all, three people of the product's staff.
 4. The waits stay: seven days before the closing, and 30 days between the closing and the purge. In both, one owner of the workspace or one security officer of the platform cancels it alone.
 5. It has a decision of its own in `trust.erasure.decisions`, as PR-LD-75 has. The decision for the ordinary way does not open this one.
 

@@ -10901,3 +10901,11 @@ await new OutboxCleanup({ ...o, keepDays: 365 }).sweep(); // @infrabyx/tenancy
 - **If something fails,** `sweep` does the rest first and then throws `CleanupFailed`; `result` has the counts.
 - **`ProvisioningRequested` stays in the outbox:** it is the only record that a request id was used.
 - **What to back up first:** nothing for the migrations. Before you turn it on, one full backup.
+
+## 7ra. Two waivers go on until 31 March 2027: copy `trivyignore.yaml` again (R1-D-810)
+
+No package, no migration, no setting.
+
+- **You must before 15 January:** copy `infra/docker/trivyignore.yaml` into your image scan, or move the date in your own list. CVE-2026-91403 (Java in the Keycloak base) and CVE-2026-146838 (glibc in Debian 12) end on **31 March 2027** now. Otherwise your scan turns red on 15 January. A waiver of your own with another end needs the owner's word.
+- **Why they stay:** nobody has published a fix that the scanner accepts. The part of glibc that is meant is not in the images, and Keycloak's image has Red Hat's list of trusted certificates with the fix.
+- **You can skip:** looking for the fix. The platform looks every week and tells you when a waiver can go.

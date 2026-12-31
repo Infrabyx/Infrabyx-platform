@@ -30,10 +30,10 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 **Cleared on 28 Nov 2026 (R1-D-319; guide §7fj):** CVE-2026-124851 (`libzstd1`), CVE-2025-6020 (pam) and CVE-2026-109518 (apt). Debian 12's fixed packages are installed, pinned exactly, in every runtime stage by `infra/docker/debian-fixes.sh`, and their waivers are gone. Products copy the script and drop the same three waivers. `refuseZstdBodies` and `refuseZstdFetch` stay, because Node.js 24.22.1's bundled zstd 1.5.7 is still affected.
 
-| Finding                        | Where                   | Expires                                                             | Review                                                                                            | Decision           |
-| ------------------------------ | ----------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------ |
-| CVE-2026-91403 (accepted risk) | Keycloak base (OpenJDK) | 2027-01-15 (owner #253 (a))                                         | every re-scan; 15 Dec done: no broker (R1-D-402)                                                  | R1-D-109, R1-D-402 |
-| CVE-2026-146838                | Debian 12 base (glibc)  | the earlier of Debian's fixed package or 2027-01-15 (owner, 19 Dec) | weekly with CVE-2026-76844; removed the day Debian publishes a fix; not renewed without the owner | R1-D-502           |
+| Finding                        | Where                   | Expires                                                          | Review                                                                                    | Decision                     |
+| ------------------------------ | ----------------------- | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- | ---------------------------- |
+| CVE-2026-91403 (accepted risk) | Keycloak base (OpenJDK) | 2027-03-31 (owner #421)                                          | weekly; the owner hears by 25 March if there is no fix                                    | R1-D-109, R1-D-402, R1-D-810 |
+| CVE-2026-146838                | Debian 12 base (glibc)  | the earlier of Debian's fixed package or 2027-03-31 (owner #421) | weekly; removed when Debian publishes a fix; the owner hears by 25 March if there is none | R1-D-502, R1-D-810           |
 
 ## Wave 13 gate (16 Nov, #252)
 
@@ -74,9 +74,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Payout answers** (R1-D-803; guide §7qx; threat model 3.454; migrations `config/0019`, `connectors/0035`): two people release `kill.payouts`; a payout's record is kept 10 years. Ceilings stay zero.
 - **PR-EQ-1007 (2)** (R1-D-804; guide §7qy; threat model 3.455): a message when a bank asks a payment back, from Cashfree and Razorpay. A person answers on the provider's page. No migration.
 - **The spec points** (R1-D-805; PR-114 to PR-117): one proposal with old and new words, `docs/phases/R1-spec-points-proposal.md`. Text only; the first three points wait for the owner's yes. The name of the sample is approved (R1-D-811).
-- **The three waivers of 15 January** (R1-D-808; #421): `dpkg` is over, Keycloak's finding is fixed in substance but still reported, glibc has no fix for Debian 12. The last two need the owner's yes before 15 January, or the check `containers` turns red.
-- **PR-UDF-179** (R1-D-806; guide §7qz; threat model 3.456; migrations `tenancy/0066`, `notify/0017`, `notify/0018`): a daily job deletes old messages and sent envelopes. Built off. **Every product needs it on before its first real borrower,** with the owner's yes (#420).
-- **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, 178 later.
+- **The three waivers of 15 January** (R1-D-808; #421): `dpkg` is over, Keycloak's finding is fixed in substance but still reported, glibc has no fix for Debian 12. The owner keeps the last two until **31 March 2027** (R1-D-810); each week somebody looks for a fix, and by 25 March the owner hears if there is none.
+- **PR-UDF-179** (R1-D-806; guide §7qz; threat model 3.456; migrations `tenancy/0066`, `notify/0017`, `notify/0018`): a daily job deletes old messages and sent envelopes. Built off. **Every product needs it on before its first real borrower,** with a decision of its own for the days. The owner's yes to how it works: #420, R1-D-809.
+- **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, with the owner's yes and limits (R1-D-809); 178 later, its plan has the owner's yes (R1-D-812).
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
@@ -88,8 +88,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 4. **Texts for the next versions of both documents:** PR-092 to PR-103 are approved as proposals (#399, #407); PR-104 to PR-113 are written. Merging them needs the owner's separate yes and a new exception.
 5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); an answer by software to a payment that a bank asks back (PR-EQ-1007 (2); the message is built, R1-D-804); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
-7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 15 January 2027 (#421). From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
-8. **Numbers:** next free: decision R1-D-798, question #420, text request PR-114, threat model 3.450, guide §7qt, ADR-0026.
+7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 31 March 2027 (R1-D-810): look for a fix every week, and tell the owner by 25 March if there is none. From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
+8. **Numbers:** next free: decision R1-D-813, question #423, text request PR-120, threat model 3.457, guide §7rb, ADR-0026.
 
 **What was done**
 

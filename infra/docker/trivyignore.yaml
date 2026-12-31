@@ -7,14 +7,14 @@
 # runs as UID 10001 with every capability dropped, no-new-privileges and a read-only root.
 vulnerabilities:
   - id: CVE-2026-146838
-    statement: glibc MB_CUR_MAX wrongly 1 for the CP1255 charset only (libc6, libc-bin 2.36-9+deb12u15; Trivy status affected, no fixed version; no newer libc6 in bookworm-security or -proposed-updates on 19 Dec 2026). No Infrabyx image sets a CP1255 locale; the images run with the C/POSIX default as UID 10001 with a read-only root and no capabilities. Owner-approved waiver, 19 Dec 2026 (R1-D-502); expires on the earlier of Debian's fixed package (pinned in debian-fixes.sh and this entry removed by the weekly Debian check) or 15 Jan 2027; never renewed without the owner's yes
-    expired_at: 2027-01-15
+    statement: glibc MB_CUR_MAX wrongly 1 for the CP1255 charset only (libc6, libc-bin 2.36-9+deb12u15; Trivy status affected, no fixed version; no newer libc6 in bookworm-security or -proposed-updates on 19 Dec 2026). No Infrabyx image sets a CP1255 locale; the images run with the C/POSIX default as UID 10001 with a read-only root and no capabilities. Owner-approved waiver, 19 Dec 2026 (R1-D-502); expires on the earlier of Debian's fixed package (pinned in debian-fixes.sh and this entry removed by the weekly Debian check) or 31 Mar 2027 (owner, 31 Dec 2026, #421, R1-D-810; first 15 Jan); looked for every week; never renewed without the owner's yes
+    expired_at: 2027-03-31
   # The upstream Keycloak base of infra/keycloak/customer-otp (UBI 9 and its jars; 26.8.4-2 from 30 Dec
   # 2026, R1-D-767), not the extension. UBI 9 will not fix CVE-2026-91403 (an accepted risk,
   # owner-approved 7 Nov 2026, in the threat model).
   - id: CVE-2026-91403
-    statement: OpenJDK eMudhra distrust in the Keycloak base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan; moved to 15 Jan 2027 with the five other Keycloak waivers by the owner (#253 option (a), R1-D-402), never past it without the owner's yes
-    expired_at: 2027-01-15
+    statement: OpenJDK eMudhra distrust in the Keycloak base (UBI 9 openjdk 21.0.13, will_not_fix); the IdP makes outbound TLS calls only to configured brokers. Waived 2026-10-29; extended to 20 Nov (#93) and to 20 Dec by the owner's explicit second extension (#124, R1-D-109); an accepted risk in the threat model, reviewed at every re-scan; moved to 15 Jan 2027 with the five other Keycloak waivers by the owner (#253 option (a), R1-D-402) and to 31 Mar 2027 (#421, R1-D-810), never past it without the owner's yes. Red Hat's fix, ca-certificates 2026.2.92_v9.0.319-90.3.el9_8 (RHSA-2026:88459), is in the image; only the Java package stays reported
+    expired_at: 2027-03-31
   # Removed on 30 Dec 2026 with the move to Keycloak 26.8.4-2 (index sha256:d6fa62cd..., pushed 23 Dec;
   # R1-D-767): CVE-2026-102554 (Guava), CVE-2026-154739 and -154740 (sqlite-libs) and CVE-2026-149235
   # (NSS), all fixed in it; the NSS proof before the scan went with its waiver (Trivy 0.76.0, database
