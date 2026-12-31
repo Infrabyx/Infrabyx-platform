@@ -18,6 +18,7 @@
 // `redirect_url` parameter [VERIFY], the only query the adapter adds; Digio appends its own
 // parameters on return, which are never a result (the status is read back from the API).
 import { PortError } from "@infrabyx/contracts/errors";
+import { signedFileClass } from "@infrabyx/contracts/ports";
 import type {
   AdapterDescriptor,
   DocumentRef,
@@ -29,6 +30,7 @@ import type {
   PortHealth,
   SignatureRecord,
   SignedEnvelopeDocument,
+  SignedFileClass,
   SignedSoFar,
   Signer,
   SigningMethod,
@@ -68,6 +70,8 @@ const SIGN_TYPE: Partial<Record<SigningMethod, string>> = {
 export interface DigioOptions {
   store: EsignEnvelopeStore;
   storage: StoragePort;
+  /** STORAGE class of the signed files (default `REGULATED`; PR-LD-74). */
+  signedFileClass?: SignedFileClass;
   /** `secrets/<env>/esign/digio/client_id` and `client_secret`. */
   clientId: () => Promise<string> | string;
   clientSecret: () => Promise<string> | string;
@@ -96,11 +100,13 @@ interface DigioDocument {
 export class DigioEsign implements EsignPort {
   readonly descriptor: AdapterDescriptor;
   private readonly egress;
+  private readonly signedClass: SignedFileClass;
   private readonly base: string;
   private readonly signBase: string;
 
   constructor(private readonly o: DigioOptions) {
     const mode = o.mode ?? "sandbox";
+    this.signedClass = signedFileClass(o.signedFileClass);
     this.descriptor = {
       port: ESIGN,
       adapter: "digio",
@@ -243,7 +249,7 @@ export class DigioEsign implements EsignPort {
       });
     const r = await loadEnvelope(this.o.store, "digio", envelopeId);
     const pdf = await this.signedFile(r.vendorRef);
-    const stored = await storeSigned(this.o.storage, r.doc, pdf, keyRef);
+    const stored = await storeSigned(this.o.storage, r.doc, pdf, this.signedClass, keyRef);
     const found = signaturesFromPdf(pdf, r.order, st.signers);
     return {
       ...stored,
@@ -255,6 +261,7 @@ export class DigioEsign implements EsignPort {
   downloadSignedSoFar(envelopeId: string, opts?: EsignDownloadOptions): Promise<SignedSoFar> {
     return signedSoFar({
       ...{ adapter: "digio", envelopeId, opts, store: this.o.store, storage: this.o.storage },
+      signedFileClass: this.signedClass,
       status: () => this.getStatus(envelopeId),
       // Digio answers 400 for a document it does not give yet [VERIFY].
       file: (ref) => this.signedFile(ref, noPartialFile("digio")),

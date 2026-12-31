@@ -21,6 +21,7 @@
 // must be that same one (anything else is refused `return_url_fixed`). The adapter adds no query
 // to the `signUrl`; Leegality's return is never a result (the status is read back from the API).
 import { PortError } from "@infrabyx/contracts/errors";
+import { signedFileClass } from "@infrabyx/contracts/ports";
 import type {
   AdapterDescriptor,
   DocumentRef,
@@ -32,6 +33,7 @@ import type {
   PortHealth,
   SignatureRecord,
   SignedEnvelopeDocument,
+  SignedFileClass,
   SignedSoFar,
   Signer,
   SigningMethod,
@@ -71,6 +73,8 @@ const LEEGALITY_METHODS: readonly SigningMethod[] = [
 export interface LeegalityOptions {
   store: EsignEnvelopeStore;
   storage: StoragePort;
+  /** STORAGE class of the signed files (default `REGULATED`; PR-LD-74). */
+  signedFileClass?: SignedFileClass;
   /** `secrets/<env>/esign/leegality/auth_token`. */
   authToken: () => Promise<string> | string;
   /** `secrets/<env>/esign/leegality/private_salt` (webhook `mac`, C-25). */
@@ -104,10 +108,12 @@ interface Details {
 export class LeegalityEsign implements EsignPort {
   readonly descriptor: AdapterDescriptor;
   private readonly egress;
+  private readonly signedClass: SignedFileClass;
   private readonly base: string;
 
   constructor(private readonly o: LeegalityOptions) {
     const mode = o.mode ?? "sandbox";
+    this.signedClass = signedFileClass(o.signedFileClass);
     this.descriptor = {
       port: ESIGN,
       adapter: "leegality",
@@ -243,7 +249,7 @@ export class LeegalityEsign implements EsignPort {
     const r = await loadEnvelope(this.o.store, "leegality", envelopeId);
     const pdf = await this.signedFile(r.vendorRef);
     if (!pdf) throw vendorError(ESIGN, "leegality", 502, "details without the signed PDF");
-    const stored = await storeSigned(this.o.storage, r.doc, pdf, keyRef);
+    const stored = await storeSigned(this.o.storage, r.doc, pdf, this.signedClass, keyRef);
     const found = signaturesFromPdf(pdf, r.order, st.signers);
     return {
       ...stored,
@@ -255,6 +261,7 @@ export class LeegalityEsign implements EsignPort {
   downloadSignedSoFar(envelopeId: string, opts?: EsignDownloadOptions): Promise<SignedSoFar> {
     return signedSoFar({
       ...{ adapter: "leegality", envelopeId, opts, store: this.o.store, storage: this.o.storage },
+      signedFileClass: this.signedClass,
       status: () => this.getStatus(envelopeId),
       file: async (ref) => {
         const pdf = await this.signedFile(ref);

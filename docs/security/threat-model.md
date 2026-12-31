@@ -4700,6 +4700,11 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (signatures get old, or `clamd` is down):** the adapter answers `ERROR` and the file stays closed. Two pods in prod.
 - **I (a scanned file stays behind):** it goes through the pod's own `/tmp`, which ends with the pod.
 
+### 3.452 The class of a signed file (`connectors` ESIGN; PR-LD-74; R1-D-801)
+
+- **I (a signed file in a weaker place):** only `REGULATED` and `CONFIDENTIAL` can be chosen; both have their own key, take a tenant's own key and give no download that a browser keeps.
+- **T, R (a signed file without a lock is changed or removed):** the adapter never set a lock. Every download returns the SHA-256 of the file for the product to keep, and the signatures in it show a change. A product that must keep a file sets the period itself.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

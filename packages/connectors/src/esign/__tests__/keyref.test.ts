@@ -3,7 +3,13 @@
 // tenant's references (and, for the prefix-map answer, maps `tenant/<tenant>/esign/` to one).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { IpbError } from "@infrabyx/contracts/errors";
-import type { DocumentRef, EsignPort, ObjectMeta, StoragePort } from "@infrabyx/contracts/ports";
+import type {
+  DocumentRef,
+  EsignPort,
+  ObjectMeta,
+  SignedFileClass,
+  StoragePort,
+} from "@infrabyx/contracts/ports";
 import { sha256Hex } from "@infrabyx/crypto";
 import {
   MemoryEsignEnvelopeStore,
@@ -60,15 +66,19 @@ async function pdf(storage: StoragePort): Promise<DocumentRef> {
   return { documentId: `doc_k${seq}`, sha256: sha256Hex(body), storageKey };
 }
 
-type Make = (storage: StoragePort) => { p: EsignPort; store: MemoryEsignEnvelopeStore };
+type Make = (
+  storage: StoragePort,
+  signedFileClass?: SignedFileClass,
+) => { p: EsignPort; store: MemoryEsignEnvelopeStore };
 const adapters: [string, Make][] = [
   [
     "leegality",
-    (storage) => {
+    (storage, signedFileClass) => {
       const store = new MemoryEsignEnvelopeStore();
       const p = new LeegalityEsign({
         store,
         storage,
+        ...(signedFileClass === undefined ? {} : { signedFileClass }),
         authToken: () => lg.authToken,
         privateSalt: () => lg.privateSalt,
         profiles: { AADHAAR_OTP_ESIGN: "PRF-AADHAAR" },
@@ -80,11 +90,12 @@ const adapters: [string, Make][] = [
   ],
   [
     "digio",
-    (storage) => {
+    (storage, signedFileClass) => {
       const store = new MemoryEsignEnvelopeStore();
       const p = new DigioEsign({
         store,
         storage,
+        ...(signedFileClass === undefined ? {} : { signedFileClass }),
         clientId: () => dg.clientId,
         clientSecret: () => dg.clientSecret,
         webhookToken: () => urlToken,
@@ -101,8 +112,8 @@ const esignKeys = async (s: StoragePort) => (await s.list(`tenant/${TENANT}/esig
 for (const [name, make] of adapters)
   describe(`@IPB-01-15 PR-UDF-074 ${name}: the signed file under the tenant's named key`, () => {
     const stub = () => (name === "leegality" ? lg : dg);
-    async function completed(storage: StoragePort) {
-      const { p, store } = make(storage);
+    async function completed(storage: StoragePort, cls?: SignedFileClass) {
+      const { p, store } = make(storage, cls);
       const { envelopeId } = await p.createEnvelope(
         await pdf(storage),
         [
@@ -131,6 +142,39 @@ for (const [name, make] of adapters)
       const again = await p.downloadSigned(envelopeId);
       expect((await storage.get(again.storageKey)).meta).not.toHaveProperty("keyRef");
     });
+
+    it("PR-LD-74: writes it to the class the product chose, with no lock and no period", async () => {
+      class Seen extends MemoryStorage {
+        readonly metas: ObjectMeta[] = [];
+        locks = 0;
+        override async put(key: string, body: Uint8Array, meta: ObjectMeta): Promise<void> {
+          if (key.includes("/esign/")) this.metas.push(meta);
+          return super.put(key, body, meta);
+        }
+        override async putWithRetention(
+          ...a: Parameters<MemoryStorage["putWithRetention"]>
+        ): ReturnType<MemoryStorage["putWithRetention"]> {
+          this.locks += 1;
+          return super.putWithRetention(...a);
+        }
+      }
+      const storage = new Seen(undefined, { keyRefs: (t) => (t === TENANT ? [LENDER] : []) });
+      const { p, envelopeId } = await completed(storage, "CONFIDENTIAL");
+      const out = await p.downloadSigned(envelopeId, { keyRef: LENDER });
+      const soFar = await p.downloadSigned(envelopeId);
+      for (const k of [out.storageKey, soFar.storageKey])
+        expect((await storage.get(k)).meta.bucketClass).toBe("CONFIDENTIAL");
+      expect((await storage.get(out.storageKey)).meta.keyRef).toBe(LENDER);
+      expect(storage.locks).toBe(0);
+      expect(storage.metas.every((m) => !("retainUntil" in m))).toBe(true);
+    });
+
+    it.each(["AUDIT", "PUBLIC_ASSETS", "GENERAL", "TRANSIENT", "", null])(
+      "PR-LD-74: refuses %s as the class when it is made",
+      (cls) => {
+        expect(() => make(named(), (cls ?? "none") as SignedFileClass)).toThrow(/signedFileClass/);
+      },
+    );
 
     it("an unknown reference fails the download and writes nothing (no class-key fallback)", async () => {
       const storage = named();

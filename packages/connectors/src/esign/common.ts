@@ -7,9 +7,10 @@
 // PDF's own signatures, where each can be tied to one signer; multi-document envelopes are
 // refused `unsupported` by every vendor adapter until a vendor's support is verified.
 // PR-UDF-074 (R1-D-260): a download may name the tenant's STORAGE key (`keyRef`); the signed PDF
-// is written to REGULATED under it or not at all (the STORAGE refusal fails the download, never a
-// write under the class key). It goes straight to REGULATED, not through QUARANTINE: it is the
-// contracted ESP's answer over its authenticated API, as every other vendor-sourced file.
+// is written under it or not at all (the STORAGE refusal fails the download, never a write under the
+// class key). It goes straight to its class, not through QUARANTINE: it is the contracted ESP's
+// answer over its authenticated API, as every other vendor-sourced file. PR-LD-74 (R1-D-801): the
+// class is the product's choice (`signedFileClass`, REGULATED when it says nothing).
 import { PortError } from "@infrabyx/contracts/errors";
 import {
   DocumentRef,
@@ -23,6 +24,7 @@ import {
   type EsignEnvelopeRecord,
   type EsignEnvelopeStore,
   type SignatureRecord,
+  type SignedFileClass,
   type SignedSoFar,
   type SignerCertificateSummary,
   type SigningMethod,
@@ -126,6 +128,7 @@ export async function signedSoFar(a: {
   opts: EsignDownloadOptions | undefined;
   store: EsignEnvelopeStore;
   storage: StoragePort;
+  signedFileClass: SignedFileClass;
   status(): Promise<EnvelopeStatus>;
   file(vendorRef: string): Promise<Uint8Array>;
   record(vendorRef: string, s: EnvelopeStatus["signers"][number]): SignatureRecord;
@@ -146,7 +149,7 @@ export async function signedSoFar(a: {
       "signatures_unmatched",
       "the signatures in the file cannot be tied to those who have signed; read the status again",
     );
-  const stored = await storeSigned(a.storage, r.doc, pdf, keyRef);
+  const stored = await storeSigned(a.storage, r.doc, pdf, a.signedFileClass, keyRef);
   const by = new Map(signed.map((s) => [s.ref, s]));
   return {
     ...stored,
@@ -268,13 +271,15 @@ export function downloadKeyRef(
 }
 
 /**
- * Write the signed PDF to STORAGE (REGULATED, under the tenant of the original). PR-UDF-074: with
+ * Write the signed PDF to STORAGE (the product's class, under the tenant of the original), without a
+ * lock or a period of its own. PR-UDF-074: with
  * `keyRef`, under that named tenant key; STORAGE's refusal propagates unchanged (fail closed).
  */
 export async function storeSigned(
   storage: StoragePort,
   original: DocumentRef,
   pdf: Uint8Array,
+  bucketClass: SignedFileClass,
   keyRef?: string,
 ): Promise<{ storageKey: string; sha256: string }> {
   const tenant = /^tenant\/([^/]+)\//.exec(original.storageKey)?.[1];
@@ -282,7 +287,7 @@ export async function storeSigned(
   const key = storageKey(tenant, "esign", newId("esr").slice(4), "pdf");
   const sha256 = sha256Hex(pdf);
   await storage.put(key, pdf, {
-    bucketClass: "REGULATED",
+    bucketClass,
     contentType: "application/pdf",
     sha256,
     ...(keyRef !== undefined ? { keyRef } : {}),

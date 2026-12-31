@@ -70,6 +70,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **LDC-97** (R1-D-799; guide §7qt; threat model 3.450): an identity error names no person, and `enqueueSecretTo` keeps the secret of a waiting letter sealed. Migration `notify/0016`. **LDC-98** was released with run 882 already.
 - **The owner's answers** (R1-D-798): #411, #412, #413, #418, #419, PR-LD-74 and PR-LD-75.
 - **PR-LD-73** (R1-D-800; guide §7qu; threat model 3.451): the shared chart has the kind `scanner`, ClamAV with its own network rule. **PR-OH-54** was answered with run 890.
+- **PR-LD-74** (R1-D-801; guide §7qv; threat model 3.452): a product chooses the class of its signed files, `REGULATED` or `CONFIDENTIAL`; no lock.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 

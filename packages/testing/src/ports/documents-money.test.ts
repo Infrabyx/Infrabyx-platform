@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { PortError } from "@infrabyx/contracts/errors";
 import { MemoryStorage, pdfFixture } from "@infrabyx/fakes";
 import { sha256Hex } from "@infrabyx/crypto";
+import { minimalPdf } from "@infrabyx/crypto/pades-test";
 import { defineContractSuite } from "../contract.js";
 import {
   FakeDocgen,
@@ -216,6 +217,27 @@ describe("the ESIGN fake over STORAGE (PR-UDF-070, PR-UDF-074)", () => {
   });
   for (const c of esignFakeStorageCases(storage, { keyRef: "lender:contract" }))
     it(c.name, () => c.run(new FakeEsign({ storage })), 30_000);
+
+  it("PR-LD-74: writes the signed PDF and the chains to the class the product chose", async () => {
+    const put = async (key: string) => {
+      const body = minimalPdf();
+      await storage.put(key, body, { bucketClass: "CONFIDENTIAL", contentType: "application/pdf" });
+      return { documentId: "doc_class", sha256: sha256Hex(body), storageKey: key };
+    };
+    const doc = await put(`tenant/tnt_contract/documents/01JC${"0".repeat(22)}.pdf`);
+    const f = new FakeEsign({ storage, signedFileClass: "CONFIDENTIAL" });
+    const who = { ref: "sgn_class", name: "One Test", method: "AADHAAR_OTP_ESIGN" as const };
+    const { envelopeId } = await f.createEnvelope(doc, [who], "parallel", []);
+    await f.sendForSignature(envelopeId);
+    f.sign(envelopeId, who.ref);
+    await f.downloadSigned(envelopeId);
+    const [w] = f.signedObjects();
+    for (const key of [w!.storageKey, ...w!.chains.map((c) => c.storageKey)])
+      expect((await storage.get(key)).meta.bucketClass).toBe("CONFIDENTIAL");
+    expect(() => new FakeEsign({ storage, signedFileClass: "AUDIT" as never })).toThrow(
+      /signedFileClass/,
+    );
+  });
 });
 
 describe("payouts and DDE settle only through the bank or the utility", () => {
