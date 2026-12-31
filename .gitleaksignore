@@ -302,3 +302,7 @@ docs/regulatory-models/05 Rules, Input Maps and Builders/maps/st_map.json:generi
 # 2026-12-24: the SHA-256 checksum beside the migration name "0045_staff_keys.sql" (PR #776, first
 # commit). It is not a credential; the next commit renames the migration.
 90538ed7fd1b6016a400043ceb187ce102db6cc4:packages/tenancy/migrations/checksums.json:generic-api-key:45
+#
+# 2026-12-31: the SHA-256 checksum beside the migration name "0016_waiting_secret.sql" (PR #950, first
+# commit). It is not a credential; the next commit renames the migration.
+122fd5275beeffb5b6e5047346a560540f481382:packages/notify/migrations/checksums.json:generic-api-key:17

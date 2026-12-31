@@ -18,6 +18,7 @@ import { randomBytes, sha256, sha256Hex, toBase64Url } from "@infrabyx/crypto";
 import type { createEgress, EgressResponse } from "../core/http.js";
 import type { AccountErasureIdp } from "./account-erasure.js";
 import { TokenVerifier } from "./common.js";
+import { callName, zitadelErrorId } from "./error-text.js";
 import {
   CustomerIdentityBase,
   customerIdentitySettings,
@@ -141,7 +142,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
         "IDENTITY",
         {
           adapter: "zitadel-customer",
-          detail: `${method} ${path.split("/").slice(0, 4).join("/")} answered ${r.status}: ${r.text().slice(0, 200)}`,
+          detail: `${callName(method, path, 3)} answered ${r.status}${zitadelErrorId(r)}`,
           meta: { status: r.status },
         },
       );
@@ -306,7 +307,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
         }
         throw new PortError("IPB-PORT-002", "IDENTITY", {
           adapter: "zitadel-customer",
-          detail: `POST /v2/users/human answered ${created.status}: ${created.text().slice(0, 200)}`,
+          detail: `POST /v2/users/human answered ${created.status}${zitadelErrorId(created)}`,
           meta: { status: created.status },
         });
       }
@@ -633,7 +634,7 @@ export class ZitadelCustomerIdentity extends CustomerIdentityBase {
         if (r.status >= 300)
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel-customer",
-            detail: `${method} ${path} answered ${r.status}: ${r.text().slice(0, 300)}`,
+            detail: `${callName(method, path, 6)} answered ${r.status}${zitadelErrorId(r)}`,
           });
         return (r.body.byteLength ? r.json<T>() : {}) as T;
       }

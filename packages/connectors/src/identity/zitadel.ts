@@ -54,6 +54,7 @@ import {
   type StaffClaimOptions,
   namesOf,
 } from "./common.js";
+import { callName, zitadelErrorId } from "./error-text.js";
 
 type Egress = ReturnType<typeof createEgress>;
 
@@ -335,7 +336,7 @@ export class ZitadelIdentity implements IdentityPort {
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    if (r.status >= 300) this.fail(r.status, `${method} ${path.split("/").slice(0, 4).join("/")}`);
+    if (r.status >= 300) this.fail(r.status, callName(method, path, 3));
     return (r.body.byteLength ? r.json<T>() : {}) as T;
   }
 
@@ -1082,17 +1083,18 @@ export class ZitadelIdentity implements IdentityPort {
     serviceUserId: string;
   }> {
     const base = o.baseUrl.replace(/\/$/, "");
-    // Bootstrap only: keep the body of a 5xx so a failed setup says why (egress hides it).
+    // Bootstrap only: keep Zitadel's id of a 5xx so a failed setup says why (egress hides it).
     let lastError = "";
     const egress = zitadelEgress(base, o.allowLoopbackHttp, async (input, init) => {
       const r = await fetch(input, init);
-      if (r.status >= 500)
-        lastError = (
-          await r
-            .clone()
-            .text()
-            .catch(() => "")
-        ).slice(0, 300);
+      const text =
+        r.status >= 500
+          ? await r
+              .clone()
+              .text()
+              .catch(() => "")
+          : "";
+      lastError = zitadelErrorId({ text: () => text });
       return r;
     });
     const call = async <T>(method: string, path: string, body?: unknown): Promise<T | null> => {
@@ -1113,13 +1115,13 @@ export class ZitadelIdentity implements IdentityPort {
           }
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel",
-            detail: `${method} ${path} failed: ${(e as Error).message} ${lastError}`,
+            detail: `${callName(method, path, 6)} failed: ${(e as Error).message}${lastError}`,
           });
         }
         if (r.status >= 300)
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel",
-            detail: `${method} ${path} answered ${r.status}: ${r.text().slice(0, 300)}`,
+            detail: `${callName(method, path, 6)} answered ${r.status}${zitadelErrorId(r)}`,
           });
         return (r.body.byteLength ? r.json<T>() : {}) as T;
       }

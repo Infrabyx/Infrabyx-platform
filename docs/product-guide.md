@@ -10738,3 +10738,41 @@ return addresses.answer(row, await unsealed(row));
 - Your own code works and may stay. If you change, the pinned contract stays the same.
 
 **Texts, no code** (R1-D-795, `docs/phases/R1-next-messages-proposal.md`): the signed picture of a loan (PR-109), who receives what in `consent_purposes` (PR-110), `replaces_loan_id` (PR-111), the totals of a month (PR-112), loans against securities (PR-113). Keep what you have until the Specification says it.
+
+## 7qt. A letter with a secret that waits, and identity errors without a person (minor of `notify`; patches of `connectors`, `contracts`; LDC-97; R1-D-799)
+
+Migration `notify/0016`, run it before you start the new version. No setting.
+
+**1. Identity errors.** Nothing to do. The sentence of an error of the Keycloak and Zitadel adapters names the call (`GET /users answered 403`) and no longer the address that was looked up. **Look at your old logs:** up to `connectors` 1.88.0 a refused look-up by address wrote that address into the error, so a log that keeps the sentence may hold addresses. Keep on logging the code only.
+
+**2. A letter in your own transaction.** `sendSecretTo` (§7pa) sends at once and once, after your transaction. For an invitation or a set-up code that must be written together with your own rows, and tried again:
+
+```ts
+new NotifyService({ /* … */ fieldCrypto }); // the FieldCrypto you use already
+
+await kernel.mutate(
+  ctx,
+  async (tx) => {
+    await saveInvitation(tx, { id, tokenHash, expiresAt });
+    await notify.enqueueSecretTo(tx, {
+      class: "ldc.account.invited", // with secret_variables: [link] in your catalogue
+      ref: accountId,
+      channel: "email",
+      secrets: { link: `https://…/i/${token}` },
+      vars: { title },
+      expiresAt, // the day the link stops working, 30 days at most
+      idempotencyKey: `invitation:${id}`,
+    });
+  },
+  { action: "account.invite" },
+);
+```
+
+- **`dispatchDue` sends it,** tries again, and holds it when the class says `resend: hold`. **Give `fieldCrypto` to the worker too.** Without it, or while the key service is down, the letter waits.
+- **Start every worker with the new version first,** then call `enqueueSecretTo`. A worker of the version before does not know the sealed secret and would end the letter as `failed` without sending it.
+- **The secret waits sealed** in `notify.waiting_secret`, and `notify.notification` holds `[redacted]`. It is removed when the letter is sent, refused or given up.
+- **After `expiresAt` nothing is sent:** the delivery is `failed` with `secret_expired`.
+- **It goes at once:** quiet hours and digests do not apply. `mayDeliver` is asked, with `[redacted]` in place of the secret.
+- **To move a class over,** name the secret in `secret_variables` and change the call in the same release: from then on `send` and `enqueue` refuse that class. Let the letters that wait go out first; one that was written the old way is still sent.
+
+**LDC-98:** `TEST_IMAGES.keycloak` is 26.8.4-2 since `testing` 1.88.0 (run 882). Install it and take your own digest out.

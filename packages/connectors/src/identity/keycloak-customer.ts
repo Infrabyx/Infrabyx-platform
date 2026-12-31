@@ -23,6 +23,7 @@ import { sha256Hex } from "@infrabyx/crypto";
 import type { createEgress, EgressResponse } from "../core/http.js";
 import type { AccountErasureIdp } from "./account-erasure.js";
 import { TokenVerifier } from "./common.js";
+import { callName, keycloakHint } from "./error-text.js";
 import {
   CustomerIdentityBase,
   customerIdentitySettings,
@@ -371,7 +372,7 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
       },
     );
     if (r.status >= 300 && r.status !== 409 && r.status !== 404)
-      this.fail(r.status, `${method} ${path.split("?")[0]!.split("/").slice(0, 2).join("/")}`);
+      this.fail(r.status, callName(method, path, 1));
     return {
       status: r.status,
       data: (r.body.byteLength ? r.json<T>() : undefined) as T,
@@ -725,7 +726,7 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
     if (r.status >= 300)
       throw new PortError("IPB-PORT-002", "IDENTITY", {
         adapter: "keycloak-customer",
-        detail: `${what} answered ${r.status}: ${r.text().slice(0, 200)}`,
+        detail: `${what} answered ${r.status}${keycloakHint(r)}`,
         meta: { status: r.status },
       });
   }
@@ -892,8 +893,7 @@ export class KeycloakCustomerIdentity extends CustomerIdentityBase {
         headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
         ...(body === undefined ? {} : { body: JSON.stringify(body) }),
       });
-      if (r.status >= 300)
-        fail(r.status, `${method} /admin${path.split("/").slice(0, 4).join("/")}`);
+      if (r.status >= 300) fail(r.status, callName(method, `/admin${path}`, 4));
       return (r.body.byteLength ? r.json<T>() : undefined) as T;
     };
     const providers = await call<{

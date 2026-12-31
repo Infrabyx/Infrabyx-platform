@@ -52,7 +52,10 @@ export const SERVICE_ROLE_REGEX = /^SVC_[A-Z][A-Z0-9_]*$/;
  */
 export const SERVICE_READER_ROLES = {
   SVC_SCHEDULER: { dbRole: "svc_scheduler", tables: ["workflow.timer"] },
-  SVC_NOTIFY_DISPATCH: { dbRole: "svc_notify_dispatch", tables: ["notify.delivery"] },
+  SVC_NOTIFY_DISPATCH: {
+    dbRole: "svc_notify_dispatch",
+    tables: ["notify.delivery", "notify.waiting_secret"],
+  },
   /** The unauthenticated one-click unsubscribe link finds its token by hash (RFC 8058). */
   SVC_NOTIFY_UNSUBSCRIBE: {
     dbRole: "svc_notify_unsubscribe",
