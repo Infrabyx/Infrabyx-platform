@@ -66,6 +66,15 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 
 ## Eighty-first session (31 Dec 2026, owner chat)
 
+**Handover, 31 Dec 2026, about 21:00 IST.** All that can be built before 2 January is merged. **Nothing of this session is published yet.**
+
+1. **On 2 January 2027, after 03:00 IST, when the owner writes "go on":** `minimatch` 11.0.25 with `@isaacs/nonrecursive-glob-match` 1.1.13 (R1-D-797; the override in `pnpm-workspace.yaml`), a pull request of its own; look at `glob` again that day. Then the release with the version PR [#946](https://github.com/Infrabyx/Infrabyx-platform/pull/946), its record here, and one adoption note in the inbox of each product. #945 is not merged.
+2. **The notes must say:** what changes, what stays off, the migrations (`connectors/0032` to `0036`, `notify/0016` to `0018`, `tenancy/0065` and `0066`, `config/0019`) and a backup first; the clean-up job before each product's first real borrower; the waivers' new date, 31 March 2027; PR-UDF-178 to 182 by name; Specification 1.8 and Standard 1.3 are copied only on the owner's word; Finbyx takes the version first, then Udofin sends the new field, and the new case of the lender contract is red at Finbyx until it answers each payment once.
+3. **After the release:** the branch `claude/sign-in-locked` (R1-D-817, built and tested; its note has the sentence for the privacy notice, guide §7rd); PR-UDF-180 with the owner's limits (R1-D-809); one page about the shared papers against the signed agreements with lenders, after a question to each product, and then wait for the owner.
+4. **Waits for the owner:** #323, #344, #424, beside the older list in `docs/OWNER-QUESTIONS.md`.
+5. **By date:** each week a look for a fix of the two waived findings; by 25 March the owner hears if there is none.
+6. **Numbers:** next free: decision R1-D-818, question #425, text request PR-122, threat model 3.460, guide §7re, ADR-0027; migrations `tenancy/0067`, `connectors/0038`, `config/0020`, `notify/0019`.
+
 - **LDC-97** (R1-D-799; guide §7qt; threat model 3.450): an identity error names no person, and `enqueueSecretTo` keeps the secret of a waiting letter sealed. Migration `notify/0016`. **LDC-98** was released with run 882 already.
 - **The owner's answers** (R1-D-798): #411, #412, #413, #418, #419, PR-LD-74 and PR-LD-75.
 - **PR-LD-73** (R1-D-800; guide §7qu; threat model 3.451): the shared chart has the kind `scanner`, ClamAV with its own network rule. **PR-OH-54** was answered with run 890.
@@ -79,6 +88,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, with the owner's yes and limits (R1-D-809); 178 later, its plan has the owner's yes (R1-D-812).
 - **PR-FBX-2011** (R1-D-813; guide §7rb; threat model 3.457): an exit request in the cooling-off period can name its payment, so a second one after a returned payout is a new request. No migration. The owner accepted it as built. The text for §6.3 is PR-120.
 - **The texts for the two specifications are in** (R1-D-814, R1-D-815): the Ecosystem Specification is version 1.8 ([#958](https://github.com/Infrabyx/Infrabyx-platform/pull/958)) and the Standard version 1.3 with ADR-0026 ([#959](https://github.com/Infrabyx/Infrabyx-platform/pull/959)); the sample lender has its invented name ([#955](https://github.com/Infrabyx/Infrabyx-platform/pull/955)). 28 texts with PR-121; PR-111 is withdrawn. They build nothing and turn nothing on.
+- **For the release after this one,** on the branch `claude/sign-in-locked` (R1-D-817; guide §7rd; threat model 3.459; migration `connectors/0037`; #424): where a product keeps the longer record of its sign-ins, the ways out and the erasure of an account lock it instead of deleting it. Its pull request is merged only after the release of January 2027.
 - **PR-UDF-181** (R1-D-816; guide §7rc; threat model 3.458; migration `connectors/0036`; #423): a product can keep the record of a sign-in for up to 400 days. The defaults stay. **PR-UDF-182** is the same as PR-FBX-2011 and closed with it.
 
 ## Eightieth session (28 Dec 2026, owner chat)
@@ -92,7 +102,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); an answer by software to a payment that a bank asks back (PR-EQ-1007 (2); the message is built, R1-D-804); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
 7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 31 March 2027 (R1-D-810): look for a fix every week, and tell the owner by 25 March if there is none. From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
-8. **Numbers:** next free: decision R1-D-817, question #424, text request PR-122, threat model 3.459, guide §7rd, ADR-0027.
+8. **Numbers:** see the handover of the eighty-first session.
 
 **What was done**
 
