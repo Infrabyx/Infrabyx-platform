@@ -314,7 +314,7 @@ PII refusal runs before any network call: patterns Aadhaar (12 digits optionally
 Destructive, typed-confirmation variant:
 
 ```
-Delete legal entity "Ratnaa Finance Pvt Ltd"?
+Delete legal entity "Demo Finance Private Limited"?
 This removes 3 users' access and 1,204 records from active views. Records stay in retention for 8 years and can be restored by a platform request.
 To confirm, type the entity name:  [__________________]
 This change will take effect in 24 hours and can be cancelled from Audit trails › Scheduled actions until then.
@@ -499,7 +499,7 @@ Feature: Command palette refuses protected identifier patterns
       | ABCDE1234F          | pan_pattern    |
       | 4111 1111 1111 1111 | card_pattern   |
   Scenario: Permission trimming
-    Given a user without access to legal entity "Ratnaa" searches "Ratnaa"
+    Given a user without access to legal entity "Demo Finance Private Limited" searches "Demo Finance Private Limited"
     Then no record from that entity appears in the results
 
 @IPB-07-AT-04 @settings
@@ -527,7 +527,7 @@ Feature: Maker-checker on organisation settings
 @IPB-07-AT-07 @confirm
 Feature: Typed confirmation and delay window
   Scenario: Deleting a legal entity
-    Given an ORG_OWNER chooses Delete on legal entity "Ratnaa Finance Pvt Ltd"
+    Given an ORG_OWNER chooses Delete on legal entity "Demo Finance Private Limited"
     Then the dialog names 3 affected users and 1,204 records
     And the Schedule deletion button is disabled until the entity name is typed exactly
     When the owner types the name and schedules
