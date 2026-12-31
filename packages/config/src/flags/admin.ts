@@ -1,5 +1,6 @@
 // Kill-switch changes (IPB-09-26, IPB-02-83): PLT_RELEASE_MANAGER or PLT_SECURITY_OFFICER only,
-// ledgered and announced (KillSwitchChanged) in the same transaction. `fut.*` defaults change by
+// ledgered and announced (KillSwitchChanged) in the same transaction. One person turns on any of them;
+// two release `kill.payouts` (owner, 31 Dec 2026; R1-D-803). `fut.*` defaults change by
 // ADR (IPB-12-03); runtime `fut.*` changes go through maker-checker.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
@@ -57,6 +58,13 @@ export class FlagAdmin {
           meta: { key },
         });
       }
+      if (def.twoRelease && !on)
+        return this.ask(
+          ctx,
+          key,
+          on,
+          `Release ${key} (checker: another ${KILL_SWITCH_ROLES.join(" or ")})`,
+        );
       return this.o.kernel.mutate(
         ctx,
         async (tx) => {
@@ -72,6 +80,20 @@ export class FlagAdmin {
         meta: { key },
       });
     }
+    return this.ask(
+      ctx,
+      key,
+      on,
+      `Set ${key} ${on ? "ON" : "OFF"} (checker: PLT_SECURITY_OFFICER)`,
+    );
+  }
+
+  private ask(
+    ctx: KernelContext,
+    key: string,
+    value: boolean,
+    summary: string,
+  ): Promise<FlagChangeResult> {
     if (!this.o.approvals)
       throw new Error(`${key} requires maker-checker but no ApprovalGateway is configured`);
     const approvals = this.o.approvals;
@@ -81,8 +103,8 @@ export class FlagAdmin {
         const req = await approvals.request(tx, {
           action: FLAG_CHANGE_ACTION,
           riskClass: "R3",
-          payload: { key, value: on },
-          summary: `Set ${key} ${on ? "ON" : "OFF"} (checker: PLT_SECURITY_OFFICER)`,
+          payload: { key, value },
+          summary,
         });
         return { status: "pending", requestId: req.id } as const;
       },
@@ -90,7 +112,7 @@ export class FlagAdmin {
     );
   }
 
-  /** Executor for an approved `fut.*` change. */
+  /** Executor for an approved change: a `fut.*` flag, or the release of `kill.payouts`. */
   async applyApproved(tx: Tx, payload: { key: string; value: boolean }): Promise<void> {
     await this.apply(tx, payload.key, payload.value);
   }

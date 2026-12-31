@@ -214,6 +214,27 @@ describe("kill switch changes (IPB-09-26, IPB-ENG-016)", () => {
     });
     expect(outbox.events[0]?.envelope.type).toBe("in.ld.security.KillSwitchChanged.v1");
   });
+  it("one person turns kill.payouts on; the release waits for a second one (R1-D-803)", async () => {
+    const { admin, provider, approvals } = setup();
+    const officer = platform(["PLT_SECURITY_OFFICER"]);
+    expect(await admin.set(officer, "kill.payouts", true)).toEqual({ status: "applied" });
+    expect(approvals.requests).toEqual([]);
+    expect(await admin.set(officer, "kill.payouts", false)).toEqual({
+      status: "pending",
+      requestId: "apr_1",
+    });
+    expect(await provider.getBooleanValue("kill.payouts", false)).toBe(true);
+    expect(approvals.requests[0]).toMatchObject({
+      action: "flags.flag.change",
+      riskClass: "R3",
+      payload: { key: "kill.payouts", value: false },
+    });
+    expect(await codeAsync(admin.set(platform(["PLT_SUPER_ADMIN"]), "kill.payouts", false))).toBe(
+      "IPB-ENG-016",
+    );
+    // The others are released by one, as before.
+    expect(await admin.set(officer, "kill.payments", false)).toEqual({ status: "applied" });
+  });
   it("other roles, agents and tenant contexts are refused", async () => {
     const { admin } = setup();
     expect(await codeAsync(admin.set(platform(["PLT_SUPER_ADMIN"]), "kill.webhooks", true))).toBe(

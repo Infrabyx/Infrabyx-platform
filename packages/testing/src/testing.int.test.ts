@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { FlagAdmin, FlagService, PgFlagProvider, PgSnapshotStore } from "@infrabyx/config/flags";
+import {
+  FLAG_CHANGE_ACTION,
+  FlagAdmin,
+  FlagService,
+  PgFlagProvider,
+  PgSnapshotStore,
+} from "@infrabyx/config/flags";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import { main as seedCli } from "@infrabyx/seed/cli";
 import { ApprovalsEngine, PgOutbox } from "@infrabyx/tenancy";
@@ -206,6 +212,75 @@ describe("config on PostgreSQL", () => {
       value: true,
       source: "safe-state",
     });
+  });
+});
+
+describe("two people release kill.payouts (R1-D-803)", () => {
+  const [ONE, TWO] = [newId("usr"), newId("usr")];
+  const officer = (id: string) => platformContext(["PLT_SECURITY_OFFICER"], "tnt_platform", id);
+  const provider = () => new PgFlagProvider(db.pool);
+  const on = () => provider().getBooleanValue("kill.payouts", false);
+  const approvals = () =>
+    new ApprovalsEngine({ kernel: db.kernel, audit: db.audit, outbox, product: "LD" });
+  const make = (gateway: ApprovalsEngine) =>
+    new FlagAdmin({
+      kernel: db.kernel,
+      audit: db.audit,
+      outbox,
+      writer: provider(),
+      product: "LD",
+      approvals: gateway,
+    });
+  /** SQL that goes round `FlagAdmin`. */
+  const raw = (sql: string) =>
+    db.kernel
+      .mutate(
+        officer(ONE),
+        async (tx) => {
+          await tx.query(sql);
+          await db.audit.record(tx, { action: "t.t.t", resourceType: "t", resourceId: "t" });
+        },
+        { action: "t.t.t" },
+      )
+      .then(
+        () => null,
+        (e: Error) => e.message,
+      );
+
+  it("one turns it on, another approves the release, and an approval counts once", async () => {
+    const gateway = approvals();
+    const admin = make(gateway);
+    gateway.register(FLAG_CHANGE_ACTION, {
+      checkerRoles: ["PLT_SECURITY_OFFICER"],
+      autoExecute: true,
+      execute: (tx, payload) => admin.applyApproved(tx, payload as { key: string; value: boolean }),
+    });
+    expect(await admin.set(officer(ONE), "kill.payouts", true)).toEqual({ status: "applied" });
+    const off = "update config.flag_value set value = 'false' where flag_key = 'kill.payouts'";
+    expect(await raw(off)).toMatch(/two people release/);
+    expect(await raw(off.replace("'false'", `'"no"'`))).toMatch(/two people release/);
+    expect(
+      await raw("update config.flag_value set flag_key = 'kill.x' where flag_key = 'kill.payouts'"),
+    ).toMatch(/keeps its key/);
+    const asked = await admin.set(officer(ONE), "kill.payouts", false);
+    if (asked.status !== "pending") throw new Error("released by one person");
+    expect(await raw(off)).toMatch(/two people release/);
+    await expect(gateway.decide(officer(ONE), asked.requestId, "approve")).rejects.toMatchObject({
+      code: expect.stringMatching(/^IPB-SEC/) as string,
+    });
+    expect(await on()).toBe(true);
+    await gateway.decide(officer(TWO), asked.requestId, "approve");
+    expect(await on()).toBe(false);
+    // Turned on again, the earlier approval releases nothing.
+    await admin.set(officer(TWO), "kill.payouts", true);
+    expect(await raw(off)).toMatch(/two people release/);
+    expect(
+      await raw(
+        "update config.flag_value set updated_at = 'epoch' where flag_key = 'kill.payouts'",
+      ),
+    ).toBeNull();
+    expect(await raw(off)).toMatch(/two people release/);
+    expect(await on()).toBe(true);
   });
 });
 

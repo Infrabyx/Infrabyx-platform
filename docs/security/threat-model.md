@@ -4712,6 +4712,12 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (SQL that goes round the service):** PostgreSQL takes such a request only from the staff and only for files, takes no approval of the workspace's people for it, and never changes the mark. It cannot check that a period is over; whoever writes SQL as the app role still needs two people's sessions, the waits and the messages.
 - **R (a restore forgets which way it was):** the register holds the mark, and a repetition has to match it.
 
+### 3.454 Two people release `kill.payouts` (`config` flags; R1-D-803)
+
+- **E, T (one person lets payouts run again after a stop):** the release is a request that another person approves. `config/0019` refuses the change of the row without a request that was approved after the switch was last turned on, so an old approval, SQL of the application and a changed time of the row do not help.
+- **D (nobody can release it):** without an approvals engine it stays on. That is the safe side: no payout leaves.
+- **Left:** with Unleash or a file the flag is kept elsewhere. Who may change it in Unleash's own screen is set there. A role that owns the table can switch the trigger off, as with every guard in PostgreSQL.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

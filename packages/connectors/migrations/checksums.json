@@ -32,5 +32,6 @@
   "0031_transient_file.sql": "2b73ff1134a99847b89e10d4dd3eb7e20220423db5cdc3aa7f7c980ab24130c6",
   "0032_payout_record.sql": "82d1f5c137db94d87b9242e1d0dbcd8ff78526237245d55568f05a3d981f5270",
   "0033_payout_rules.sql": "2978d6c854e386e72ab81f92f8f74c7f923ba1d6e4cb008e40306f68edbb6ac6",
-  "0034_payout_comparison.sql": "140321096aee8088db327cef542d77173e4fd74ea45e1d4bade7f35794b7463f"
+  "0034_payout_comparison.sql": "140321096aee8088db327cef542d77173e4fd74ea45e1d4bade7f35794b7463f",
+  "0035_payout_period.sql": "ef7a15c5e0d69b5f7fe9ac481367b065a90c81bfd2a195587c25ea1cfe13d57b"
 }
