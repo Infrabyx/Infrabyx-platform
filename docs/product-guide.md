@@ -853,7 +853,7 @@ const reply = await notify.getReply(ctx, replyId); // { threadRef, recipientRef,
 - **DNS and SES (your production configuration).** Point the reply subdomain's MX at SES receiving in ap-south-1 (`inbound-smtp.ap-south-1.amazonaws.com`), add a receipt rule for that domain with an SNS action (messages up to 150 KB) or an S3 action into a bucket in India (up to 10 MiB), and publish to an SNS topic of its own, never the delivery-events topic. The adapter refuses the events topic for inbound.
 - **What is accepted.** One reply address among the recipients; a live token in the tenant whose `ntf.reply.domain` it names; the original recipient as the only `From`; DMARC pass from SES's signed verdict (or, where the sender's domain has no enforcing policy, aligned DKIM and SPF on the sender's own domain); the size bounds. Everything else is dropped and counted; nothing of it is stored.
 - **What you get.** The reply's own text (quoted history and signature removed, HTML converted to text, at most 20 000 characters) and its attachments with their scan state: only `RELEASED` attachments may be offered for download; `QUARANTINED` ones are rescanned by you later, `REJECTED` ones never served. Treat the text as untrusted input: never render it as HTML.
-- **Migration and export.** Run `infrabyx-migrate` for `notify/0007`, and add `notify.reply` and `notify.reply_token` to your export map. The platform sets no retention on replies; that is your retention schedule.
+- **Migration and export.** Run `infrabyx-migrate` for `notify/0007`, and add `notify.reply` and `notify.reply_token` to your export map. The platform deletes no reply until you turn the clean-up on (§7qz); how long they stay is your retention schedule.
 - **Brevo.** Brevo sends with the reply address, but has no inbound route (owner question #135).
 - **Tests.** `FakeInboundEmail` and `defineEmailInboundContract` from `@infrabyx/testing`.
 - **Shim removed:** your own inbound mailbox parser.
@@ -10872,7 +10872,8 @@ for (const e of await payments.verifyWebhook(rawBody, headers))
 
 Today nothing deletes a message or an envelope that was sent. **You must have this on before your first real borrower,** and it needs the owner's yes for your product first.
 
-- **You must now:** run the migrations `tenancy/0066` and `notify/0017`, and `infrabyx-migrate --settings` for the new setting. They delete nothing.
+- **You must now:** run the migrations `tenancy/0066`, `notify/0017` and `notify/0018`, and `infrabyx-migrate --settings` for the new setting. They delete nothing. `tenancy/0066` builds an index on every outbox, and the outbox waits meanwhile, so run it at a quiet time.
+- **You must if an outbox of yours gets the right to delete in a migration after `tenancy.register_outbox`:** call `tenancy.outbox_own_cleanup('<schema>')` in that migration. Otherwise your own clean-up there deletes nothing.
 - **You must when you turn it on:** run both once a day, from one worker.
 
 ```ts
@@ -10884,7 +10885,7 @@ const o = {
   decision: "…", // the owner's decision for your product
   legalHoldCheck, // the one your other clean-ups have
 };
-await new MessageCleanup({ ...o, keepDays: 1095 }).sweep(); // @infrabyx/notify
+await new MessageCleanup({ ...o, keepDays: 1095, removeFiles }).sweep(); // @infrabyx/notify
 await new OutboxCleanup({ ...o, keepDays: 365 }).sweep(); // @infrabyx/tenancy
 ```
 
@@ -10894,6 +10895,9 @@ await new OutboxCleanup({ ...o, keepDays: 365 }).sweep(); // @infrabyx/tenancy
 - **What stays by itself:** a message that waits to be sent or for a person, or that can still be answered; an envelope that was not sent; suppressions, unsubscribe links and marketing consent.
 - **You name what else stays** in `legalHoldCheck`: a legal hold, an open complaint. You get `notify.notification` with the ids of the people and of the thread, or `outbox` with the envelope's `subject`. It runs in the same transaction, so you can read more by the id through `tx`. If it throws, nothing goes. Where you place a hold, take `lockErasures(tx)` first.
 - **The ledger** has one line for each batch: how many went, how many were held, how old, which decision.
-- **An outbox of your own** is covered when your migration calls `tenancy.register_outbox`. If the app may delete from it already, it is left alone: you have your own way there. An outbox that no relay empties is never cleaned, because nothing in it counts as sent.
-- **After it,** the number of a message that is gone can be used again (`idempotencyKey`), and a report of a vendor about it finds nothing. Files that were attached are yours, and so is their period.
+- **An outbox of your own** is covered when your migration calls `tenancy.register_outbox`. If the app may delete from it at that moment, it is left alone: you have your own way there. An outbox that no relay empties is never cleaned, because nothing in it counts as sent.
+- **After it,** the number of a message that is gone can be used again (`idempotencyKey`), and a report of a vendor about it finds nothing. Files that you attached are yours, and so is their period.
+- **Files that people sent with a reply** are known only to `notify`. Give `removeFiles(keys, tx)`: it deletes them in your STORAGE before the messages of the batch go. If it throws, the messages stay and it is asked again, so a key that is gone already must not be an error. Without it, a message with such a file stays.
+- **If something fails,** `sweep` does the rest first and then throws `CleanupFailed`; `result` has the counts.
+- **`ProvisioningRequested` stays in the outbox:** it is the only record that a request id was used.
 - **What to back up first:** nothing for the migrations. Before you turn it on, one full backup.

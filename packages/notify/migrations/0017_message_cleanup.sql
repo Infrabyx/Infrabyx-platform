@@ -25,5 +25,24 @@ create policy reply_token_cleanup on notify.reply_token for delete to app_rw
          and created_at < (select tenancy.cleanup_before('messages')));
 grant delete on notify.notification, notify.inapp_message, notify.reply, notify.delivery, notify.reply_token to app_rw;
 
+-- No change makes a message older than it is.
+create function notify.keep_message_age() returns trigger
+  language plpgsql set search_path = pg_catalog
+  as $$
+  begin
+    if tg_table_name = 'delivery' then
+      new.updated_at := greatest(new.updated_at, old.updated_at);
+    else
+      new.created_at := old.created_at;
+    end if;
+    return new;
+  end
+  $$;
+revoke all on function notify.keep_message_age() from public;
+create trigger delivery_age before update on notify.delivery
+  for each row when (new.updated_at < old.updated_at) execute function notify.keep_message_age();
+create trigger inapp_message_age before update on notify.inapp_message
+  for each row when (new.created_at is distinct from old.created_at) execute function notify.keep_message_age();
+
 -- The job finds the tenants with old deliveries; it sees no more of them than before.
 grant select (created_at) on notify.delivery to svc_notify_dispatch;

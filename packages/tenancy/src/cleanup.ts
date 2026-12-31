@@ -8,6 +8,7 @@
 //   PostgreSQL holds that rule (tenancy/0066): it refuses every earlier deletion.
 //   The product says before every batch what has to stay. If it cannot say, nothing goes.
 import type { SettingsService } from "@infrabyx/config/settings";
+import { PROVISIONING_REQUESTED_TYPE } from "@infrabyx/contracts/events";
 import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import {
@@ -73,12 +74,28 @@ export interface CleanupPlace {
   /** The next `n` due records, oldest first, without `exclude`. `before`: older than this may go. */
   due(tx: Tx, before: string, exclude: readonly string[], n: number): Promise<LegalHoldCandidate[]>;
   count(tx: Tx, before: string): Promise<number>;
-  /** Deletes them; answers how many went. */
-  remove(tx: Tx, before: string, ids: readonly string[]): Promise<number>;
+  /** Deletes them; answers how many went, and other counts for the ledger. */
+  remove(
+    tx: Tx,
+    before: string,
+    ids: readonly string[],
+  ): Promise<{ deleted: number; [count: string]: number }>;
 }
 
 const WORD = /^[^\s:]{1,80}$/;
 const REPORTED_MEANWHILE = Symbol("reported meanwhile");
+const NOTHING_DUE = Symbol("nothing due");
+
+/** Something failed, and the rest was done: `result` says what. It is tried again on the next run. */
+export class CleanupFailed extends AggregateError {
+  override readonly name = "CleanupFailed";
+  constructor(
+    errors: readonly unknown[],
+    readonly result: CleanupResult,
+  ) {
+    super(errors, `the clean-up failed in ${errors.length} place(s)`, { cause: errors[0] });
+  }
+}
 
 /** What the clean-ups share. `places` and `tenants` are the kind's own. */
 export abstract class Cleanup {
@@ -119,7 +136,10 @@ export abstract class Cleanup {
     return Array.isArray(list) && list.includes(this.entry);
   }
 
-  /** The daily run, from one worker. A tenant that fails does not stop the others. */
+  /**
+   * The daily run, from one worker. A tenant or a table that fails does not stop the others; at the end
+   * `CleanupFailed` tells it.
+   */
   async sweep(): Promise<CleanupResult> {
     const out: CleanupResult = { on: false, deleted: 0, held: 0, reported: [], waiting: [] };
     if (!(await this.on())) return out;
@@ -128,22 +148,29 @@ export abstract class Cleanup {
     const errors: unknown[] = [];
     for (const tenantId of await this.tenants(places))
       try {
-        await this.tenant(tenantId, places, out);
+        // Switched off in between: no count begins its 72 hours any more.
+        if (!(await this.on())) break;
+        await this.tenant(tenantId, places, out, errors);
       } catch (e) {
         errors.push(e);
       }
-    if (errors.length === 1) throw errors[0];
-    if (errors.length) throw new AggregateError(errors, "the clean-up failed for several tenants");
+    if (errors.length) throw new CleanupFailed(errors, out);
     return out;
   }
 
-  private async tenant(tenantId: string, places: readonly CleanupPlace[], out: CleanupResult) {
+  private async tenant(
+    tenantId: string,
+    places: readonly CleanupPlace[],
+    out: CleanupResult,
+    errors: unknown[],
+  ) {
     const ctx: KernelContext = {
       tenantId,
       principal: { id: CLEANUP_PRINCIPAL_ID, type: "service", roles: ["SVC_CLEANUP"] },
     };
     const seen = await this.report(ctx, places);
-    if (seen.due !== undefined) return void out.reported.push({ tenantId, due: seen.due });
+    if (seen.due === 0) return;
+    if (seen.due) return void out.reported.push({ tenantId, due: seen.due });
     if (!seen.before) return void out.waiting.push(tenantId);
     const before = seen.before;
     for (const p of places) {
@@ -151,12 +178,16 @@ export abstract class Cleanup {
         tenantId,
         resourceType: p.resource,
       });
-      for (;;) {
-        // Switched off in between: it stops here.
-        if (!(await this.on())) return;
-        const n = await this.remove(ctx, p, unheld, before);
-        out.deleted += n;
-        if (n < this.batch) break;
+      try {
+        for (;;) {
+          // Switched off in between: it stops here.
+          if (!(await this.on())) return;
+          const n = await this.remove(ctx, p, unheld, before);
+          out.deleted += n;
+          if (n < this.batch) break;
+        }
+      } catch (e) {
+        errors.push(e);
       }
       out.held += unheld.held;
     }
@@ -168,7 +199,6 @@ export abstract class Cleanup {
     unheld: UnheldRecords,
     before: string,
   ): Promise<number> {
-    const nothing = Symbol("nothing due");
     return this.kernel
       .mutate(
         ctx,
@@ -177,8 +207,8 @@ export abstract class Cleanup {
           const ids = await unheld.pick(tx, this.batch, (exclude, n) =>
             p.due(tx, before, exclude, n),
           );
-          if (!ids.length) throw nothing;
-          const deleted = await p.remove(tx, before, ids);
+          if (!ids.length) throw NOTHING_DUE;
+          const { deleted, ...counts } = await p.remove(tx, before, ids);
           if (deleted !== ids.length)
             throw new Error(`clean-up of ${p.table}: ${deleted} of ${ids.length} records went`);
           await this.o.audit.record(tx, {
@@ -187,6 +217,7 @@ export abstract class Cleanup {
             resourceId: p.table,
             after: {
               deleted,
+              ...counts,
               held: unheld.held,
               older_than: before,
               keep_days: this.o.keepDays,
@@ -198,7 +229,7 @@ export abstract class Cleanup {
         { action: this.action },
       )
       .catch((e: unknown) => {
-        if (e === nothing) return 0;
+        if (e === NOTHING_DUE) return 0;
         throw e;
       });
   }
@@ -232,6 +263,8 @@ export abstract class Cleanup {
           ).rows[0]!.at;
           let due = 0;
           for (const p of places) due += await p.count(tx, at);
+          // Nothing to look at, so no 72 hours begin either.
+          if (!due) throw NOTHING_DUE;
           const w = await tx.query(
             `insert into tenancy.cleanup_report as r (tenant_id, what, decision, keep_days, due)
              values ($1, $2, $3, $4, $5)
@@ -252,6 +285,7 @@ export abstract class Cleanup {
         { action },
       );
     } catch (e) {
+      if (e === NOTHING_DUE) return { due: 0 };
       if (e === REPORTED_MEANWHILE) return {};
       throw e;
     }
@@ -261,9 +295,15 @@ export abstract class Cleanup {
 const SCHEMA = /^[a-z][a-z0-9_]*$/;
 
 /**
+ * Requests to the Operations Hub: the envelope is the only record that a request id was used, so it
+ * stays (`OperationsHubProvisioning`).
+ */
+const STAYS = [PROVISIONING_REQUESTED_TYPE];
+
+/**
  * Deletes envelopes that were sent, in every `<schema>.outbox` that `tenancy.register_outbox` knows. An
- * envelope that was not sent never goes, a parked one included. The product is asked with the resource
- * `outbox`, the id of the event and the envelope's `subject`.
+ * envelope that was not sent never goes, a parked one included; nor does `ProvisioningRequested`. The
+ * product is asked with the resource `outbox`, the id of the event and the envelope's `subject`.
  */
 export class OutboxCleanup extends Cleanup {
   constructor(o: CleanupOptions) {
@@ -315,22 +355,26 @@ const outboxPlace = (table: string): CleanupPlace => ({
       await tx.query<{ id: string; subject: string | null }>(
         `select id, envelope ->> 'subject' as subject from ${table}
           where tenant_id = $1 and dispatched_at < $2::timestamptz and id <> all($3::text[])
+            and type <> all($5::text[])
           order by dispatched_at, id limit $4`,
-        [tx.ctx.tenantId, before, exclude, n],
+        [tx.ctx.tenantId, before, exclude, n, STAYS],
       )
     ).rows.map((r) => ({ id: r.id, ...(r.subject ? { subjectRefs: [r.subject] } : {}) })),
   count: async (tx, before) =>
     (
       await tx.query<{ n: number }>(
-        `select count(*)::int as n from ${table} where tenant_id = $1 and dispatched_at < $2::timestamptz`,
-        [tx.ctx.tenantId, before],
+        `select count(*)::int as n from ${table}
+          where tenant_id = $1 and dispatched_at < $2::timestamptz and type <> all($3::text[])`,
+        [tx.ctx.tenantId, before, STAYS],
       )
     ).rows[0]!.n,
-  remove: async (tx, before, ids) =>
-    (
-      await tx.query(
-        `delete from ${table} where tenant_id = $1 and id = any($2::text[]) and dispatched_at < $3::timestamptz`,
-        [tx.ctx.tenantId, ids, before],
-      )
-    ).rowCount ?? 0,
+  remove: async (tx, before, ids) => ({
+    deleted:
+      (
+        await tx.query(
+          `delete from ${table} where tenant_id = $1 and id = any($2::text[]) and dispatched_at < $3::timestamptz`,
+          [tx.ctx.tenantId, ids, before],
+        )
+      ).rowCount ?? 0,
+  }),
 });

@@ -1,13 +1,14 @@
 // The clean-ups of messages and of sent envelopes (PR-UDF-179; R1-D-806), on PostgreSQL with every
 // migration applied.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { PROVISIONING_REQUESTED_TYPE } from "@infrabyx/contracts/events";
 import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import type { KernelContext } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
 import { CLEANUP_SETTING, OutboxCleanup, type CleanupOptions } from "@infrabyx/tenancy";
 import { lintRls } from "@infrabyx/tenancy/rls-lint";
 import { startPostgres, withTenant, type TestDatabase } from "@infrabyx/testing";
-import { MessageCleanup } from "../cleanup.js";
+import { MessageCleanup, type MessageCleanupOptions } from "../cleanup.js";
 
 let db: TestDatabase;
 let decisions: unknown;
@@ -41,7 +42,7 @@ const options = (over: Partial<CleanupOptions> = {}): CleanupOptions => ({
   ...over,
 });
 const outbox = (over: Partial<CleanupOptions> = {}) => new OutboxCleanup(options(over));
-const messages = (over: Partial<CleanupOptions> = {}) => new MessageCleanup(options(over));
+const messages = (over: Partial<MessageCleanupOptions> = {}) => new MessageCleanup(options(over));
 /** The report's clock runs on for so many hours. */
 const pass = (hours: number) =>
   db.admin.query(
@@ -64,7 +65,14 @@ async function envelope(schema: string, tenant: string, sent: number | null, sub
 /** One message with a delivery, an in-app message, a reply token and a reply. */
 async function message(
   tenant: string,
-  o: { age?: number; state?: string; updated?: number; replied?: number; open?: boolean } = {},
+  o: {
+    age?: number;
+    state?: string;
+    updated?: number;
+    replied?: number;
+    open?: boolean;
+    file?: string;
+  } = {},
 ) {
   const age = o.age ?? 500;
   const [n, d] = [newId("ntf"), newId("dlv")];
@@ -90,9 +98,9 @@ async function message(
     [token, tenant, d],
   );
   await db.admin.query(
-    `insert into notify.reply (id, tenant_id, token_hash, thread_ref, recipient_ref, sender_hash, adapter, vendor_message_id, text, received_at)
-     values ($1, $2, $3, 'thr_1', 'user:usr_1', $3, 'fake', $3, 'my words', ${days(o.replied ?? age - 1)})`,
-    [newId("rpl"), tenant, token],
+    `insert into notify.reply (id, tenant_id, token_hash, thread_ref, recipient_ref, sender_hash, adapter, vendor_message_id, text, attachments, received_at)
+     values ($1, $2, $3, 'thr_1', 'user:usr_1', $3, 'fake', $3, 'my words', $4, ${days(o.replied ?? age - 1)})`,
+    [newId("rpl"), tenant, token, JSON.stringify(o.file ? [{ storageKey: o.file }] : [])],
   );
   return n;
 }
@@ -211,9 +219,77 @@ describe("what every clean-up shares", () => {
       if (q.tenantId === A) throw new Error("no answer");
       return [];
     };
-    await expect(outbox().sweep()).rejects.toThrow("no answer");
+    await expect(outbox().sweep()).rejects.toMatchObject({
+      name: "CleanupFailed",
+      cause: { message: "no answer" },
+      result: { on: true, deleted: 1 },
+    });
     expect(await count("notify.outbox", "tenant_id = 'tnt_a'")).toBe(1);
     expect(await count("notify.outbox", "tenant_id = 'tnt_b'")).toBe(0);
+  });
+
+  it("an outbox that fails does not stop the ones after it", async () => {
+    await envelope("consent", A, 900);
+    await envelope("notify", A, 900);
+    await outbox().sweep();
+    await pass(72);
+    hold = async (q, tx) => {
+      const r = await tx.query("select 1 from consent.outbox where id = any($1)", [
+        q.records.map((x) => x.id),
+      ]);
+      if (r.rows.length) throw new Error("no answer");
+      return [];
+    };
+    await expect(outbox().sweep()).rejects.toMatchObject({ result: { deleted: 1 } });
+    expect([await count("consent.outbox"), await count("notify.outbox")]).toEqual([1, 0]);
+  });
+
+  it("begins no 72 hours after it was switched off, nor where nothing is due", async () => {
+    await envelope("notify", A, 900);
+    await envelope("notify", B, 900);
+    let reads = 0;
+    const settings = {
+      get: async () => (++reads <= 2 ? decisions : []),
+    } as unknown as CleanupOptions["settings"];
+    expect((await outbox({ settings }).sweep()).reported).toEqual([{ tenantId: A, due: 1 }]);
+    expect(await count("tenancy.cleanup_report")).toBe(1);
+    await message(B, { age: 10 });
+    expect((await messages().sweep()).reported).toEqual([]);
+    expect(await count("tenancy.cleanup_report")).toBe(1);
+  });
+
+  it("no change of a record makes it older", async () => {
+    const sent = await envelope("notify", A, 5);
+    const parked = await envelope("notify", A, null);
+    await envelope("notify", A, 900);
+    await message(A);
+    const n = await message(A, { age: 5 });
+    const queued = await message(A, { age: 5, state: "queued" });
+    await outbox().sweep();
+    await messages().sweep();
+    await pass(72);
+    const run = (q: string, p: unknown[]) =>
+      db.kernel.mutate(
+        withTenant(A, ["ORG_ADMIN"], { principal: { id: "usr_x" } }),
+        async (tx) => {
+          const r = await tx.query(q, p);
+          await db.audit.record(tx, { action: "a.b", resourceType: "x", resourceId: "x" });
+          return r.rowCount;
+        },
+        { action: "a.b" },
+      );
+    const both = [sent, parked];
+    expect(
+      await run("update notify.outbox set dispatched_at = '2020-01-01' where id = any($1)", [both]),
+    ).toBe(2);
+    expect(await run("delete from notify.outbox where id = any($1)", [both])).toBe(0);
+    const which = "where notification_id = any($1)";
+    await run(`update notify.inapp_message set created_at = '2020-01-01' ${which}`, [[n, queued]]);
+    expect(await run(`delete from notify.inapp_message ${which}`, [[n, queued]])).toBe(0);
+    await run(`update notify.delivery set state = 'sent', updated_at = '2020-01-01' ${which}`, [
+      [n, queued],
+    ]);
+    expect(await run(`delete from notify.delivery ${which}`, [[n, queued]])).toBe(0);
   });
 
   it("stops between two batches when it is switched off", async () => {
@@ -282,7 +358,35 @@ describe("sent envelopes", () => {
         "select polrelid::regclass::text as t from pg_policy where polname = 'outbox_cleanup' and polrelid::regclass::text in ('own_way.outbox', 'later.outbox')",
       ),
     ).toEqual([{ t: "later.outbox" }]);
+    // A right to delete that comes after the registration: the product says so.
+    await db.admin.query("select tenancy.outbox_own_cleanup('later')");
+    expect(
+      await sql(
+        "select 1 from pg_policy where polname = 'outbox_cleanup' and polrelid = 'later.outbox'::regclass",
+      ),
+    ).toEqual([]);
     await db.admin.query("drop schema own_way cascade; drop schema later cascade");
+  });
+
+  it("one with a rule for each verb is emptied too; a request to the Hub stays", async () => {
+    await db.admin.query(`create schema verbs;
+      create table verbs.outbox (id text primary key, tenant_id text not null, type text not null,
+        envelope jsonb not null, created_at timestamptz not null default now(), dispatched_at timestamptz, attempts integer not null default 0);
+      alter table verbs.outbox enable row level security; alter table verbs.outbox force row level security;
+      create policy r on verbs.outbox for select using (tenant_id = current_setting('app.tenant_id', true));
+      grant usage on schema verbs to app_rw; grant select on verbs.outbox to app_rw;
+      select tenancy.register_outbox('verbs');`);
+    await envelope("verbs", A, 900);
+    const request = await envelope("notify", A, 900);
+    await db.admin.query("update notify.outbox set type = $1 where id = $2", [
+      PROVISIONING_REQUESTED_TYPE,
+      request,
+    ]);
+    expect((await outbox().sweep()).reported).toEqual([{ tenantId: A, due: 1 }]);
+    await pass(72);
+    expect(await outbox().sweep()).toMatchObject({ deleted: 1 });
+    expect([await count("verbs.outbox"), await count("notify.outbox")]).toEqual([0, 1]);
+    await db.admin.query("drop schema verbs cascade");
   });
 });
 
@@ -304,6 +408,39 @@ describe("messages", () => {
     const left = await sql<{ id: string }>("select id from notify.notification");
     expect(left.map((r) => r.id).sort()).toEqual([...stay, other].sort());
     for (const t of NOTIFY) expect(await count(`notify.${t}`)).toBe(7);
+  });
+
+  it("a message without a delivery is found too", async () => {
+    await db.admin.query(
+      `insert into notify.notification (id, tenant_id, class_id, idempotency_key, deep_link, created_by, created_at)
+       values ($1, $2, 'loan.due', $1, '/x', 'svc', ${days(900)})`,
+      [newId("ntf"), B],
+    );
+    expect((await messages().sweep()).reported).toEqual([{ tenantId: B, due: 1 }]);
+    await pass(72);
+    expect(await messages().sweep()).toMatchObject({ deleted: 1 });
+  });
+
+  it("files that came with a reply go through the product, or the message stays", async () => {
+    const key = "tenant/tnt_a/notify/01.bin";
+    const n = await message(A, { file: key });
+    await message(A);
+    expect((await messages().sweep()).reported).toEqual([{ tenantId: A, due: 1 }]);
+    await pass(72);
+    expect(await messages().sweep()).toMatchObject({ deleted: 1 });
+    expect(await sql("select id from notify.notification")).toEqual([{ id: n }]);
+    const broken = async () => {
+      throw new Error("storage is away");
+    };
+    await expect(messages({ removeFiles: broken }).sweep()).rejects.toMatchObject({
+      cause: { message: "storage is away" },
+    });
+    expect(await count("notify.notification")).toBe(1);
+    const removed: string[] = [];
+    const removeFiles = async (keys: readonly string[]) => void removed.push(...keys);
+    expect(await messages({ removeFiles }).sweep()).toMatchObject({ deleted: 1 });
+    expect(removed).toEqual([key]);
+    expect(await count("notify.notification")).toBe(0);
   });
 
   it("the product names what stays, by the person, the thread or what it reads itself", async () => {
