@@ -11113,3 +11113,26 @@ await new ExternalReads({ kernel, audit }).read(
 - **Name the columns.** `select *` is refused, because the hashes of addresses and browsers are not shown.
 - **Ids in a line can lead to a person.** Say in the grant's purpose why the ledger is needed, and show it only to those whose work it is.
 - **New kinds:** `co_lender_or_investor_auditor`, `provider_assurance`. If your screen lists the kinds in words, add these two.
+
+## 7rk. Texts from one environment to another (minor of `cms`; PR-EQ-1012; R1-D-824)
+
+No migration. Use it to bring approved pages and policies from staging to a new environment, in place of typing them again.
+
+```ts
+const carry = new ContentCarry({ kernel, audit, product: "EQU", studio, policies });
+// In staging, by an editor of the platform:
+const { file, text } = await carry.write(ctx, { packId, from: "staging", policies: true });
+// In the other environment, by an editor there:
+const report = await carry.read(ctx, text, { sha256, packId, parts: ["items"] });
+// And by the maker of policies (PLT_LEGAL_REVIEWER):
+await carry.read(ctx, text, { sha256, packId, parts: ["policies"], policiesEffectiveAt });
+```
+
+- **Write `file.sha256` into the approval of the texts** and give it to the reader by another way than the file, for example in the ticket. `read` refuses any other file.
+- **Order:** put the pictures into the media library first, with their alternative text. Then read the file in. `missingPictures` names what is not there; upload it and read the file in again.
+- **Then as always:** the legal reviewer gives each proposed claim its class, and another person approves each page.
+- **`report.items` and `report.policies`** say for each entry: `drafted`, `changed`, `unchanged`, `busy` (somebody works on it here), `needs_change_class` or `refused` with `why`. One that is refused does not hold up the others.
+- **`openLinks`** names ids inside a text that nothing here answers to, for example a menu entry to a page that is not in the file. Correct them in the Studio.
+- **A policy that is there already** needs `policyChange: { terms: "MAJOR" }`. A MAJOR change asks for notice (IPB-05-06).
+- **`policyParams: true`** in `write` also takes the parameters: names of officers, addresses, law. They differ between environments. Look at them before you approve the proposal.
+- **Not in the file:** drafts, redirects, templates of the template library, tenants' own texts, and the pictures themselves.
