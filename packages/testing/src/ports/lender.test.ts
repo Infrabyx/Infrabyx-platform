@@ -280,4 +280,90 @@ describe("FakeLender: a payout returned after LoanDisbursed (PR-053 §3)", () =>
     // The re-payout itself may fail before it settles: the count goes on.
     expect(await l.failDisbursement(applicationId)).toMatchObject({ attempt: 2 });
   });
+
+  // PR-FBX-2011 (R1-D-813): which payment an exit request means.
+  describe("an exit request after it", () => {
+    const setup = async (ref: string) => {
+      const clock = { t: Date.parse("2026-12-31T10:00:00+05:30") };
+      const l = new FakeLender({ now: () => new Date(clock.t), coolingOffMs: 3 * 86_400_000 });
+      const { applicationId } = await l.submitApplication(submit(ref));
+      await accept(l, applicationId, new Date(clock.t));
+      const first = await l.disburse(applicationId);
+      const exit = (utr?: string) =>
+        l.coolingOffExit(
+          lspEvent("CoolingOffExitRequested", {
+            loan_id: first.loanId,
+            ...(utr === undefined ? {} : { disbursement_utr: utr }),
+            requested_at: new Date(clock.t).toISOString(),
+            evidence: { sha256: "b".repeat(64), uri: "storage:x/1.pdf" },
+          }),
+        );
+      const answers = () =>
+        l
+          .outbox()
+          .filter((m) => m.name === "CoolingOffExitAnswered")
+          .map((m) => m.event.data);
+      const payAgain = async () => {
+        await l.returnDisbursement(applicationId);
+        clock.t += 86_400_000;
+        return l.disburse(applicationId);
+      };
+      return { l, clock, first, exit, answers, payAgain };
+    };
+
+    it("without the field is one per loan, as before, and its answer names no payment", async () => {
+      const { exit, answers, payAgain } = await setup("lspapp_fake_exit_1");
+      await exit();
+      await payAgain();
+      await exit();
+      expect(answers()).toHaveLength(1);
+      expect(answers()[0]).not.toHaveProperty("disbursement_utr");
+    });
+
+    it("with the new payment is answered once more, also when the first named none", async () => {
+      const { exit, answers, payAgain } = await setup("lspapp_fake_exit_2");
+      await exit();
+      const again = await payAgain();
+      await exit(again.utr);
+      await exit(again.utr);
+      await exit();
+      expect(answers().map((a) => a.disbursement_utr)).toEqual([undefined, again.utr]);
+    });
+
+    it("is one per payment, whichever way the payment was named first", async () => {
+      const { first, exit, answers } = await setup("lspapp_fake_exit_3");
+      await exit(first.utr);
+      await exit();
+      expect(answers()).toHaveLength(1);
+    });
+
+    it("for a payment that came back is refused, unless it repeats an answered one; an unknown payment is refused", async () => {
+      const a = await setup("lspapp_fake_exit_4");
+      await a.payAgain();
+      await expect(a.exit(a.first.utr)).rejects.toMatchObject({ reason: "payment_returned" });
+      await expect(a.exit("FAKENEVERMADE1")).rejects.toMatchObject({ reason: "payment_unknown" });
+      expect(a.answers()).toHaveLength(0);
+      const b = await setup("lspapp_fake_exit_5");
+      await b.exit(b.first.utr);
+      await b.payAgain();
+      await b.exit(b.first.utr);
+      expect(b.answers()).toHaveLength(1);
+    });
+
+    it("counts the days and the period of the payment it names", async () => {
+      const { clock, exit, answers, payAgain } = await setup("lspapp_fake_exit_6");
+      const again = await payAgain();
+      clock.t += 86_400_000;
+      await exit(again.utr);
+      const oneDay = answers()[0]!.exit_amount_paise;
+      const other = await setup("lspapp_fake_exit_7");
+      other.clock.t += 86_400_000;
+      await other.exit(other.first.utr);
+      expect(oneDay).toBe(other.answers()[0]!.exit_amount_paise);
+      const late = await setup("lspapp_fake_exit_8");
+      const paid = await late.payAgain();
+      late.clock.t += 4 * 86_400_000;
+      await expect(late.exit(paid.utr)).rejects.toMatchObject({ reason: "cooling_off_ended" });
+    });
+  });
 });

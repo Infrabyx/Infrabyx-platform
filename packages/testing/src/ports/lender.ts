@@ -1113,6 +1113,61 @@ export function lenderContractCases(
       },
     },
     {
+      name: "after a returned payout and a new payment, an exit request that names the new payment is answered once more; the same request twice is still one (PR-FBX-2011)",
+      async run(l) {
+        if (!l.returnDisbursement) return;
+        const { applicationId } = await sanctioned(l, "lspapp_contract_exit_again");
+        const kfs = byName(l.outbox(), "KFSIssued").at(-1)!;
+        await l.accept(
+          lspEvent("BorrowerAccepted", {
+            kfs_id: kfs.event.data.kfs_id,
+            accepted_at: new Date().toISOString(),
+            explanation_acknowledged: true,
+          }),
+        );
+        const before = l.outbox().length;
+        const exits = () => byName(l.outbox().slice(before), "CoolingOffExitAnswered");
+        const request = (loanId: string, utr: string) => ({
+          loan_id: loanId,
+          disbursement_utr: utr,
+          requested_at: new Date().toISOString(),
+          evidence: {
+            sha256: "b".repeat(64),
+            uri: "storage:tenant/tnt_udofin_test/exit/again.pdf",
+          },
+        });
+        const first = await l.disburse(applicationId);
+        const one = request(first.loanId, first.utr);
+        await l.coolingOffExit(lspEvent("CoolingOffExitRequested", one));
+        await l.returnDisbursement(applicationId);
+        const again = await l.disburse(applicationId);
+        const two = request(again.loanId, again.utr);
+        expect(
+          originationIdempotencyKey("CoolingOffExitRequested", two),
+          "one key per payment",
+        ).not.toBe(originationIdempotencyKey("CoolingOffExitRequested", one));
+        await l.coolingOffExit(lspEvent("CoolingOffExitRequested", two));
+        await l.coolingOffExit(lspEvent("CoolingOffExitRequested", two));
+        if (exits().length === 0) return; // a lender that answers later, out of band
+        const answers = exits().map((m) => CoolingOffExitAnsweredData.parse(m.event.data));
+        expect(
+          answers.map((a) => a.disbursement_utr),
+          "one answer per payment, each naming its own",
+        ).toEqual([first.utr, again.utr]);
+        expect(new Set(answers.map((a) => a.exit_ref)).size, "each its own exit").toBe(2);
+        expect(
+          (
+            await verifyRegulatedMessage(
+              exits()[1]!.event as unknown as Record<string, unknown>,
+              exits()[1]!.jws!,
+              { keys: l.keys, replay: new MemoryReplayStore() },
+            )
+          ).ok,
+          "signed",
+        ).toBe(true);
+      },
+    },
+    {
       name: "ESignCompleted and EStampCompleted are refused unsigned or wrongly signed, and taken when the LSP signed them",
       async run(l) {
         if (!l.sharedDocuments || !l.eSignCompleted || !l.eStampCompleted) return;

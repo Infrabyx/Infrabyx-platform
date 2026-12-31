@@ -1,6 +1,6 @@
 # Messages and a file for the next version of the Ecosystem Specification (proposal, 29 December 2026)
 
-The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: approved as proposals on 30 December 2026 (#407); merging them needs a separate yes. PR-104 and PR-105: written on 30 December 2026 on the owner's order.
+The owner's order of 29 December 2026: where the Specification does not give the fields, or does not know the message, write the text and build nothing on a guess. This page is that text. Nothing here is built. It becomes part of the Specification only when the owner approves it. PR-094 to PR-096: approved as proposals on 30 December 2026 (#399); merging them needs a separate yes. PR-099 to PR-103: approved as proposals on 30 December 2026 (#407); merging them needs a separate yes. PR-104 and PR-105: written on 30 December 2026 on the owner's order. PR-120: filed on 31 December 2026 with the owner's yes to file it; merging needs a separate yes.
 
 ## PR-094: parts of the recovery messages that have no names yet (§6.7, §6.8, §6.10)
 
@@ -227,3 +227,14 @@ Asked for by Udofin (PR-UDF-1005 (1), (3), (4)). **Not built.** The lender decid
 `ACCEPTED` is no payout. The money is told by `LoanDisbursed` with `kind` `DRAWDOWN`, which then also carries `drawdown_id`.
 
 **The figures of the facility.** `GET /v1/facilities/{loan_id}/summary`: `loan_id`, `limit`, `utilised`, `drawing_power`, `available`, `frozen`, `freeze_reason` (a code, where frozen), `prices_as_of`, `as_of`. The LSP shows `available` as it is and works out none of its own.
+
+## PR-120: an exit request names its payment (§6.3)
+
+Asked for by Finbyx (PR-FBX-2011); Udofin needs it too. **Built** (R1-D-813; guide §7rb).
+
+| Place                                                           | Old words                                                                                                                 | New words                                                                                                                                    |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CoolingOffExitRequested`, key payload fields                   | requested_at, evidence                                                                                                    | requested_at, evidence; optional: `disbursement_utr`, the UTR of the `LoanDisbursed` the borrower exits from                                 |
+| `CoolingOffExitRequested`, idempotency key                      | loan_id                                                                                                                   | loan_id; with `disbursement_utr`: (loan_id, disbursement_utr)                                                                                |
+| `CoolingOffExitAnswered`, key payload fields                    | loan_id, exit_ref, exit amount (paise: principal and proportionate APR), payment instruction (text, no link), answered_at | the same, and: `disbursement_utr` when the request had it                                                                                    |
+| "A payout returned after `LoanDisbursed`", as its last sentence | none                                                                                                                      | "An exit request after a re-payout names that payment by `disbursement_utr` and is a new request; the lender answers once for each payment." |

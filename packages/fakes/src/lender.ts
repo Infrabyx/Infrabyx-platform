@@ -44,6 +44,8 @@
 // document. `CoolingOffExitAnswered` is signed (v1.6). A payout can fail before it settles
 // (`failDisbursement`) or come back after it settled (`returnDisbursement`): `DisbursementFailed`,
 // signed since PR-053 (PR-UDF-092, R1-D-344, R1-D-350), the return naming the payout's UTR.
+// R1-D-813 (PR-FBX-2011): an exit request may name its payment (`disbursement_utr`), so one after a
+// returned payout and a new payment is answered once more, and the answer names the same payment.
 // R1-D-558 (PR-UDF-113, 118, 119, 122, 124 to 126, 135, 137): `loanEvent` sends any of the lender's
 // events on a disbursed loan (`LOAN_EVENTS` and `NOCIssued`) with synthetic data made from it, into
 // `loanOutbox()`, a list of its own so that `LenderMessage.name` stays the origination names;
@@ -279,9 +281,11 @@ interface Application {
   state: string;
   kfs?: { kfsId: string; validityExpiry: Date; version: number; sha256: string };
   loanId?: string;
-  coolingOffEnd?: Date;
   disbursedAt?: Date;
-  exitRef?: string;
+  /** Every `LoanDisbursed` by its UTR, with the exit it was answered with (R1-D-813). */
+  payouts: Map<string, { disbursedAt: Date; coolingOffEnd: Date; exitRef?: string }>;
+  /** An exit request that named no payment was answered: its key is the loan alone. */
+  unnamedExit?: boolean;
   /** PR-UDF-092: the payout attempts that failed, before or after (a return) a disbursement. */
   failedAttempts?: number;
   /** The UTR of the last `LoanDisbursed`. */
@@ -539,6 +543,7 @@ export class FakeLender {
     const request = e.data.request as
       { amount_paise: number; tenor_days: number; purpose: string } | undefined;
     const app: Application = {
+      payouts: new Map(),
       applicationId: this.id("app"),
       lspRef: ref,
       seq: 0,
@@ -728,10 +733,10 @@ export class FakeLender {
     // A re-payout after a return has its own cooling-off end, from its own payout (owner, R1-D-347
     // (5)(c): the look-up period restarts; [OWNER-DECIDED 30 Dec 2026, on research]).
     app.loanId = loanId;
-    app.coolingOffEnd = coolingOffEnd;
     app.disbursedAt = disbursedAt;
     app.utr = utr;
     app.returned = false;
+    app.payouts.set(utr, { disbursedAt, coolingOffEnd });
     this.byLoan.set(loanId, app);
     await this.emit("LoanDisbursed", {
       loan_id: loanId,
@@ -818,25 +823,36 @@ export class FakeLender {
    * Takes `CoolingOffExitRequested`; refused `cooling_off_ended` after its end (CF para 11) and
    * `application_mismatch` when it names another application. The first request inside the period
    * is answered with `CoolingOffExitAnswered` (R1-D-232); a repeat is taken without a second answer.
+   * A request that names its payment (`disbursement_utr`, R1-D-813) is one per payment: refused
+   * `payment_unknown` when the lender never made it for this loan, `payment_returned` when it came
+   * back. One without the field is one per loan, as before.
    */
   async coolingOffExit(event: unknown): Promise<void> {
     const e = this.take("CoolingOffExitRequested", event);
     const app = this.byLoan.get(String(e.data.loan_id));
-    if (!app?.coolingOffEnd || !app.disbursedAt) throw new LenderRefusal("loan_unknown");
+    if (!app) throw new LenderRefusal("loan_unknown");
     if (e.data.lsp_application_ref !== undefined && e.data.lsp_application_ref !== app.lspRef)
       throw new LenderRefusal("application_mismatch");
+    const named = e.data.disbursement_utr as string | undefined;
+    const payout = app.payouts.get(named ?? String(app.utr));
+    if (!payout) throw new LenderRefusal("payment_unknown");
     const requested = Date.parse(String(e.data.requested_at));
-    if (requested > app.coolingOffEnd.getTime()) throw new LenderRefusal("cooling_off_ended");
-    if (app.exitRef) return;
+    if (requested > payout.coolingOffEnd.getTime()) throw new LenderRefusal("cooling_off_ended");
+    if (payout.exitRef || (named === undefined && app.unnamedExit)) return;
+    if (named !== undefined && (named !== app.utr || app.returned))
+      throw new LenderRefusal("payment_returned");
     // Principal plus the APR for the days held (CF para 11), at least one day.
-    const days = Math.max(1, Math.ceil((requested - app.disbursedAt.getTime()) / 86_400_000));
+    const days = Math.max(1, Math.ceil((requested - payout.disbursedAt.getTime()) / 86_400_000));
     const interest = Math.round((app.amountPaise * app.aprBp * days) / (10_000 * 365));
-    app.exitRef = this.id("ext");
+    const exitRef = this.id("ext");
+    payout.exitRef = exitRef;
+    if (named === undefined) app.unnamedExit = true;
     await this.emit("CoolingOffExitAnswered", {
       loan_id: app.loanId,
-      exit_ref: app.exitRef,
+      ...(named === undefined ? {} : { disbursement_utr: named }),
+      exit_ref: exitRef,
       exit_amount_paise: app.amountPaise + interest,
-      payment_instruction: `Pay the exit amount by NEFT or UPI to your loan account with the lender, quoting ${app.exitRef}. Do not pay anyone else.`,
+      payment_instruction: `Pay the exit amount by NEFT or UPI to your loan account with the lender, quoting ${exitRef}. Do not pay anyone else.`,
       answered_at: this.now().toISOString(),
       lsp_application_ref: app.lspRef,
     });

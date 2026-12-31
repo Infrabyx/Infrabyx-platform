@@ -67,6 +67,42 @@ describe("origination schemas (PR-UDF-051)", () => {
     ).toBe("application_id=app_1|decision_version=2");
   });
 
+  it("names the payment of an exit request when given, and keys by it (PR-FBX-2011)", () => {
+    const r = {
+      loan_id: "ln_1",
+      requested_at: T,
+      evidence: { sha256: H, uri: "storage:x/1.pdf" },
+    };
+    const key = (d: Record<string, unknown>) =>
+      originationIdempotencyKey("CoolingOffExitRequested", CoolingOffExitRequestedData.parse(d));
+    // A message of today keeps its key, to the letter.
+    expect(key(r)).toBe("loan_id=ln_1");
+    expect(key({ ...r, disbursement_utr: "HDFCN5202612310" })).toBe(
+      "loan_id=ln_1|disbursement_utr=HDFCN5202612310",
+    );
+    for (const bad of ["", "short", "hdfcn5202612310", "HDFC N520261231", null])
+      expect(CoolingOffExitRequestedData.safeParse({ ...r, disbursement_utr: bad }).success).toBe(
+        false,
+      );
+    const a = {
+      loan_id: "ln_1",
+      exit_ref: "ext_1",
+      exit_amount_paise: 1,
+      payment_instruction: "Pay by NEFT.",
+      answered_at: T,
+    };
+    const named = { ...a, disbursement_utr: "HDFCN5202612310" };
+    expect(CoolingOffExitAnsweredData.parse(named).disbursement_utr).toBe("HDFCN5202612310");
+    expect(CoolingOffExitAnsweredData.safeParse({ ...a, disbursement_utr: "x" }).success).toBe(
+      false,
+    );
+    // The answer's key does not change with it.
+    for (const d of [a, named])
+      expect(originationIdempotencyKey("CoolingOffExitAnswered", d)).toBe(
+        "loan_id=ln_1|exit_ref=ext_1",
+      );
+  });
+
   it("takes the eligibility call's request and answer and refuses bad money, offers without eligibility and unknown outcomes", () => {
     const req = {
       lsp_ref: "lsp_1",
