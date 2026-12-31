@@ -95,6 +95,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **The test stand-in for a CKYC provider** makes no id any more that looks like an Aadhaar number. It turned one contract leg of the release's pull request red by chance.
 - **Lenders under a signed agreement** (R1-D-825; PR-124 to PR-129; #426): `docs/plans/lenders-under-a-signed-agreement.md`, old and new words and what the code needs. A proposal only.
 - **The rest of the fields of Specification 1.8** (R1-D-827; PR-UDF-171, 173, 174): who pays the conciliator, the review of an answer, the amount of a sale notice, and two cases of the lender contract. All names that are still missing: PR-130 (#428).
+- **PR-UDF-180** (R1-D-822; guide §7ri; threat model 3.462; migration `tenancy/0068`): the product's own staff can erase a workspace that has left, within the owner's limits (R1-D-809): the client's written yes on record, the exit complete, no legal hold and no open request, two people, and 30 days to undo it. Built off. **Do not turn it on before the owner's yes.**
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
