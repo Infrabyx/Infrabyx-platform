@@ -23,7 +23,7 @@ import {
   verifyRecord,
 } from "@infrabyx/crypto";
 import { createEgress, type EgressResponse } from "../core/http.js";
-import { vaultKubernetesLogin, type VaultAuth } from "../secrets/vault-login.js";
+import { vaultAuthed, type VaultAuth, type VaultTokenProvider } from "../secrets/vault-login.js";
 import {
   HEALTH_CONTEXT,
   KMS_ALGORITHMS,
@@ -44,7 +44,7 @@ export interface VaultTransitOptions {
    * `kubernetes` in clusters: the service-account login the SECRETS adapter `vault` uses
    * (PR-FBX-110). `token` only in dev and CI. `token-provider` is asked for the token at each call.
    */
-  auth: VaultAuth | { kind: "token-provider"; token: () => Promise<string> };
+  auth: VaultAuth | VaultTokenProvider;
   mount?: string;
   namespace?: string;
   platformKeyId?: string;
@@ -74,7 +74,7 @@ export class VaultTransit implements KmsPort {
     capabilities: { scheduleKeyDeletion: "unsupported" },
   };
   private readonly egress: ReturnType<typeof createEgress>;
-  private readonly authed: ReturnType<typeof vaultKubernetesLogin>;
+  private readonly authed: ReturnType<typeof vaultAuthed>;
   /** Key names already read as `hmac` keys, so a MAC is one call (a key's type never changes). */
   private readonly macKeys = new Set<string>();
 
@@ -85,18 +85,14 @@ export class VaultTransit implements KmsPort {
       allow: [new URL(o.address).hostname],
       ...(o.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
     });
-    const auth = o.auth;
-    this.authed =
-      auth.kind === "kubernetes"
-        ? vaultKubernetesLogin({
-            port: "KMS",
-            adapter: "vault-transit",
-            address: o.address,
-            ...(o.namespace ? { namespace: o.namespace } : {}),
-            auth,
-            egress: this.egress,
-          })
-        : async (send) => send(auth.kind === "token" ? auth.token : await auth.token());
+    this.authed = vaultAuthed({
+      port: "KMS",
+      adapter: "vault-transit",
+      address: o.address,
+      ...(o.namespace ? { namespace: o.namespace } : {}),
+      auth: o.auth,
+      egress: this.egress,
+    });
   }
 
   private get mount(): string {

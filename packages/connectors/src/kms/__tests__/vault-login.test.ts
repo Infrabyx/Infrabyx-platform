@@ -1,5 +1,5 @@
 // The Kubernetes login of `vault-transit`, shared with the SECRETS adapter `vault` (PR-FBX-110 (1)).
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -234,5 +234,39 @@ describe("VaultSecrets with the same login", () => {
     expect(await s.list("a/")).toEqual(["a/k"]);
     expect(logins).toHaveLength(2);
     expect(await s.health()).toMatchObject({ status: "down" }); // the stub has no /sys/health
+  });
+
+  it("asks a token provider at each call, so a renewed token needs no new start (PR-OH-55)", async () => {
+    const file = join(dir, "renewed");
+    await writeFile(file, "one\n");
+    const s = new VaultSecrets({
+      address,
+      auth: { kind: "token-provider", token: () => readFile(file, "utf8") },
+      allowLoopbackHttp: true,
+    });
+    valid = new Set(["one"]);
+    await s.list("a/");
+    valid = new Set(["two"]);
+    await writeFile(file, "two\n");
+    await s.list("a/");
+    expect(calls.map((c) => c.token)).toEqual(["one", "two"]);
+    expect(logins).toHaveLength(0);
+  });
+
+  it("sends nothing without a token, and never shows what the provider threw", async () => {
+    for (const token of [
+      async () => " ",
+      async () => Promise.reject(new Error("secret-token in /run/token")),
+    ]) {
+      const auth = { kind: "token-provider" as const, token };
+      const s = new VaultSecrets({ address, auth, allowLoopbackHttp: true });
+      const e = await s.list("a/").catch((x: unknown) => x);
+      expect(e).toMatchObject({ code: "IPB-PORT-001" });
+      expect(inspect(e, { depth: 9 })).not.toContain("secret-token");
+      await expect(transit({ auth }).encrypt("k", text)).rejects.toMatchObject({
+        code: "IPB-PORT-001",
+      });
+    }
+    expect(calls).toHaveLength(0);
   });
 });
