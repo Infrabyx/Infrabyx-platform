@@ -2,7 +2,19 @@
 
 **Canonical contract for events, APIs, data ownership, identity and connectors across LawDocs, Finbyx, Udofin, the Infrabyx Operations Hub, Equator Resolution, LawDocsComply, the Recovery Suite (future Udolex), non-RE lenders, future ecosystem apps and third parties**
 
-Version 1.7 · 29 December 2026 · Companion to the Infrabyx Platform Baseline Standard (IPB) v1.0, the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, whose event, API and layout tables remain as summaries and point here as canonical · Supersedes v1.6 of 28 December 2026 (changes in Part 16.0) *(v1.7: owner-authorised amendment, owner's answers of 28 and 29 December 2026 to OWNER-QUESTIONS #168, #377 to #381, #387 and #388)* · v1.6 superseded v1.5 of 13 November 2026 (changes in Part 16.1) *(v1.6: owner-authorised amendment, owner's order of 28 December 2026)* · v1.5 superseded v1.4 of 5 November 2026 (changes in Part 16.2) *(v1.5: owner-authorised amendment, OWNER-QUESTIONS #127)* · v1.4 superseded v1.3 of 4 November 2026 (changes in Part 16.3) *(v1.4: owner-authorised amendment, OWNER-QUESTIONS #116)* · v1.3 superseded v1.2 of 26 October 2026 (changes in Part 16.4) *(v1.3: owner-authorised amendment, OWNER-QUESTIONS #105)* · v1.2 superseded v1.1 of 24 October 2026 (changes in Part 16.5) *(v1.2)*
+Version 1.8 · 31 December 2026 · Companion to the Infrabyx Platform Baseline Standard (IPB) v1.0, the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, whose event, API and layout tables remain as summaries and point here as canonical · Supersedes v1.7 of 29 December 2026 (changes in Part 16.0) *(v1.8: owner-authorised amendment, owner's order of 31 December 2026)* · v1.7 superseded v1.6 of 28 December 2026 (changes in Part 16.1) *(v1.7: owner-authorised amendment, owner's answers of 28 and 29 December 2026 to OWNER-QUESTIONS #168, #377 to #381, #387 and #388)* · v1.6 superseded v1.5 of 13 November 2026 (changes in Part 16.2) *(v1.6: owner-authorised amendment, owner's order of 28 December 2026)* · v1.5 superseded v1.4 of 5 November 2026 (changes in Part 16.3) *(v1.5: owner-authorised amendment, OWNER-QUESTIONS #127)* · v1.4 superseded v1.3 of 4 November 2026 (changes in Part 16.4) *(v1.4: owner-authorised amendment, OWNER-QUESTIONS #116)* · v1.3 superseded v1.2 of 26 October 2026 (changes in Part 16.5) *(v1.3: owner-authorised amendment, OWNER-QUESTIONS #105)* · v1.2 superseded v1.1 of 24 October 2026 (changes in Part 16.6) *(v1.2)*
+
+---
+
+## WHAT CHANGED IN v1.8 *(v1.8)*
+
+Minor version (Part 14.1): new messages, optional fields, names for what was given in words, and clarifications. No message of v1.7 becomes invalid, and no parallel run is required. It files the texts of `infrabyx-platform` `docs/platform-requests.md` that the owner approved on 31 December 2026. A text here builds nothing and turns nothing on.
+
+1. **New messages:** `LoanReopened` (6.3), `PaymentReversed` (6.4), `CollateralSaleNoticeGiven` (6.5), all three signed (3.6); `RecoveryFeedItemSent` and `RecoveryFeedItemAnswered` (6.8); `InvoiceMonthTotalled` (6.27).
+2. **Optional fields:** `disbursement_utr` of the cooling-off exit (6.3); `recipient` and `valid_until` of a consent purpose (6.2); `cost_borne_by` and `borrower_share_paise` (6.9); three fields for an answer reviewed at the lender (6.12).
+3. **Fields named:** the tenant map (4.1, 5.2); the recovery messages and the short form for the borrower's product (6.8); `daily_reconciliation_v1` (6.4); the picture of a loan (6.3); securities, drawdown and facility (6.2, 6.3); what the Hub signs in a licence (6.27); four signed messages of LawDocs (6.31, 6.32).
+4. **Names and hosts:** two scopes for collateral and the readers of the directory (4.5, 6.29); the host of the schemas (3.2, Appendix A); Expo SDK 58 (runtime table).
+5. Change log 16.0.
 
 ---
 
@@ -19,7 +31,7 @@ Minor version (Part 14.1). It files the texts that v1.6 left for the owner's dec
 7. **The KYC Identifier never travels in an event** (6.2).
 8. **Storage of a tenant:** archives sealed for the tenant's certificate, and the key mode `PROVIDER_MANAGED` (5.2 entity 41, 12.2).
 9. **A second administrator:** `TenantProvisioned` may carry `second_admin_email` (6.29).
-10. Certification test "Execution, charges and keys (v1.7)" (14.3); change log 16.0.
+10. Certification test "Execution, charges and keys (v1.7)" (14.3); change log 16.1.
 
 ---
 
@@ -32,7 +44,7 @@ Minor version (Part 14.1): new events, optional fields, code values and clarific
 3. **Fields named or added:** optional fields of the origination events and the offer's `total_repayable` (6.2); `DisbursementFailed` with a returned payout (6.3); `contact_purpose` (6.7); `answer_by` (6.9); `DataPrincipalRequest` and its answer (6.14); the `register` block of `EvidenceSubmitted` and the key of `ReturnStatusUpdated` (6.15); the facts of `InterestCertificateIssued` (6.20).
 4. **Archive standard 1.1** beside 1.0: daily and weekly archives (12.1); a blank `legal_hold` (12.1).
 5. **Names aligned:** error-code areas `IPB-RULE`, `IPB-EXP` and `IPB-A11Y` (3.12); the brand tokens' semantic names (5.4); the prefixes `ux.*` and `ntf.*` in `UserPreferencesSynced` (6.40).
-6. Certification test "Answers and signed failures (v1.6)" (14.3); change log 16.1, which also lists the texts that are **not** filed.
+6. Certification test "Answers and signed failures (v1.6)" (14.3); change log 16.2, which also lists the texts that are **not** filed.
 
 ---
 
@@ -42,7 +54,7 @@ Minor version (Part 14.1): the payload of an existing event is fixed for the fir
 
 1. **`ObligationPublished` payload**: ids and keys only (`obligation_ref`, `business_id`, `version`, `change_type`, `instrument_ref`, `authority`, `family`, `effective_from`, `effective_to`, `release_id`, `applicability_keys`), `dataclass = INTERNAL`, no other field; the obligation's text is pulled with `GET /v1/grc/obligations` (6.15). Schema `[registry-base]/schemas/grc/ObligationPublished/1.0.0.json`.
 2. One superseded internal name, `in.lawdocscomply.cnt.ObligationPublished.v1` (6.17).
-3. Certification test "Obligation feed (v1.5)" (14.3); change log 16.2.
+3. Certification test "Obligation feed (v1.5)" (14.3); change log 16.3.
 
 ---
 
@@ -52,7 +64,7 @@ Minor version (Part 14.1): one header and its rules; no event, field, schema, co
 
 1. **`X-Infrabyx-JWS`**: the HTTP request header that carries a regulated message's detached JWS on every delivery, its form (one compact detached JWS, RFC 7515 Appendix F, ES256, under the platform's approved JWS profile), what it signs, and the consumer's and producer's rules (3.6; 3.4).
 2. Batches and files are unchanged; a replayed regulated message is re-delivered on its own (3.6).
-3. Certification test "Detached JWS header (v1.4)" (14.3); change log 16.3.
+3. Certification test "Detached JWS header (v1.4)" (14.3); change log 16.4.
 
 ---
 
@@ -63,7 +75,7 @@ Minor version (Part 14.1): two new events, one optional field, one code table an
 1. **`ProvisioningRequested`** (product → OH) and **`ProvisioningFailed`** (OH → the requesting product) added to 6.29, both signed regulated messages (3.6).
 2. **`provisional_tenant_id?`** added to `TenantProvisioned`'s key payload fields.
 3. **Code table `provisioning_failure_reason`** and the rules for one outcome per request, idempotency, PRODUCTION, data and **retention of a failed or expired provisional tenant** (6.29).
-4. **Tag (N13)** for canonical names adopted in v1.3 (6.1); certification test "Provisioning request and failure (v1.3)" (14.3); change log 16.4.
+4. **Tag (N13)** for canonical names adopted in v1.3 (6.1); certification test "Provisioning request and failure (v1.3)" (14.3); change log 16.5.
 
 ---
 
@@ -82,7 +94,7 @@ Minor version (Part 14.1): new owner code, product, principles, entities, domain
 9. **Vidhi cross-product delegation contract** (4.9; events 6.36): a Vidhi task in one product requests data or action from another only through `VidhiTaskDelegated` with an explicit `consentref` and under the receiving product's autonomy ceiling; locked-list actions can never be delegated.
 10. **Vendor assurance publication contract** (6.34): OH14.6 is the system of record; products hold read-only mirrors keyed by `vad_id` and digest; acknowledgement events return to OH.
 11. **Runtime and version pins** (3.12; Appendix C): Node.js 24.22.1 for every product; capability-port names per IPB-01 §01.4.4 and TCP port variables per IPB-11; error-code prefixes confirmed non-colliding; export package and MCP resource names per product.
-12. Part 14: IPB change-propagation rule; three new certification groups (Legal-tech boundaries; Product scope, brand and white-label; Delegation, trust and content). Part 15: website and CMS, Vidhi and trust-publication waves plus LawDocs rows. Part 16 becomes the cumulative change log (now 16.5 v1.2, 16.6 v1.1). New Appendix C (cross-pack consistency table).
+12. Part 14: IPB change-propagation rule; three new certification groups (Legal-tech boundaries; Product scope, brand and white-label; Delegation, trust and content). Part 15: website and CMS, Vidhi and trust-publication waves plus LawDocs rows. Part 16 becomes the cumulative change log (now 16.6 v1.2, 16.7 v1.1). New Appendix C (cross-pack consistency table).
 13. Error codes added (3.9): `product-scope-denied`, `delegation-not-permitted`, `locked-action`, `brand-host-unknown`, `mirror-digest-mismatch`.
 
 ---
@@ -158,7 +170,7 @@ Each product exposes partner APIs through its own gateway (TLS 1.3, mTLS for mac
 | `source` | `urn:infrabyx:[product]:[tenantid]` (finbyx, udofin, oh, equator, ldc, udolex, fiapp, and from v1.2 `lawdocs` *(v1.2, from LD App. Y)*; for `oh` the tenant segment is the Infrabyx group company's `legal_entity_id`: `urn:infrabyx:oh:[legalentityid]`) or `urn:ext:[connector-id]:[tenantid]` |
 | `type` | `in.infrabyx.[domain].[EventName].v[major]`, `[EventName]` exactly as Part 6 |
 | `subject` | Aggregate id; ordering and partition key. For the events of 6.2 and 6.3, see 3.5 *(v1.7)* |
-| `time`, `dataschema`, `data` | RFC 3339 (IST); `[registry-base]/schemas/[domain]/[EventName]/[semver].json`; payload |
+| `time`, `dataschema`, `data` | RFC 3339 (IST); `[registry-base]/schemas/[domain]/[EventName]/[semver].json`; payload. `[registry-base]` is `https://registry.infrabyx.com`. A receiver does not fetch it *(v1.8)* |
 | `tenantid`, `reid` | Producer tenant (Part 4.1); ecosystem RE id, or for a non-RE lender its ecosystem lender id (`lnd_` + ULID, with `lender_type` in the payload, Part 6.24); `none` only for platform and Operations Hub internal events |
 | `productfamily` | PL, PDL, MSME, LAP, HL, VL, GOLD, LAS, LAMF, CD, MFI, SCF, MED, LEF, RF, DR, CORP, STAFF, DCL, EDU, PF (codes as Finbyx Part 6.3.3); co-lent loans `CLN-[base]` (e.g. `CLN-PL`); `na` for non-loan events |
 | `correlationid`, `causationid` | Journey id; id of the causing event or request |
@@ -183,7 +195,7 @@ Each product exposes partner APIs through its own gateway (TLS 1.3, mTLS for mac
 
 **Aggregates of 6.2 and 6.3** *(v1.7)*. The `subject` is `application_id` for the origination events that carry it (`ApplicationStatusChanged`, `AdditionalInfoRequested`, `DecisionMade`, `KFSIssued`, `SanctionLetterIssued`, `ExecutionPackIssued`, and `ESignCompleted` and `EStampCompleted` when they carry it, else their `document_id`), so one application is one ordered stream for each producer; `lsp_application_ref` for what the LSP sends before it holds the lender's id (`ApplicationSubmitted`, and `BorrowerAccepted`, else its `kfs_id`); `loan_id` once the loan exists (`LoanDisbursed`, the cooling-off events and the other events of 6.3), except `ServiceRequestRaised` and `ServiceRequestAnswered`, whose subject is `request_id`; `document_id` for `DocumentShared` (6.13). `CustomerDueDiligenceCompleted` takes `customer_ref`, else `application_id`. An event not named here takes the first of `loan_id`, `application_id` and `lsp_application_ref` that it carries. Each producer counts `seq` per subject from 1, so the order holds within one `source`.
 
-Producers write to a transactional outbox with the state change; consumers store `(source, id)` and the business key before processing. Order is guaranteed per `subject` by `seq`; gaps are parked 15 minutes, then replayed, else `ReconciliationBreakRaised`. Replay retention ≥ 90 days (365 for collateral, recovery, ADR, litigation and DLG); owners expose `GET /v1/[aggregate]/{id}` snapshots with the last `seq`.
+Producers write to a transactional outbox with the state change; consumers store `(source, id)` and the business key before processing. Order is guaranteed per `subject` by `seq`; gaps are parked 15 minutes, then replayed, else `ReconciliationBreakRaised`. Replay retention ≥ 90 days (365 for collateral, recovery, ADR, litigation and DLG); owners expose `GET /v1/[aggregate]/{id}` snapshots with the last `seq` (for a loan: 6.3 *(v1.8)*).
 
 ## 3.6 Tokens, signatures and documents
 
@@ -197,6 +209,7 @@ Producers write to a transactional outbox with the state change; consumers store
 - **Regulated messages added in v1.3** *(v1.3)*: `ProvisioningRequested`, `ProvisioningFailed` (6.29). As for `TenantProvisioned`: RFC 9421 in transit and a detached JWS over the CloudEvent, stored with it so the proof can be re-verified after the HTTP exchange. The JWS is made with the producer's ecosystem signing key (for `ProvisioningRequested`, the product's; for `ProvisioningFailed`, the Operations Hub's), and the consumer checks it against the key set it already pins for that producer. A consumer refuses an unsigned or wrongly signed event with `signature-invalid` and never acts on it.
 - **Regulated messages added in v1.6** *(v1.6)*: `CoolingOffExitAnswered` and `DisbursementFailed` (6.3), `ServiceRequestAnswered` (6.3), `MandateRevocationAnswered` (6.4), `CustomerDueDiligenceCompleted` (6.2), `ADRInvitationAnswered` (6.9), `DataPrincipalRequest`, the request and its answer (6.14). As for `LoanDisbursed`: RFC 9421 in transit and a detached JWS over the CloudEvent in `X-Infrabyx-JWS`, stored with it so the proof can be re-verified after the HTTP exchange. The consumer refuses an unsigned or wrongly signed one with `signature-invalid` and never acts on it.
 - **Regulated messages added in v1.7** *(v1.7)*: `ExecutionPackIssued` (6.2), `ChargePosted` (6.3), `LoanTransferred` and `ServicerChanged` (6.6), on the same terms as those of v1.6. The two transfer events tell a borrower whom to pay from now on, so an unsigned one is refused and its payment instruction is never shown.
+- **Regulated messages added in v1.8** *(v1.8)*: `PaymentReversed` (6.4), `LoanReopened` (6.3) and `CollateralSaleNoticeGiven` (6.5), on the same terms as those of v1.6.
 - **Transport of the detached JWS** *(v1.4)*: a regulated message delivered by HTTP push (3.1, 3.4) carries its detached JWS in the request header **`X-Infrabyx-JWS`** (lower case `x-infrabyx-jws` in HTTP/2 and HTTP/3; header names are case-insensitive), on the first delivery and on every retry. The header value is exactly one compact detached JWS, `BASE64URL(protected header) || ".." || BASE64URL(signature)` (RFC 7515 Appendix F), at most 1,024 octets, with no whitespace, no comma-joined list and no second `X-Infrabyx-JWS` header.
 - **What the JWS signs** *(v1.4)*: the JCS form (RFC 8785) of the CloudEvent in the request body, without a `signature` attribute if one is present, so a proof stays valid when the event is stored or re-serialised. The payload is base64url-encoded in the signing input as RFC 7515 specifies; the protected header holds `alg` (`ES256` only), `kid`, `typ` (`ipb-regulated-message+jws`), `iat` and `jti`, and nothing else (no `b64`, `crit`, `jku`, `jwk`, `x5u` or `x5c`).
 - **Consumer** *(v1.4)*: before its `2xx` (3.4), a consumer of a regulated message verifies the JWS against the key set it pins for the producer (`kid`, an `iat` within 5 minutes back and 1 minute ahead, `jti` not seen before for that producer), and stores the header value byte for byte beside the event. A regulated message with no `X-Infrabyx-JWS`, with more than one, or with one that does not verify is refused with `signature-invalid` and never processed. A consumer ignores the header on a message that is not regulated, and stores nothing for it.
@@ -263,7 +276,7 @@ Collision check (26 October 2026): no two rows share a prefix; `RS-` is used onl
 ## 4.1 Organisations, tenants and RE identifiers
 
 - **Organisation registry:** one `org_id` per legal organisation (name, constitution, CIN, masked PAN, GSTIN, LEI, `group_id`, role flags `is_re`, `is_lsp`, `is_odr_institution`, `is_service_provider`, and from v1.1 `is_non_re_lender` (credit co-operative societies) and `is_group_operator` (Infrabyx group companies, Part 4.6)). Groups drive LawDocsComply group mode and group-outsourcing controls (OUT paras 45–51, 90–92).
-- **Tenant map:** each product maps its `tenantid` to `org_id` (with environment, status and effective dates), served by `GET /v1/tenant-map` to authorised counterparts only.
+- **Tenant map:** each product maps its `tenantid` to `org_id` (with environment, status and effective dates), served by `GET /v1/tenant-map` to authorised counterparts only. The fields of an entry *(v1.8)*: `tenantid`, `org_id`, `environment` (`SANDBOX`, `UAT`, `PRODUCTION`), `status` (`PROVISIONING`, `ACTIVE`, `SUSPENDED`, `EXITED`; a reader treats another value as not active), `valid_from`, `valid_to` (dates; `valid_to` may be null), and the optional `brand_pack_id` and `whitelabel_link_id`.
 - **Links** are explicit, dated and authorise every message between two parties: `re_lsp_link` (products, territories, recovery-agent appointment, DLG flag), `re_odr_link` (rules, fees, clause refs), `re_grc_link` (compliance mode), `cla_link` (co-lenders), `re_sp_link` (service provider or agency appointment under OUT Ch III: services, territories, recovery-agent appointment, scopes, dates; used by agencies, AGY connectors and the field-investigation app). From v1.1: `lender_lsp_link` (a non-RE lender's deal with Udofin; fields as `re_lsp_link` plus `lender_type = NON_RE_SOCIETY`), `tenant_link` (a contract between two tenants for investment, ARC, servicing or look-through data: parties, purpose, events and layouts, dates; Part 6.25) and `group_grant` (Part 4.6).
 - **Links added in v1.2** *(v1.2, from LD App. Y)*: `legal_sor_link` (one organisation's tenants in LD and LDC under the same `org_id`: LD tenant, LDC tenant, kernel choices — `GOVERNANCE` → LD or LDC; `HRMS` → LD or LDC; `LEGAL` → LD, or LDC P26 only where no LD tenant exists — effective dates, migration state, approvals by both tenants' admins under maker-checker; decides which product is the system of record per kernel and authorises the projections in 6.31 and 6.23); `signing_handoff_link` (an organisation's tenant in a requesting product, for example Finbyx, and the same organisation's LD tenant: OAuth client id, document classes, `valid_from`, `valid_to`, approver = LD tenant admin; lets the requesting product create LawDocs-hosted signing requests in the organisation's own LD tenant, principle 15); `deposit_link` (one individual's accounts in a depositing product, for example Udofin, and LD: pairwise link ref, depositor client id, LD folder, `valid_from`, `revoked_at`; opt-in deposit of the individual's own documents into their Legal Vault, 6.13); `finbyx_legal_link` (an RE's Finbyx tenant and the same RE's LD tenant: `reid`, `org_id`, both tenants, permitted contracts — template packs, `DocumentShared` to recovery cases, litigation projection — approvals; lets the RE's legal department see recovery litigation and share drafted documents). **Legal-matter system-of-record rule:** where an organisation holds tenants in both LawDocs and LawDocsComply, exactly one product is the system of record for the `LEGAL` kernel (`legal_matter`, `court_case`, `agreement`, `contract_obligation`), recorded in `legal_sor_link`; the default is LawDocs; LawDocsComply P26 holds a projection only and is system of record solely for organisations with no LD tenant. A switch is a `SystemOfRecordSwitched` event (6.29) after a reconciled export and import; until it completes the outgoing product remains the owner. **White-label link** *(v1.2)*: `whitelabel_link` (a reseller or partner `org_id`, the operating Infrabyx legal entity, the `brand_pack` id, the product, the end-customer tenant ids it covers, merchant-of-record choice, DLA and RE references for Udofin brands, `valid_from`, `valid_to`; 5.4).
 - **RE identifiers:** `reid` (`re_` + ULID, stable); `rbi_cor_no` verified at onboarding [VERIFY: source for automated checks]; `re_category` and `sbr_layer` from Finbyx `entity_regulatory_profile`; `sarfaesi_notified` (NBFC only with assets ≥ ₹100 crore and debt ≥ ₹20 lakh: S.O. 856(E) of 24 Feb 2020 as amended by S.O. 652(E) of 12 Feb 2021) and `rdb_notified` (false for NBFCs and HFCs unless notified under RDB s.2(h)(ii)) with gazette refs; a SARFAESI notification does not make an NBFC a financial institution under RDB s.2(h) (*Tata Motors Finance v Naushad Khan*, Bom HC, 2023); `lsp_id`; one `dla_id` per DLA per platform per RE (CF para 18).
@@ -310,6 +323,7 @@ Scopes are `[domain].[resource]:[action]`; producers filter fields, and LSP proj
 | `origination.application:write`, `origination.decision:read` | LSPs, DSAs, co-lending originators (own applications) |
 | `servicing.loan:read.lsp`, `payments.mandate:write` | LSPs (loans they sourced or service) |
 | `collateral.pledge:orchestrate`, `collateral.position:read.lsp` | LSPs as the RE's technology provider (OTP steps, display; never accept, invoke or release) |
+| `collateral.eligibility:quote`, `collateral.margincall:cure` *(v1.8)* | LSPs: `POST /v1/collateral/eligibility-quotes` and `POST /v1/margin-calls/{id}/cure-intents` (6.5) |
 | `collateral.position:write`, `recovery.case:write`, `adr.referral:create` | RE system only |
 | `colending.share:write` | Co-lender RE systems |
 | `collections.allocation:read`, `collections.activity:write` | Appointed agents and LSPs while the appointment is active |
@@ -323,7 +337,7 @@ Scopes are `[domain].[resource]:[action]`; producers filter fields, and LSP proj
 | `ops.provisioning:ack`, `ops.ticket:write`, `crm.request:write`, `billing.quote:write`, `billing.order:write`, `billing.dispute:write`, `billing.catalogue:read`, `ops.claims:check` | Finbyx and Udofin product services calling the Hub (Equator and LawDocsComply: provisioning acknowledgement, catalogue and claims gate only) (Parts 6.27, 6.29) |
 | `billing.usage:write` | Finbyx and Udofin metering services (aggregates only) |
 | `members.member:read`, `members.application:write` | Udofin, for a society with an active deal (Part 6.24) |
-| `directory.professional:read`, `directory.allocation:write` | Finbyx RS and Udolex (Part 6.29) |
+| `directory.professional:read`, `directory.allocation:write` | Finbyx RS and Udolex (Part 6.29); LawDocs, see below; the group's legal tools and websites: the search alone, with `directory.professional:read` *(v1.8)* |
 | `directory.conflict:read` | Equator (counts only, Part 4.6) |
 | `risk.feed:write`, `grc.kri:read` | Finbyx and Udofin risk services; KRI and obligation pull from LawDocsComply (Part 6.22) |
 | `external.workspace:read`, `external.grant:write` | Named external users under an active grant; the RE's system and Udofin's lender portal on a recorded RE approval (Part 4.7) |
@@ -609,7 +623,7 @@ Every entity has `id` (prefix + ULID), `reid`, `tenantid`, `owner_system`, `vers
 | 40, 41 | `export_job`, `archive`, `storage_target` | LD as producing product; folder profiles in 12.5 |
 | 42 | `professional`, `matter_allocation` | `professional` copies add LD (Rule 36 fields only, for directory display that is OFF by default). `matter_allocation` producers add LD for engagements of advocates by organisations through the LawDocs marketplace; optional `org_id` where the client has no `reid`; allocation basis adds `CLIENT_CHOICE` |
 | 44 | `group_grant` | LD staff realm added as a consumer (SCIM); mandatory `product_scope[]` *(v1.2; 4.8)* |
-| 36 (tenant map, 4.1) | `tenant` | Optional `brand_pack_id` and `whitelabel_link` ref on every tenant-map entry so that counterparts can resolve the brand under which a tenant is served *(v1.2)* |
+| 36 (tenant map, 4.1) | `tenant` | Optional `brand_pack_id` and `whitelabel_link_id` *(v1.8)* on every tenant-map entry so that counterparts can resolve the brand under which a tenant is served *(v1.2)* |
 
 ## 5.3 Code tables
 
@@ -680,7 +694,7 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 **Tags:** **(E)** existing Finbyx Part 5.2 interface, unchanged; **(A)** one of the six Udofin Part 5.2 proposals, **adopted in v1.0 of this specification subject to approval by both the Finbyx and Udofin product owners** (until both approvals are recorded, send through the RE's agreed manual channel and log); **(N)** new canonical name fixed in v1.0 for the Finbyx v1.4 and Udofin v1.1 prompts; **(N+)** added by this specification; **(N11)** new canonical name adopted in v1.1 for the Finbyx v1.5, Udofin v1.2 and Operations Hub v1.0 prompts (the (A) approval rule applies until the Finbyx and Udofin owners approve v1.1); **(N11+)** API or field added by v1.1. **Signed** = regulated message (3.6); **API** = synchronous. Parties as Part 5.1 plus **AGY** agency or dialler, **FIA** field-investigation app, **CL** co-lender, **DSP** dispatch adapter, **CDA** court-data adapter, **OH** Operations Hub, **INS** insurer or registered insurance partner, **CIC** credit information company, **TR** securitisation trustee or SPE, **SOC** a non-RE lender's (society's) own system; an RE on another LMS takes the FX role, and FIA working for an appointed agent takes the AGY role in 6.7 (allocations, activity, PTP, visits, receipts). The idempotency key is the consumer's business unique constraint (besides `(source, id)`). **std** = delivery p95 ≤ 5 minutes (3.8). LSP consumers receive `.lsp` projections; scopes in 4.5. Events in 6.18–6.30 carry `productfamily = na` unless they concern one loan; every subscription to them is checked at registration against the routing rules of its section (for example 6.23 tenant-internal, 6.27 aggregates only to the Hub, 6.30 Udofin and insurer only).
 
 
-**Tags added in v1.2** *(v1.2)*: **(N12)** new canonical name adopted in v1.2 for the LawDocs v1.1, LawDocsComply v1.3, Equator v3.2, Finbyx v1.6, Udofin v1.3 and Operations Hub v1.1 prompts; **(N12+)** API or field added by v1.2; **(IPB)** the event was proposed in an IPB "Proposed Ecosystem events" table and is registered here under its canonical name (the proposed name, where different, is in 6.17 and is never emitted). Until every affected owner records approval of v1.2 (Part 16.5), the (A) rule applies to (N12) events: send through the agreed manual channel and log. Tables for the v1.2 domains (6.34–6.40) carry two further columns — `data` field types and the `dataclass` / consent rule — because their consumers include public-site and marketing systems where the data-class ceiling is the main control.
+**Tags added in v1.2** *(v1.2)*: **(N12)** new canonical name adopted in v1.2 for the LawDocs v1.1, LawDocsComply v1.3, Equator v3.2, Finbyx v1.6, Udofin v1.3 and Operations Hub v1.1 prompts; **(N12+)** API or field added by v1.2; **(IPB)** the event was proposed in an IPB "Proposed Ecosystem events" table and is registered here under its canonical name (the proposed name, where different, is in 6.17 and is never emitted). Until every affected owner records approval of v1.2 (Part 16.6), the (A) rule applies to (N12) events: send through the agreed manual channel and log. Tables for the v1.2 domains (6.34–6.40) carry two further columns — `data` field types and the `dataclass` / consent rule — because their consumers include public-site and marketing systems where the data-class ceiling is the main control.
 
 **Tags added in v1.3** *(v1.3)*: **(N13)** new canonical name adopted in v1.3 (6.29 `ProvisioningRequested` and `ProvisioningFailed`). The change is additive: a v1.2 consumer that does not subscribe to the new types is unaffected, and no existing event, field or code changes meaning.
 
@@ -715,6 +729,30 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 
 **The KYC Identifier** *(v1.7)*. The 14-digit identifier of the Central KYC Records Registry never travels in an event, in clear or encrypted. A product that must show it fetches it once from the lender, shows it and does not keep it. The call for this is not defined yet.
 
+**Who receives what in `consent_purposes`** (`ApplicationSubmitted`) *(v1.8)*. Each entry has `purpose` and `consent_ref`. Two optional fields for each entry, and four codes:
+
+| Field | Form |
+|---|---|
+| `purpose` codes | `SHARE_APPLICATION_STATUS`, `SHARE_REPAYMENT_STATUS`, `SHARE_ARREARS_STATUS`, `SHARE_COLLATERAL_STATUS`, for what the lender tells the LSP; the list stays open |
+| `recipient` | {`party_ref`, `role`: `LENDER`, `LSP` or `OTHER`}. `party_ref` is the id of §4.1, never a name |
+| `valid_until` | A date, where the consent ends by itself |
+
+- The lender tells an LSP only what an entry covers whose recipient is that LSP. Without an entry a person at the lender records the consent, as today.
+- `ConsentWithdrawn` (§6.14) with the same `consent_ref` ends it.
+- A message of today stays valid.
+
+The lender decides each figure; the LSP shows them.
+
+**The lender's list of securities** *(v1.8)*. `ProductCatalogPublished` names its version only. The list: `GET /v1/securities-lists/{version}`, signed by detached JWS, never changed under the same version.
+
+| Field | Form |
+|---|---|
+| `haircut_table_version`, `effective_from` | The version of `ProductCatalogPublished` |
+| `items[]` | {`isin` or `scheme_code`, `group`, `haircut_pct`, `max_units` or `max_value` (optional)} |
+| `limits` | {`minimum_loan`, `maximum_loan`, `maximum_share_pct` of one security in the pledge} |
+| `margin` | {`permitted_ltv_pct`, `call_at_ltv_pct`, `cure_working_days`}, as `MarginCallRaised` uses them |
+| `price_max_age_working_days` | From when on a price is too old for a drawdown |
+
 ## 6.3 Servicing (`servicing`)
 
 | Event or API | Producer → consumer(s) | Trigger | Key payload fields | Owner | Idempotency key | SLA |
@@ -722,8 +760,8 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 | `LoanDisbursed` (E) signed | FX → UD, CL | Bank confirms settlement | utr, amount, value date, beneficiary type, kind (INITIAL, TRANCHE, DRAWDOWN), cooling-off end; optional: the lender's application id, the time of disbursal *(v1.6)* | FX | (loan_id, utr) | std |
 | `DisbursementFailed` (E) signed *(v1.6)* | FX → UD | Payout failed or returned | loan_id, attempt (from 1; each payout attempt its own), reason (a code, and the lender's words when it gives them), next step (a code and the lender's words, plain text with no link and no account number), failed_at, application_id or lsp_application_ref (at least one); for a returned payout, returned_utr and returned_at | FX | (loan_id, attempt) | std |
 | `DrawdownRequested` (N+) API `POST /v1/facilities/{loan_id}/drawdowns` | UD → FX (FAPI 2.0) | Borrower requests a drawdown | amount, acr, auth_time | FX decides; executes as `LoanDisbursed` | Idempotency-Key | Accept or reject ≤ 2 s |
-| `CoolingOffExitRequested` (E) | UD → FX | Exit within cooling-off (CF para 11) | requested_at, evidence | UD request; FX payable | loan_id | std |
-| `CoolingOffExitAnswered` (N16) signed *(v1.6)* | FX → UD | The lender answers an exit request (CF para 11) | loan_id, exit_ref, exit amount (paise: principal and proportionate APR), payment instruction (text, no link), answered_at | FX | (loan_id, exit_ref) | std |
+| `CoolingOffExitRequested` (E) | UD → FX | Exit within cooling-off (CF para 11) | requested_at, evidence; optional: disbursement_utr, the UTR of the `LoanDisbursed` the borrower exits from *(v1.8)* | UD request; FX payable | loan_id; with disbursement_utr: (loan_id, disbursement_utr) *(v1.8)* | std |
+| `CoolingOffExitAnswered` (N16) signed *(v1.6)* | FX → UD | The lender answers an exit request (CF para 11) | loan_id, exit_ref, exit amount (paise: principal and proportionate APR), payment instruction (text, no link), answered_at, and disbursement_utr when the request had it *(v1.8)* | FX | (loan_id, exit_ref) | std |
 | `ChargePosted` (N17) signed *(v1.7)* | FX → UD | The lender puts a charge on the loan account outside a returned payment, changes it or takes it back | loan_id, charge_id, version (from 1), status (`POSTED`, `REVERSED`), code (open: for example `LEGAL_CHARGE`, `PENAL_CHARGE`), amount and tax (paise; the amount is without the tax), charged_on, the clause that allows it, notice_ref, posted_at; optional: the lender's words (no link), in the KFS or not and the KFS charge reference, reason code, position | FX | (charge_id, version) | Before the borrower is asked for it |
 | `ScheduleIssued` (E) | FX → UD | Loan booked | schedule_version, instalments | FX | (loan_id, schedule_version) | std |
 | `ScheduleChanged` (E) | FX → UD, CL | Reset, tranche, restructuring, moratorium end, settlement | schedule_version, reason, effective date | FX | (loan_id, schedule_version) | std |
@@ -736,9 +774,50 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 | `ServiceRequestAnswered` (N16) signed *(v1.6)* | FX → UD | The lender answers a service request | request_id, outcome, message, document_ids?, answered_at | FX | (request_id, outcome) | std |
 | API `GET /v1/facilities/{loan_id}/summary` | UD → FX | Display | limit, utilised, DP, available, as_of | FX | n/a | p95 ≤ 800 ms |
 
-**A payout returned after `LoanDisbursed`** *(v1.6)*. It is told by `DisbursementFailed` with `returned_utr`, the UTR of the `LoanDisbursed` whose payout came back, and `returned_at`, when the lender learnt of the return; `attempt` continues the loan's count. `returned_utr` names a `LoanDisbursed` of the same `loan_id`; a failure without it is a payout that never settled. The consumer moves that disbursement from disbursed to returned, shows the lender's reason and next step, and never shows the UTR in full. A re-payout is a new `LoanDisbursed` with a new UTR on the same `loan_id` and carries its own `cooling_off_end` [VERIFY: whether CF para 11's look-up period restarts on the re-payout; the lender's counsel]. A cancelled loan is told by the lender's closure events, never by this event alone.
+**A payout returned after `LoanDisbursed`** *(v1.6)*. It is told by `DisbursementFailed` with `returned_utr`, the UTR of the `LoanDisbursed` whose payout came back, and `returned_at`, when the lender learnt of the return; `attempt` continues the loan's count. `returned_utr` names a `LoanDisbursed` of the same `loan_id`; a failure without it is a payout that never settled. The consumer moves that disbursement from disbursed to returned, shows the lender's reason and next step, and never shows the UTR in full. A re-payout is a new `LoanDisbursed` with a new UTR on the same `loan_id` and carries its own `cooling_off_end` [VERIFY: whether CF para 11's look-up period restarts on the re-payout; the lender's counsel]. A cancelled loan is told by the lender's closure events, never by this event alone. An exit request after a re-payout names that payment by `disbursement_utr` and is a new request; the lender answers once for each payment *(v1.8)*.
 
 **A charge** *(v1.7)*. `ChargePosted` tells of a charge and does nothing more: it is no demand and no permission to collect, and a consumer starts no payment, mandate or reminder from it. A change or a reversal is a higher `version` of the same `charge_id`; the highest one counts, whatever the order of arrival, and a `REVERSED` one repeats the amounts taken back. The LSP shows the charge with its reason, clause, date and notice before the borrower is asked for the money. The charge of a returned payment stays in `PaymentBounced` (6.4); a lender that sends both gives the same `charge_id` there. A lender sends the event only when its own switch for it is on.
+
+**A closed loan that is open again** *(v1.8)*. It tells of something that the lender has done and moves no money.
+
+| Message | Producer → consumer | Trigger | Fields | Key |
+|---|---|---|---|---|
+| `LoanReopened`, signed | FX → UD, CL | A loan told by `LoanClosed` is open again | `closed_on` of that message, `reason` (PAYMENT_REVERSED, CLOSED_IN_ERROR, OTHER), `reopened_at`, the position after it, `noc_recalled` (whether the no-objection certificate counts no longer), the lender's wording for the borrower | (loan_id, reopen_seq) |
+
+- **Signed (3.6):** the message makes a person a debtor again.
+- The consumer shows the lender's wording and asks for no payment of its own.
+
+**The signed picture of a loan** (3.5, 3.6) *(v1.8)*. **`GET /v1/loans/{loan_id}?min_seq=`**, producer the lender, consumer the LSP that the loan came through. Answer:
+
+| Field | Form |
+|---|---|
+| `loan_id`, `application_id` | As in `LoanDisbursed`; `application_id` where the lender sent it |
+| `seq` | The number of the last message of this `loan_id` that the picture holds |
+| `as_of` | When the picture was taken |
+| `status` | `ACTIVE`, `CLOSED`, `CANCELLED`; open |
+| `disbursements[]` | As told: `utr`, `amount`, `value_date`, `kind`, `cooling_off_end`, `returned_at` (if it came back) |
+| `schedule` | The `ScheduleIssued` or `ScheduleChanged` that counts, with its `schedule_version` |
+| `position` | The position of `PaymentReceived`, with its date |
+| `dpd`, `classification` | Each with its `as_of`, in the wording that the lender approved |
+| `charges[]` | The highest version of each `ChargePosted` |
+| `closed_on`, `noc_document` | Once told |
+
+- **It repeats messages and says nothing new.** A field that no message told is not in it.
+- **Signed** by detached JWS (§3.6) over the canonical form of the answer, in `X-Infrabyx-JWS`. An unsigned one is refused.
+- **What the consumer does:** it takes the picture, drops waiting messages with a `seq` up to that number and goes on with the next. A picture older than what it has is refused.
+- `min_seq` higher than what the lender has: `409`, and the consumer asks again later.
+- A loan of another LSP answers as an unknown one.
+
+**A drawdown** *(v1.8)*. `POST /v1/facilities/{loan_id}/drawdowns`, with `Idempotency-Key`:
+
+| Side | Fields |
+|---|---|
+| Asks | `amount`, `requested_at`, `acr`, `auth_time`. No account: the lender pays to the verified account that it holds |
+| Answer | `drawdown_id`, `decision` (`ACCEPTED`, `REJECTED`), `reason_code` with `REJECTED`: `ABOVE_AVAILABLE`, `FROZEN`, `PRICES_TOO_OLD`, `NOT_ACTIVE`, `OTHER`; `decided_at` |
+
+`ACCEPTED` is no payout. The money is told by `LoanDisbursed` with `kind` `DRAWDOWN`, which then also carries `drawdown_id`.
+
+**The figures of the facility** *(v1.8)*. `GET /v1/facilities/{loan_id}/summary`: `loan_id`, `limit`, `utilised`, `drawing_power`, `available`, `frozen`, `freeze_reason` (a code, where frozen), `prices_as_of`, `as_of`. The LSP shows `available` as it is and works out none of its own.
 
 ## 6.4 Payments and mandates (`payments`)
 
@@ -750,6 +829,27 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 | `PaymentReceived` (E) | FX → UD, CL, EQ (under settlement) | Receipt allocated | utr, rail, amount, allocation by component and share, collected_by | FX | (loan_id, utr) | Same day; agent cash same day (CF para 10(5)) |
 | `PaymentBounced` (E) | FX → UD, RS | Mandate, cheque or UPI return | instrument, return reason (feeds s.138 and s.25 PSS checks) | FX | (loan_id, instrument_ref, presentation_no) | ≤ 1 h of return file |
 | `DailyReconciliationFile` (E) file | FX ↔ UD, CL | Day close | all flows with control totals | Each side | (producer, business_date) | By 06:00 IST |
+
+**A receipt that is taken back** *(v1.8)*. It tells of something that the lender has done and moves no money.
+
+| Message | Producer → consumer | Trigger | Fields | Key |
+|---|---|---|---|---|
+| `PaymentReversed`, signed | FX → UD, CL, EQ | A receipt told by `PaymentReceived` is taken back: the money was never there | `utr` of that message, `reversed_amount`, `reason` (INSTRUMENT_RETURNED, WRONG_LOAN, DUPLICATE, OTHER), `allocation` taken back by component, `reversed_at`, the position after it | (loan_id, utr, reversal_seq) |
+
+- **Signed (3.6):** the message makes a person a debtor again.
+- `PaymentBounced` stays for an instrument that fails before a receipt was told.
+- The consumer shows the lender's wording and asks for no payment of its own.
+
+**The layout `daily_reconciliation_v1` for `DailyReconciliationFile`** (3.11, Part 12) *(v1.8)*. One file for each pair of sides, lender and business date, in each direction, by 06:00 IST. Key (producer, business_date), with the counterpart and `reid` in the file name of §3.11. NDJSON, or CSV with the same columns.
+
+| Row | Fields |
+|---|---|
+| `FLOW` | `event_type`, `direction` (SENT, RECEIVED), `count`, `amount_total` where the message has an amount. One row for each message type, also with a count of 0 |
+| `ITEM` | `event_type`, `direction`, `event_id`, `idempotency_key`, `data_sha256` (of the canonical data), `amount` where it has one, `event_time` |
+
+- The manifest of §3.11 carries the counts and control totals again and is signed by detached JWS. So **the file is signed**, also when a person hands it in.
+- No personal data: references and hashes only.
+- A difference becomes `ReconciliationBreakRaised` (§6.16): missing here, missing there, or another hash.
 
 ## 6.5 Collateral (`collateral`)
 
@@ -768,6 +868,18 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 | `MarginCallLapsed` (N+) | FX → UD, RS | Deadline passed uncured | shortfall, next step, freeze status | FX | margin_call_id | At deadline |
 | `CollateralInvoked` (N) signed | FX → UD, CL, RS | Pledge invoked, guarantee claimed, deposit set off | quantity, proceeds, notice ref | FX | (provider, invocation_ref) | std |
 | `CollateralReleased` (N) signed | FX → UD, CL | Pledge closed, lien revoked, CERSAI satisfied, Vahan NOC, gold or documents returned | release type, registry_ref, delay days, compensation (RBC paras 39, 69) | FX | (collateral_id, release_ref) | Gold ≤ 7 working days (RBC para 58); documents ≤ 30 days (RBC para 35) |
+
+**The lender's notice before it sells pledged security** *(v1.8)*.
+
+| Message | Producer → consumer | Trigger | Fields | Key |
+|---|---|---|---|---|
+| `CollateralSaleNoticeGiven`, signed | FX → UD | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); the amount due on the day of the notice; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
+
+- **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [OWNER-DECIDED 30 Dec 2026, on research]: the lender sets the day. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
+- **Signed (§3.6),** because it tells a person that their property will be sold. An unsigned one is never shown.
+- `sale_not_before` is later than `notice_given_on`. The lender decides how much later; the consumer computes no period and shows the lender's day.
+- `notice_ref` is the same as in the `CollateralInvoked` that follows. After `WITHDRAWN` the consumer takes the notice off the page. A new notice has a new reference.
+- The message is no proof that the borrower was served. That is `NoticeServiceUpdated` (§6.8).
 
 ## 6.6 Co-lending, transfers and consortium (`colending`)
 
@@ -815,6 +927,42 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 | `RecoveryCaseClosed` (N) | RS → UD, LDC | Case ends | closure reason | RS | recovery_case_id | ≤ 15 min |
 | API `GET /v1/recovery-cases/{id}` | UD, EQ → RS | Display or referral | projection by scope | RS | n/a | p95 ≤ 800 ms |
 
+**Parts of the recovery messages** (6.7, 6.8, 6.10) *(v1.8)*.
+
+| Message | Field | Parts |
+|---|---|---|
+| `SettlementRequested` | `proposal` | `amount`, `months` (both optional, one of them given), `reason_code`; `answers` {settlement_id, offer_version} for a counter-offer |
+| `SettlementApproved` | `terms` | `amount`, `sacrifice`, `schedule[]` {instalment_no, due_date, amount} |
+| `SettlementBreached` | `breach_details` | `instalment_no`, `due_date`, `unpaid` |
+| `AssetRepossessed` | `inventory[]` | `item`, `quantity`, `condition` |
+| `LitigationCaseUpdated` | `substitution` | `party_ref` of the one who leaves and of the one who comes, `order_id` |
+| `NoticeServiceUpdated` | `channel` | Beside `UDOFIN_APP` also `UDOFIN_SMS_LINK` and `UDOFIN_EMAIL_LINK` |
+
+**The form for the borrower's product** *(v1.8)*. A projection has its own subject, `[EventName].lsp` (4.5). Its fields, closed: an unknown field is refused, so that nothing of the lender's side slips through.
+
+| Projection | Fields |
+|---|---|
+| Every one | the idempotency key of the full message, `loan_id`, `occurred_at`, `borrower_wording` (approved by the lender), `next_action`, `legal_stage` where the stage changes |
+| `SettlementOfferIssued.lsp` | also `document`, `amount`, `schedule[]`, `valid_until`, `payment_instructions` (the lender's own account), whether it counts as a restructuring, and what the credit report will say |
+| `LegalNoticeIssued.lsp` (only if the lender permits the copy) | also `instrument`, `statute_ref`, `language`, `template`, `document`, `dispatch_modes` |
+| `HearingScheduled.lsp` | the date only |
+| `AuctionScheduled.lsp`, `AuctionConcluded.lsp`, `SurplusRefunded.lsp` | also the date; the amount of a surplus |
+| Never in any | the sacrifice, the approver and the Board reference, the lender's strategy, the shares of other lenders, privileged material, another party's details |
+
+**Data to a lender's recovery system, and its answer** *(v1.8)*. For a lender whose recovery system is not of this ecosystem and takes a file or one address, not every message of §6.
+
+| Message | Producer → consumer | Trigger | Fields | Key |
+|---|---|---|---|---|
+| `RecoveryFeedItemSent` | UD → the lender's system | Something happened at the LSP that the lender's recovery needs to know | `item_id`, `loan_id`, `kind`, `kind_version`, `occurred_at`, `basis` (`CONSENT`, `CONTRACT`, `LAW`) with `basis_ref`, `payload` (closed for each kind and version) | item_id |
+| `RecoveryFeedItemAnswered` | the lender's system → UD | The system has the item, has taken it over, or refuses it | `item_id`, `status` (`RECEIVED`, `TAKEN_OVER`, `REFUSED`), `reason_code` (needed with `REFUSED`), `answered_at`, `lender_case_ref` (optional, a reference, never a name) | (item_id, status) |
+
+- **`kind`** is an open code. The first ones, each with the fields of the message of §6 that it comes from and nothing more: `PROMISE` (`PTPCaptured`), `SETTLEMENT_REQUEST` (`SettlementRequested`), `SETTLEMENT_ACCEPTED` (`SettlementOfferAccepted`), `NOTICE` (`NoticeServiceUpdated`), `COMPLAINT` (`GrievanceRaised`), `BORROWER_REQUEST` (`ServiceRequestRaised`), `CONSENT_WITHDRAWN` (`ConsentWithdrawn`). A signal of fraud needs a decision of its own and is not in the list.
+- **Never in it:** the borrower's own words, a document, a place, a device, or another person. References, codes, dates and amounts only.
+- **`REFUSED` codes, open:** `UNKNOWN_LOAN`, `NOT_ALLOWED`, `WRONG_FORM`, `TOO_OLD`. After `REFUSED` nothing is sent again by itself; a person looks at it. `TAKEN_OVER` and `REFUSED` are final.
+- **It gives the lender no new right.** Each item names why it may go. An item without a reason is not sent. A lender on Finbyx gets the messages of §6 themselves and never both.
+- **As a file** (§3.11) it is the same item on each line, and the answer comes back as a file in the same way.
+- Not signed as a regulated message: it repeats what another message says and decides nothing.
+
 ## 6.9 ADR — Equator or another provider (`adr`)
 
 | Event or API | Producer → consumer(s) | Trigger | Key payload fields | Owner | Idempotency key | SLA |
@@ -837,6 +985,18 @@ The borrower answers once. A second answer with the same content is a repetition
 Silence is never a yes, and Udofin never sends an answer for a borrower who gave none. Only the lender may treat silence as a refusal, and it then tells the borrower in writing; the case records it as `DEEMED_DECLINED` (8.3).
 
 The lender passes the answer on to the institution, which records it with `ADRConsentRecorded` as before. A yes agrees to conciliation only. It is no consent to arbitration, no admission of the debt and no settlement. [VERIFY: that a yes in the portal, with its time and the version of the words, is an acceptance in writing (Information Technology Act 2000 s.4 and s.5)]
+
+**Who pays the conciliator** (`ADRReferralCreated`) *(v1.8)*. Two optional fields, only with the basis `CONCILIATION_INVITATION`, beside `answer_by`:
+
+| Field | Meaning |
+|---|---|
+| `cost_borne_by` | `LENDER` (the lender pays all) or `HALF_EACH` |
+| `borrower_share_paise` | The most that the borrower would pay. Needed with `HALF_EACH`, more than zero; not allowed with `LENDER` |
+
+- Only the lender fills them, as its invitation says. The borrower's view of the referral carries both.
+- Without them the consumer names no cost and says that the lender's invitation has it.
+- The amount is an upper limit: a later bill may be lower and never higher without a new invitation. No message here asks for a payment.
+- By the Arbitration and Conciliation Act, 1996, s. 78 the costs are borne equally unless the agreement says otherwise [OWNER-DECIDED 30 Dec 2026, on research]: the same for a mediation.
 
 
 **Party-initiated referrals from LawDocs** *(v1.2, from LD App. Y)*.
@@ -886,6 +1046,20 @@ The lender passes the answer on to the institution, which records it with `ADRCo
 | `OmbudsmanReferralRecorded` (N11) | UD (borrower-declared filing), FX or RE system (Ombudsman stages the RE reports) → grievance host, UD, LDC | Borrower declares a filing with the RBI Ombudsman (CMS or CRPC) or another external forum; RE reports later stages | external reference, forum (RBIOS_2026, COOP_OMBUDSMAN, REGISTRAR, CONSUMER_COMMISSION, OTHER), declared_at, stage (FILED, FACILITATION, CONCILIATION, ADVISORY, AWARD, CLOSED); the borrower files, never Udofin | Declarant; RE for stages | (grievance_id, forum, external_ref, stage) | std; Udofin shows the external route from the RE's final reply or the end of its 30-day period until 90 days after that period (RB-IOS 2026 cl.10(1)(f)–(g)) [VERIFY: day-count convention]; never shown to society members |
 | `GrievanceReopened` (N11) | UD, FX borrower portal → grievance host | Borrower reopens within 30 days of closure with a reason [REC] | reason, reopened_at; same case id; the RE treats it as a fresh receipt | Host | (grievance_id, reopen_seq) | Ack same day |
 | `GrievanceRated` (N11) | UD, FX borrower portal → grievance host; LDC (aggregates) | Borrower rates the resolution after closure | rating 1–5, optional text; never shown to the handling agent before closure; a low rating offers escalation, never a retention offer | Host | (grievance_id, rating_seq) | std |
+
+**An answer that was reviewed at the lender** (`GrievanceUpdated`) *(v1.8)*. A complaint that is refused, or only partly accepted, must be read by somebody senior before the borrower gets the answer, and at some lenders by the Internal Ombudsman (RBI/CEPD/2025-26/384, paragraph 14 [OWNER-DECIDED 30 Dec 2026, on research]). Three optional fields, **all or none**:
+
+| Field | Form |
+|---|---|
+| `reviewed_by_role` | A code of the lender for the role, for example `PRINCIPAL_NODAL_OFFICER`. Capital letters, digits and `_`. Never a name |
+| `reviewed_at` | Date and time, RFC 3339 |
+| `internal_ombudsman` | Either {`reviewed_on`: a date} or {`not_applicable`: `STAFF`, `COURT`, `CREDIT_BUREAU` or `NOT_REQUIRED`}. Never both |
+
+- **A minor version** of the message. A message of today stays valid and means: nothing is known about a review.
+- **What a receiver does with it:** with the three fields it may show a partial yes or a no at once. Without them it goes on as today. A full yes never needs them.
+- **What it does not say:** that the review was right. It is the lender's own statement, signed with the message as today.
+- `reviewed_at` is not after `time`, and `reviewed_on` is not after the day of `time` in India.
+- `NOT_REQUIRED` is for a lender that has no Internal Ombudsman at all [OWNER-DECIDED 30 Dec 2026, on research].
 
 ## 6.13 Documents (`documents`)
 
@@ -1198,6 +1372,19 @@ Operations Hub OH8 (catalogue, prices, invoices, Razorpay account, revenue accou
 - **Borrowers are never charged for anything loan-related** (CF para 10(4)); a separate non-credit add-on needs Udofin's FW4 gates, an owner decision and a legal opinion, and no plan, price or upsell may appear inside a loan journey.
 - The billing service has no access to tenants' loan-payment credentials and loan money never uses billing rails (CF paras 10(1)–(3)); a revenue stream is shown only after its legality gate is approved (OH8; Finbyx CM5; Udofin RV1).
 
+**What the Hub signs in a licence** (`EntitlementChanged`) *(v1.8)*. `entitlement_jws` is a compact JWS (RFC 7515) with its payload. The protected header holds `alg` (`ES256`), `kid` and `typ` (`ipb-entitlement+jws`) only. The payload is the JCS form (RFC 8785) of `{ contract_ref, end, entitlement_id, limits, modules, sku, start, tenantid, version }` with the values of the message. A consumer pins the Hub's keys, compares the payload with the message byte by byte, checks the signature, and keeps it with the version, so that the licence can be proved later without the message. The message itself is signed as every regulated message is (§3.6). `modules` keep their order. `end` is `null` for a licence without an end.
+
+**The totals of a month that a product invoiced itself** *(v1.8)*.
+
+| Message | Producer → consumer | Trigger | Fields | Key |
+|---|---|---|---|---|
+| `InvoiceMonthTotalled`, not signed | EQ → OH | A product closes a month in which it wrote documents of its own invoices | `tenantid`, `month`, `currency`, `version` (from 1), `totals[]` {`document_type`: `INVOICE`, `CREDIT_NOTE` or `RECEIPT_VOUCHER`; `count`, `taxable`, `cgst`, `sgst`, `igst`, `total`}, `closed_at` | (tenantid, month, currency, version) |
+
+- **Closed:** no party, no case, no number of a document. An unknown field is refused.
+- `total` is the sum of the four amounts, in paise or the smallest unit of the currency. A credit note counts with its own positive amounts.
+- A month with nothing is told with an empty list. A correction is a higher `version` with the whole month.
+- **Small numbers:** a month with one or two documents tells the amount of a single case. The Hub shows it to the people of the group's accounts only.
+
 ## 6.28 Lender partnerships (`partners`)
 
 Udofin Part 7B (UP1–UP5). Udofin produces the deal events; the RE's system (Finbyx LSP register, OUT para 36 central record of material outsourcing) or the RE's GRC tool consumes them; LawDocsComply receives them in the RE's compliance mode. A non-RE society deal carries `lender_type = NON_RE_SOCIETY` and is consumed by the society's certified system or shown in the lender portal only (OUT para 36 does not bind a society).
@@ -1238,8 +1425,8 @@ Operations Hub OH3–OH6, OH8 (entitlement reconciliation), OH9, OH13, OH14 (cla
 | `ProfessionalEmpanelled` (N11) | OH9 → FX (RS R11), Udolex | Verification complete; listed in the group directory | professional_id, BCI Rule 36 fields only (name, address, contacts, enrolment number and State Bar Council, enrolment date, qualifications, practice areas), courts, languages, `equator_neutral` flag | OH | (professional_id, version) | std |
 | `ProfessionalSuspended` (N11) | OH9 → FX (RS R11), Udolex | Suspension, removal, disciplinary order or lapsed certificate of practice | professional_id, reason class, effective_at | OH | (professional_id, suspension_seq) | ≤ 1 h; RS blocks new allocations |
 | `MatterAllocated` (N11) | FX (RS R11), Udolex → OH9; group legal tools (Infrabyx's own matters, `oh` scope) → OH9 | RE offers a matter to counsel from its own panel; counsel accepts or declines; RE withdraws | allocation_id, professional_id, reid, matter class, forum type and State, allocation basis (ROTATION, RULE, REASONED_EXCEPTION), allocated_at, status (OFFERED, ACCEPTED, DECLINED_CONFLICT, DECLINED_CAPACITY, WITHDRAWN), `update_seq`; never party names, matter or case numbers, loan identifiers or amounts | RE decision; RS record | (allocation_id, update_seq) | std; a status change is an update with a higher `update_seq` |
-| API `GET /v1/directory/professionals` (N11+) | FX (RS R11), Udolex, group legal tools and websites → OH9 | Directory search | filters: category, State, district, court or forum, practice area, language; only ACTIVE with current credentials; Rule 36 fields and status in randomised order per call (seed logged); no ranking or sort-by-score parameter | OH | n/a | p95 ≤ 800 ms |
-| API `GET /v1/directory/professionals/{id}` (N11+) | FX (RS R11), Udolex → OH9 | Professional detail for the RE's panel checklist | Rule 36 fields, credential summary and expiries, verification dates and evidence hashes, professional-indemnity status, declared institutional conflicts | OH | n/a | p95 ≤ 800 ms |
+| API `GET /v1/directory/professionals` (N11+) | FX (RS R11), Udolex, LD, group legal tools and websites → OH9 *(v1.8)* | Directory search | filters: category, State, district, court or forum, practice area, language; only ACTIVE with current credentials; Rule 36 fields and status in randomised order per call (seed logged); no ranking or sort-by-score parameter | OH | n/a | p95 ≤ 800 ms |
+| API `GET /v1/directory/professionals/{id}` (N11+) | FX (RS R11), Udolex, LD → OH9 *(v1.8)* | Professional detail for the RE's panel checklist | Rule 36 fields, credential summary and expiries, verification dates and evidence hashes, professional-indemnity status, declared institutional conflicts | OH | n/a | p95 ≤ 800 ms |
 | API `POST /v1/conflicts/check` (N11+) | EQ (machine client only) → OH | Neutral conflict screen (4.6) | input: professional_id (or person_ref for Infrabyx staff and consultants), counterparty reid or org_id, window (ISO 8601 duration, default P3Y); output: allocation count by that counterparty in the window, `conflict` flag with category (EMPLOYMENT, COUNSEL, CONSULTANCY, DIRECTORSHIP, GROUP_COMMERCIAL_RELATIONSHIP), as_of; counts and flags only, never matter, contract-value or pipeline data; every call logged | OH | Idempotency-Key | p95 ≤ 800 ms |
 | API `GET /v1/claims-gate/check` (N11+) | FX, UD, EQ, LDC, websites, OH7 → OH14 | Text or asset checked before publication | returns PASS or BLOCKED with the certification record (scheme, scope, report or certificate date) or the blocked phrase | OH | n/a | p95 ≤ 800 ms |
 | `TenantRegistered` (N12) signed *(v1.2, from LD App. Y)* | LD, and any product with self-service sign-up → OH | A Company or practitioner tenant created by self-service or partner onboarding (not by `TenantProvisioned`) | tenantid, org identifiers (legal name, constitution, CIN/LLPIN, masked PAN, GSTIN), plan, partner_ref, first-admin work email (`legalbasis = CONTRACT_PERFORMANCE_VENDOR`), activated_at | Product (tenant); OH creates the commercial record | tenantid | ≤ 1 working day |
@@ -1310,6 +1497,15 @@ LawDocs P19 and Appendix I; LawDocsComply P26 (projection). **Routing rule.** `l
 | API `GET /v1/legal-matters?updated_since=`, `GET /v1/court-cases?updated_since=`, `GET /v1/contract-obligations?updated_since=` (N12+) | LDC → LD | Reconciliation and pull | projections by scope | LD | n/a | p95 ≤ 800 ms |
 | API `GET /v1/agreements/{id}` (N12+) | LDC, FX (linked) → LD | Display | projection by scope; documents by reference | LD | n/a | p95 ≤ 800 ms |
 
+**The fields of two signed messages** *(v1.8)*.
+
+| Message | Fields |
+|---|---|
+| `AgreementExecuted` | `agreement_id`, `version`, `business_ref`, `type`, `parties[]` {`party_ref`, `role`}, `executed_at`, `document_id`, `document_sha256`, `stamp_refs[]` (empty where no duty is due), `dispute_clause` {`institution`, `seat`, `rules_ref`} or `null` |
+| `CourtOrderRecorded` | `court_case_id`, `order_id`, `order_type` (the code table of entity 25), `directions[]` {`text`, `due_date`}, `document_id`, `document_sha256` |
+
+`party_ref` is a reference, never a name.
+
 ## 6.32 Signing and stamping — the eSign hosted hand-off (`esign`) *(v1.2, from LD App. Y)*
 
 `ESignCompleted` and `EStampCompleted` (6.2, UD → FX) are unchanged and remain the loan-journey evidence events; LD never produces them. The `esign` domain is used only when an organisation uses LawDocs, **as its own customer**, to execute a document requested from another of its products under `signing_handoff_link` (principle 15). The requesting product never receives signing URLs, ESP credentials, consent payloads or ESP request XML; the ceremony runs on LawDocs hosts (`frame-ancestors 'none'`); the requester receives status and evidence by document reference. Instrument eligibility (IT Act First Schedule, Registration Act s.17) and stamping (Indian Stamp Act 1899 ss.17, 35 and State Acts) are checked by LawDocs before any ESP call [LAW].
@@ -1327,6 +1523,15 @@ LawDocs P19 and Appendix I; LawDocsComply P26 (projection). **Routing rule.** `l
 | `StampInstrumentVerified` (N12) signed | LD → requester | Stamp certificate attached and UIN verified | stamp id, State, article, duty, certificate no, `stamp_verification_method`, linked document sha256 | LD | (stamp_id, version) | std |
 
 **Hand-off state machine** (subject = `signing_request_id`): CREATED → ELIGIBILITY_CHECKED (ELIGIBLE or WET_INK_REQUIRED, terminal) → STAMP_VERIFIED (chargeable instruments) → INVITED → PARTIALLY_SIGNED → COMPLETED; from any non-terminal state → DECLINED, EXPIRED or WITHDRAWN. A chargeable instrument without a verified `stamp_instrument` cannot reach INVITED; a stamp verification failure (UIN not found, duty short, certificate mismatch) ends the request as WITHDRAWN with `actor class = SYSTEM` and `reason = STAMP_VERIFICATION_FAILED` in `SigningRequestWithdrawn`, and the requester may create a new request after correction *(v1.2 rev. 26 Oct 2026)*. A document whose sha256 at `POST` does not match the referenced document is refused at CREATED with `schema-validation-failed` and never reaches ELIGIBILITY_CHECKED. Concurrency: a second `POST` with the same idempotency key returns the stored request; a withdrawal racing a final signature resolves in LawDocs by ESP timestamp and the loser is reported as `state-transition-invalid`. Rollback: withdrawal leaves evidence of the partial ceremony in LawDocs only; the requester marks its own document UNSIGNED.
+
+**The fields of two signed messages** *(v1.8)*.
+
+| Message | Fields |
+|---|---|
+| `SigningRequestCompleted` | `signing_request_id`, `version`, `document_id`, `signed_sha256`, `esp_transaction_ids[]`, `certificate_summary` {`issuer`, `serial_hash`, `valid_to`}, `signers[]` {`signer_ref`, `signing_method`, `signed_at`}, `evidence_pack_ref`, `link_ref`. **Closed:** every other field is refused |
+| `StampInstrumentVerified` | `stamp_id`, `version`, `state` (ISO 3166-2), `article`, `duty_paise`, `certificate_no`, `stamp_verification_method`, `document_sha256` |
+
+`signer_ref` is a reference, never a name. `serial_hash` is the hash of the certificate's serial number, never the number.
 
 ## 6.33 IP assets and engagements (`ip`, `engagement`) *(v1.2, from LD App. Y)*
 
@@ -1978,7 +2183,34 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 # 16 — CHANGE LOG
 
 
-## 16.0 v1.7 change log *(v1.7)*
+## 16.0 v1.8 change log *(v1.8)*
+
+**Version 1.8 · 31 December 2026 · minor version** (Part 14.1). Files the texts that the owner approved on 31 December 2026. Nobody has to change on a given day.
+
+| Area | Change | Raised as | Products affected |
+|---|---|---|---|
+| Title, What changed | Version 1.8 and its summary | | All |
+| Part 3, Appendix A | 3.2 and Appendix A: the host of the schemas | PR-105 | All |
+| Part 3 | 3.6 regulated messages added in v1.8 | PR-096, 099 | FX, UD, CL, EQ |
+| Part 4, Part 5 | 4.1 and 5.2 the fields of the tenant map | PR-092 | All |
+| Part 4 | 4.5 two scopes for the calls of 6.5 | PR-098 | FX, UD |
+| Part 4, Part 6 | 4.5 and 6.29 the readers of the directory | PR-116 | LD, OH |
+| Part 6 | 6.2 `recipient`, `valid_until` and four codes in `consent_purposes`; the lender's list of securities | PR-110, 113 | FX, UD |
+| Part 6 | 6.3 `disbursement_utr`; `LoanReopened`; the signed picture of a loan; a drawdown and the figures of a facility | PR-120, 096, 109, 113 | FX, UD, CL |
+| Part 6 | 6.4 `PaymentReversed`; the layout `daily_reconciliation_v1` | PR-096, 095 | FX, UD, CL, EQ |
+| Part 6 | 6.5 `CollateralSaleNoticeGiven` | PR-099 | FX, UD |
+| Part 6 | 6.8 the parts of the recovery messages, for 6.10 too; the form for the borrower's product; `RecoveryFeedItemSent`, `RecoveryFeedItemAnswered` | PR-094, 101 | FX, UD |
+| Part 6 | 6.9 who pays the conciliator | PR-100 | FX, UD, EQ |
+| Part 6 | 6.12 an answer that was reviewed at the lender | PR-104 | FX, UD |
+| Part 6 | 6.27 what the Hub signs in a licence; `InvoiceMonthTotalled` | PR-102, 112 | OH, EQ, all that take a licence |
+| Part 6 | 6.31 and 6.32 the fields of four signed messages | PR-103 | LD, LDC |
+| Runtime table | Expo SDK 58 | PR-114 | UD |
+
+**Not filed:** PR-111 (`replaces_loan_id`), withdrawn. The first loan's number stays after a returned payout, as 6.3 says.
+
+**Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word. A product that neither produces nor consumes a named message has nothing to change.
+
+## 16.1 v1.7 change log *(v1.7)*
 
 **Version 1.7 · 29 December 2026 · minor version** (Part 14.1). Files the texts that v1.6 lists as not filed, as the owner answered them on 28 and 29 December 2026. Both sides change on the same day for the signed transfer events, `principal_hash`, `contact_hash`, `candidate_hash` and the five keys; no product has real data yet, so no parallel run is required. By 14.1 the new meaning of `principal_hash` and the required `grant_version` would need a major version. They are filed in a minor one on the owner's order, because no product has real data yet.
 
@@ -2001,7 +2233,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word. A product that neither produces nor consumes a named message has nothing to change.
 
-## 16.1 v1.6 change log *(v1.6)*
+## 16.2 v1.6 change log *(v1.6)*
 
 **Version 1.6 · 28 December 2026 · minor version** (Part 14.1): new events, optional fields, code values and clarifications. No existing event changes its meaning or its producer. Two existing messages are signed from now on, `DisbursementFailed` and `DataPrincipalRequest`, and their fields, given in outline before, are named; `CollectionActivityLogged` names the allocation or the purpose. No parallel run is required. Files the texts raised in `infrabyx-platform` `docs/platform-requests.md` up to PR-086, on the owner's order of 28 December 2026.
 
@@ -2028,7 +2260,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word (order of 28 December 2026). A product that neither produces nor consumes a named message has nothing to change.
 
-## 16.2 v1.5 change log *(v1.5)*
+## 16.3 v1.5 change log *(v1.5)*
 
 **Version 1.5 · 13 November 2026 · minor version** (the payload of an existing event fixed for the first time, with no meaning changed; no new event name, producer, idempotency key or SLA, so no parallel run is required: Part 14.1). Raised as platform request PR-044 from LawDocsComply PR-LDC-33; text drafted in `infrabyx-platform` `docs/phases/PR-044-ecosystem-v1.5-draft.md` and signed off by the owner on 13 November 2026 as drafted (OWNER-QUESTIONS #127).
 
@@ -2040,7 +2272,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.5 within 10 working days of publication (Part 14.2) [REC]. A product that does not consume `ObligationPublished` has nothing to change; LawDocsComply moves its internal feed to the canonical type.
 
-## 16.3 v1.4 change log *(v1.4)*
+## 16.4 v1.4 change log *(v1.4)*
 
 **Version 1.4 · 5 November 2026 · minor version** (one header and its rules; no event, field, schema, code table or covered component changes meaning, so no parallel run is required: Part 14.1). Raised as platform request PR-043 from LawDocsComply PR-LDC-23; text drafted in `infrabyx-platform` `docs/phases/PR-043-ecosystem-v1.4-draft.md` and signed off by the owner on 5 November 2026 (OWNER-QUESTIONS #116).
 
@@ -2052,7 +2284,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.4 within 10 working days of publication (Part 14.2) [REC]. A product that already sends and reads `X-Infrabyx-JWS` in the C-22 form has nothing to change.
 
-## 16.4 v1.3 change log *(v1.3)*
+## 16.5 v1.3 change log *(v1.3)*
 
 **Version 1.3 · 4 November 2026 · minor version** (two events, one optional field, one code table and one retention rule; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Raised as platform request PR-040 from LawDocsComply PR-LDC-11; text drafted in `infrabyx-platform` `docs/phases/PR-040-ecosystem-v1.3-draft.md` and signed off by the owner on 4 November 2026 with the retention rule added (OWNER-QUESTIONS #105).
 
@@ -2065,7 +2297,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.3 within 10 working days of publication (Part 14.2) [REC]. A product that does not start provisioning itself is unaffected.
 
-## 16.5 v1.2 change log *(v1.2)*
+## 16.6 v1.2 change log *(v1.2)*
 
 **Version 1.2 · 26 October 2026 · minor version** (new owner code, product, principles, entities, domains, events, APIs, optional fields, scopes, code-table values, layouts and certification groups; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Implemented by the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, under the Infrabyx Platform Baseline Standard v1.0.
 
@@ -2102,7 +2334,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Open items carried as [VERIFY] or [OWNER] from v1.2.** ESP/aggregator confirmation that LawDocs-hosted ceremonies created through a customer's own systems are within ASP terms (LawDocs OI-Y-02); `CONTRACT_PERFORMANCE_CUSTOMER` and B2C invoicing on OH8 (OI-Y-03; tax memo); Consumer Help conflict policy where the respondent is a group client (OI-Y-04); LDC P26 overlap (OI-Y-05); kernel export schema versions (OI-Y-06); `owner_readable` acceptance (OI-Y-07); BSA s.63(4) citation (OI-Y-08); token-exchange parameters (OI-Y-09); OH7 asset-library path and `crm/leads` field set (OI-Y-10); `ops` as the service-order domain (OI-Y-11); white-label resale entity and commercial terms (IPB open item 2); WhatsApp BSP and Meta business verification entity (IPB open item 4); Payment Aggregator Directions paragraph references for Route transfers; each product's confirmation of its error-code prefix and export package name (Appendix C).
 
-## 16.6 v1.1 change log
+## 16.7 v1.1 change log
 
 **Version 1.1 · 24 October 2026 · minor version** (new events, APIs, optional fields, codes, layouts and connectors only; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Implemented by the Finbyx Master Build Prompt v1.5, the Udofin Master Build Prompt v1.2 and the Infrabyx Operations Hub Master Build Prompt v1.0.
 
@@ -2134,7 +2366,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 # APPENDIX A — EXAMPLE PAYLOADS
 
-Illustrative: identifiers, hosts and values are synthetic; `registry.infrabyx.example` stands for the registry host fixed by ADR. A.1 shows the full envelope; A.2–A.5 abbreviate the common attributes as `"…"`.
+Illustrative: identifiers, hosts and values are synthetic; `registry.infrabyx.com` is the registry host, ADR-0024 *(v1.8)*. A.1 shows the full envelope; A.2–A.5 abbreviate the common attributes as `"…"`.
 
 **A.1 `ApplicationSubmitted` (Udofin → Finbyx)**
 
@@ -2142,7 +2374,7 @@ Illustrative: identifiers, hosts and values are synthetic; `registry.infrabyx.ex
 {"specversion": "1.0", "id": "01a152c9-ead8-7b2e-9a1d-3f6c2b8e4d10",
  "source": "urn:infrabyx:udofin:ten_01J9ZQ8K7H", "type": "in.infrabyx.origination.ApplicationSubmitted.v1",
  "subject": "app_01J9ZQB3W4X6", "time": "2026-10-19T11:42:07+05:30", "datacontenttype": "application/json",
- "dataschema": "https://registry.infrabyx.example/schemas/origination/ApplicationSubmitted/1.2.0.json",
+ "dataschema": "https://registry.infrabyx.com/schemas/origination/ApplicationSubmitted/1.2.0.json",
  "tenantid": "ten_01J9ZQ8K7H", "reid": "re_01J8Y2M0PQ", "productfamily": "PL",
  "correlationid": "app_01J9ZQB3W4X6", "consentref": "cns_01J9ZQA9R2T5", "dataclass": "PII",
  "schemaver": "1.2.0", "seq": 1, "traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
@@ -2221,7 +2453,7 @@ Illustrative: identifiers, hosts and values are synthetic; `registry.infrabyx.ex
 {"specversion": "1.0", "id": "01a3c0d2-5b8e-7f10-9c4a-2e6d8b1f3a07",
  "source": "urn:infrabyx:ldc:ten_01J9ZLDC7K", "type": "in.infrabyx.vidhi.VidhiTaskDelegated.v1",
  "subject": "dtask_01JA0V7K2M", "time": "2026-10-26T10:15:00+05:30", "datacontenttype": "application/json",
- "dataschema": "https://registry.infrabyx.example/schemas/vidhi/VidhiTaskDelegated/1.0.0.json",
+ "dataschema": "https://registry.infrabyx.com/schemas/vidhi/VidhiTaskDelegated/1.0.0.json",
  "tenantid": "ten_01J9ZLDC7K", "reid": "none", "productfamily": "na", "correlationid": "msn_01JA0V5Q9R",
  "consentref": "cns_01JA0V6C3T", "dataclass": "CONFIDENTIAL", "schemaver": "1.0.0", "seq": 1, "traceparent": "00-…-01",
  "data": {"dtask_id": "dtask_01JA0V7K2M", "msn_id": "msn_01JA0V5Q9R", "from_product": "LDC", "to_product": "LD",
@@ -2294,7 +2526,7 @@ One row per product pack as at 26 October 2026. A product agent cites this table
 | LawDocsComply | Build Prompt Pack v1.3 | 24.22.1 | IDENTITY, AUTHZ, STORAGE, QUEUE, WORKFLOW, CACHE, SEARCH, VECTOR, SECRETS, KMS, EMAIL, SMS, WHATSAPP, PUSH, ESIGN (hosted hand-off to LD), COMPANY_DATA (MCA/GSTN watch), EMBEDDING, TRANSLATE, OCR, DOCGEN, PDF, CALENDAR, ANALYTICS, TAG_MANAGER, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN, RULES; + NOTIFY, TRUST, SUPPORT, BACKLOG, CONSENT (consent-manager API from 13 Nov 2026 [VERIFY]), MEDIA, AV, EGRESS, LAW_REGISTER (owner) | `LDC-` | `LDC-EXPORT-1.0` [VERIFY: name in LDC v1.3 App.] | `urn:infrabyx:ldc:mcp` | `LDC` / `urn:infrabyx:ldc:[tenantid]` |
 | Equator Resolution | Build Prompt Pack v3.2 | 24.22.1 | IDENTITY, AUTHZ, STORAGE (REGULATED bucket class for recordings), QUEUE, WORKFLOW, CACHE, SEARCH, SECRETS, KMS, EMAIL, SMS, PUSH, ESIGN (own ESP route for awards; `lawdocs_esign` withdrawn), ESTAMP, VIDEO_MEET (LiveKit), SPEECH/TRANSLATE (Indic STT, diarisation), OCR, DOCGEN, PDF, CALENDAR (authoritative for hearings), ANALYTICS, TAG_MANAGER, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN, RULES (scheme rules as data); + INTERPRETER, NOTIFY, TRUST, SUPPORT, BACKLOG, CONSENT, MEDIA, AV, EGRESS | `EQ-` | `EQ-EXPORT-1.0` [VERIFY: name in EQ v3.2 App.] | `urn:infrabyx:eq:mcp` | `EQ` / `urn:infrabyx:equator:[tenantid]` |
 | Finbyx | Master Prompt + Runbook v1.6 | 24.22.1 | IDENTITY, AUTHZ, STORAGE, QUEUE, WORKFLOW, CACHE, SEARCH, VECTOR, SECRETS, KMS (incl. PKCS#11/HSM adapter), EMAIL, SMS, WHATSAPP, PUSH, VOICE, ESIGN (hosted hand-off), ESTAMP, KYC, COMPANY_DATA, EMBEDDING, OCR, DOCGEN, PDF, CALENDAR, ANALYTICS, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN, RULES (GoRules), GEO/MAPS, PAYMENTS (mandates; Razorpay reference), PAYOUTS (manual failover by design); + BUREAU, AA_FIU, ULI_GATEWAY, DISBURSEMENT_RAIL, ODR (`OdrProvider`), NOTIFY, TRUST, SUPPORT, BACKLOG, CONSENT, MEDIA, AV, EGRESS, LAW_REGISTER | `FBX-` (`FBX-RS-NNN` for Recovery Suite) | `FBX-EXPORT-1.0` [VERIFY: name in Finbyx v1.6] | `urn:infrabyx:fbx:mcp` | `FX` / `urn:infrabyx:finbyx:[tenantid]` |
-| Udofin | Master Prompt + Runbook v1.3 | 24.22.1 (Expo SDK 57 mobile) | IDENTITY, AUTHZ, STORAGE, QUEUE, WORKFLOW, CACHE, SEARCH, SECRETS, KMS, EMAIL, SMS, WHATSAPP, PUSH (Expo; FCM/APNs fallback), ESIGN (loan-journey ESP as the RE's LSP; hosted hand-off for its own documents), ESTAMP, KYC, EMBEDDING, OCR, DOCGEN, PDF, ANALYTICS (PUBLIC only), TAG_MANAGER, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN, RULES, PAYMENTS (B2C wellness billing only; never loan money); + ODR (Equator launch, 4.4), NOTIFY, TRUST, SUPPORT, BACKLOG, CONSENT, MEDIA, AV, EGRESS. Every adapter `IN` or `IN-ZR` except PUSH and PUBLIC analytics | `UDF-` (`UDF-RS-NNN`) | `UDF-EXPORT-1.0` [VERIFY: name in Udofin v1.3] | `urn:infrabyx:udf:mcp` | `UD` / `urn:infrabyx:udofin:[tenantid]` |
+| Udofin | Master Prompt + Runbook v1.3 | 24.22.1 (Expo SDK 58 mobile) *(v1.8)* | IDENTITY, AUTHZ, STORAGE, QUEUE, WORKFLOW, CACHE, SEARCH, SECRETS, KMS, EMAIL, SMS, WHATSAPP, PUSH (Expo; FCM/APNs fallback), ESIGN (loan-journey ESP as the RE's LSP; hosted hand-off for its own documents), ESTAMP, KYC, EMBEDDING, OCR, DOCGEN, PDF, ANALYTICS (PUBLIC only), TAG_MANAGER, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN, RULES, PAYMENTS (B2C wellness billing only; never loan money); + ODR (Equator launch, 4.4), NOTIFY, TRUST, SUPPORT, BACKLOG, CONSENT, MEDIA, AV, EGRESS. Every adapter `IN` or `IN-ZR` except PUSH and PUBLIC analytics | `UDF-` (`UDF-RS-NNN`) | `UDF-EXPORT-1.0` [VERIFY: name in Udofin v1.3] | `urn:infrabyx:udf:mcp` | `UD` / `urn:infrabyx:udofin:[tenantid]` |
 | Operations Hub | Master Prompt + Runbook v1.1 | 24.22.1 | IDENTITY (group IdP; SCIM source), AUTHZ (product_scope and legal-entity policies), STORAGE, QUEUE, WORKFLOW, CACHE, SEARCH, SECRETS, KMS, EMAIL, SMS, WHATSAPP (template registry owner), PUSH, VOICE, ESIGN (hosted hand-off to LD for MSAs, DPAs, HR letters), COMPANY_DATA, DOCGEN, PDF, CALENDAR, ANALYTICS, TAG_MANAGER, FEATURE_FLAG, OBSERVABILITY, ERROR_TRACKING, DNS_CDN (host registry), RULES (Labour Code pack publisher), PAYMENTS (Razorpay; OH8 billing engine of record; Route for marketplace), WORKSPACE (M365 [VERIFY: plan held]); + TRUST (OH14.6 server side), SUPPORT (OH6 server side), BACKLOG, HR (OH10 server side), CONSENT, MEDIA, AV, EGRESS | `OH-` | `OH-EXPORT-1.0` [VERIFY: name in OH v1.1] | `urn:infrabyx:oh:mcp` | `OH` / `urn:infrabyx:oh:[legalentityid]` |
 | Recovery Suite / Udolex (future standalone) | Inside Finbyx v1.6 and Udofin v1.3 | 24.22.1 | As host product; + ODR, COURT_DATA, E_AUCTION, AGENCY | `RS-` inside host; `UDX-` reserved | Host product's map | Host product's | `RS` / host `source` until standalone (`urn:infrabyx:udolex:[tenantid]` reserved) |
 | Ecosystem Specification | v1.7 *(v1.7)* | — (contracts only) | — | hyphenated problem names (3.9) | `archive_standard_version` 1.0 and 1.1 *(v1.6)*; `archive_manifest_v1` | — | `in.infrabyx.[domain].[Event].v[major]` |
