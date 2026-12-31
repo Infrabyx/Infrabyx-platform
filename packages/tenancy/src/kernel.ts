@@ -1588,11 +1588,17 @@ export class PgKernel implements MutationKernel {
       // An external read needs its grant active, the principal's own and in this tenant; the
       // ledger write that follows it is not refused, so a read is recorded even if the grant
       // was revoked in between.
+      // Its branches become the branch context, for policies that call `tenancy.branch_allowed`
+      // (PR-FBX-2004); whatever the caller's context says about branches does not count.
       if (role === EXTERNAL_DB_ROLE) {
-        const r = await client.query<{ ok: boolean }>(
-          "select tenancy.external_grant_active() as ok",
+        const r = await client.query(
+          `select set_config('app.branch_scope', case when g.branch_ids is null then 'all' else 'listed' end, true),
+                  set_config('app.branch_ids', coalesce((select string_agg(b, ',') from unnest(g.branch_ids) b
+                                                          where b !~ ','), ''), true)
+             from tenancy.external_grant g
+            where g.id = current_setting('app.external_grant', true) and tenancy.external_grant_active()`,
         );
-        if (!r.rows[0]?.ok)
+        if (r.rows.length !== 1)
           throw new IpbError("IPB-TRUST-003", {
             detail: "external grant is not active",
             meta: { grant_id: ctx.externalGrantId ?? null },

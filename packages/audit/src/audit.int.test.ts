@@ -292,6 +292,98 @@ describe("external reads in the ledger (R1-D-29)", () => {
   });
 });
 
+describe("an outside reader and the ledger (PR-FBX-2004, R1-D-823)", () => {
+  const [one, two] = [newId("ent"), newId("ent")];
+  const COLS = "id, seq, action, resource_id, branch_id, occurred_at";
+  beforeAll(async () => {
+    await db.admin.query(
+      `insert into tenancy.tenant (id, product, name) values ('tnt_led', 'FBX', 'L');
+       insert into tenancy.legal_entity (id, tenant_id, name) values ('${one}', 'tnt_led', 'One'), ('${two}', 'tnt_led', 'Two')`,
+    );
+    for (const [branchId, id] of [
+      ["br_1", "a"],
+      ["br_2", "b"],
+      [undefined, "c"],
+    ] as const)
+      await kernel.mutate(
+        { ...ctx("tnt_led"), ...(branchId ? { branchId, branchIds: [branchId] } : {}) },
+        (tx) => sink.record(tx, { action: "test.line", resourceType: "test", resourceId: id }),
+      );
+  });
+  const grant = async (over: {
+    entities?: string[];
+    branches?: string[];
+    trail?: boolean;
+    to?: string;
+  }) => {
+    const id = newId("xgr");
+    await db.admin.query(
+      `insert into tenancy.external_grant (id, tenant_id, grantee_id, grantee_name, organisation, kind,
+         purpose, entity_ids, branch_ids, period_from, period_to, duration_days, state, requested_by,
+         approved_by, approved_at, expires_at, audit_trail)
+       values ($1, 'tnt_led', 'ext_led', 'A. Auditor', 'Audit firm', 'co_lender_or_investor_auditor',
+         'audit of a shared book', $2, $3, '2020-01-01', $4, 30, 'active', 'usr_a', 'usr_b', now(),
+         now() + interval '30 days', $5)`,
+      [
+        id,
+        over.entities ?? [one, two],
+        over.branches ?? null,
+        over.to ?? "2099-12-31",
+        over.trail ?? true,
+      ],
+    );
+    return id;
+  };
+  const lines = async (id: string, columns = COLS) =>
+    (
+      await new ExternalReads({ kernel, audit: sink }).read<{
+        action: string;
+        resource_id: string;
+      }>(
+        externalContext("tnt_led", "ext_led", id),
+        "audit.ledger",
+        `select ${columns} from audit.ledger where action = 'test.line' order by seq`,
+      )
+    ).map((r) => r.resource_id);
+
+  it("opens only when the grant says so, for its period and its branches", async () => {
+    expect(await lines(await grant({ trail: false }))).toEqual([]);
+    expect(await lines(await grant({}))).toEqual(["a", "b", "c"]);
+    expect(await lines(await grant({ branches: ["br_1"] }))).toEqual(["a"]);
+    // A line without a branch belongs to nobody's list, and a line names no legal entity.
+    expect(await lines(await grant({ branches: ["br_2", "br_9"], entities: [one] }))).toEqual([
+      "b",
+    ]);
+    expect(await lines(await grant({ entities: [one] }))).toEqual([]);
+    expect(await lines(await grant({ to: "2020-12-31" }))).toEqual([]);
+    // A legal entity that comes later closes a grant that does not list it.
+    const id = await grant({});
+    await db.admin.query(
+      "insert into tenancy.legal_entity (id, tenant_id, name) values ($1, 'tnt_led', 'Three')",
+      [newId("ent")],
+    );
+    expect(await lines(id)).toEqual([]);
+  });
+
+  it("shows no hash of an address or a browser, no edit log, and never another workspace", async () => {
+    const id = await grant({ branches: ["br_1"] });
+    await expect(lines(id, "resource_id, ip_hash")).rejects.toThrow(/permission denied/);
+    await expect(lines(id, "resource_id, ua_hash")).rejects.toThrow(/permission denied/);
+    const reads = new ExternalReads({ kernel, audit: sink });
+    const as = externalContext("tnt_led", "ext_led", id);
+    await expect(reads.read(as, "audit.capture", "select tenant_id from audit.capture")).rejects.toThrow(
+      /permission denied/,
+    );
+    const all = await reads.read<{ tenant_id: string }>(
+      as,
+      "audit.ledger",
+      "select distinct tenant_id from audit.ledger",
+    );
+    expect(all).toEqual([{ tenant_id: "tnt_led" }]);
+    expect(await lintRls(db.admin, { schemas: ["audit"] })).toEqual([]);
+  });
+});
+
 describe("external-read summary (PR-LDC-10, R1-D-81)", () => {
   const grantFixture = async (tenant: string, grantee: string, name: string) => {
     const ent = newId("ent");
