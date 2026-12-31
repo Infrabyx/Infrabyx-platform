@@ -186,7 +186,8 @@ export interface Refund {
 /**
  * How a payment stands that the payer's bank asks back (PR-EQ-1007 (2)). `action_required`: a person
  * answers at the provider's own page, before `respondBy`. `unknown`: the provider said something new, so a
- * person looks. After `won` the bank can ask once more, under the same or another id.
+ * person looks. `closed`: it ended without a winner, for example a suspicion of fraud that was explained or
+ * paid back. After `won` the bank can ask once more, under the same or another id.
  */
 export const PAYMENT_DISPUTE_STATES = [
   "action_required",
@@ -194,6 +195,7 @@ export const PAYMENT_DISPUTE_STATES = [
   "won",
   "lost",
   "accepted",
+  "closed",
   "unknown",
 ] as const;
 export type PaymentDisputeState = (typeof PAYMENT_DISPUTE_STATES)[number];

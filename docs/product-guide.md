@@ -10847,3 +10847,23 @@ engine.register(FLAG_RELEASE_ACTION, {
 - **With Unleash,** do not let anybody change `kill.payouts` in Unleash's own screen: only `FlagAdmin` asks the second person there. It keeps the stop in `config.flag_value` too, so the rules above hold as well; a stop that somebody makes in Unleash's own screen is not known there.
 - **The other kill switches** are released by one person, as before.
 - **10 years:** an erasure of a workspace leaves the payout tables and says why. Nothing deletes from them.
+
+## 7qy. A bank asks a payment back (minors of `contracts`, `connectors`, `fakes`; PR-EQ-1007 (2); R1-D-804)
+
+No migration and no setting.
+
+- **You must, if you take payments with Cashfree or Razorpay:** subscribe to their dispute events in the provider's dashboard, and handle `payment.disputed`. Before, such a message came as `other`. A `switch` over `PaymentEvent["type"]` that names every type needs one more case.
+
+```ts
+for (const e of await payments.verifyWebhook(rawBody, headers))
+  if (e.type === "payment.disputed") {
+    // e.dispute: { disputeId, state, respondBy?, reasonCode? }; e.amountMinor: what the bank asks for
+    // make a task for a person, due before `respondBy`
+  }
+```
+
+- **A person answers,** on the provider's own page. No answer until `respondBy` means that the money is lost. The software sends no answer and no proof.
+- **States:** `action_required`, `under_review`, `won`, `lost`, `accepted` (your side gave in), `closed` (ended without a winner) and `unknown` (new to us: a person looks). After `won` the bank can ask again.
+- **Do not book anything from this message.** What was taken from you is in the settlement, as before.
+- **Messages come twice and out of order.** Keep `vendorEventId`, and do not let an older `at` change a newer state.
+- **In your tests:** `new FakePayments(…).dispute(paymentId, { state: "action_required" })` answers a signed webhook.
