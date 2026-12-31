@@ -11055,3 +11055,44 @@ new CmsStudio({ ...options, words: HINDI_WORDS });
 - **Let a person who reads Hindi check `HINDI_WORDS` first.** It is a proposal of the platform. Your own phrases go beside it: `words: { ...HINDI_WORDS, banned: [...HINDI_WORDS.banned, "…"] }`.
 - **"कोई गारंटी नहीं" passes, "गारंटी है, नहीं तो पैसा वापस" does not.** The negation counts within two words after the phrase, and only in the same clause. Where the check is not sure, it refuses.
 - **Your own test for Hindi can go** once it says the same.
+
+## 7ri. A workspace that has left (minor of `tenancy` and `contracts`; PR-UDF-180; R1-D-822). Off: do not turn it on before the owner's yes
+
+**One migration:** `tenancy/0068`. Read §7nj first; everything there counts here too.
+
+**(a) Your own staff erase the workspace**
+
+1. **Name the roles** in a migration of yours. One asks, two others approve. Each person holds the role in the platform's own workspace, and a `PLT_*` role beside it:
+
+```sql
+select tenancy.erasure_names_left_role('UDF_EXIT_DESK', true, false, 'asks after the exit of a client');
+select tenancy.erasure_names_left_role('UDF_EXIT_HEAD', false, true, 'approves after the exit of a client');
+```
+
+2. **Give `Erasures` the option,** with a decision of its own, which `trust.erasure.decisions` names too (`<product>:workspace:<decision>`):
+
+```ts
+leftWorkspace: {
+  decision: "…", // not the one of `enabled.workspace`
+  agreed: async (tx, w) => ((await exits.fileSaysYes(w.left!)) ? "clear" : "stop"),
+  exitComplete: async (tx, w) => ((await exits.complete(w.tenantId)) ? "clear" : "stop"),
+}
+```
+
+3. **Ask with the client's written yes:** `request(ctx, claims, { kind: "workspace", tenantId, targets: [tenantId], left: { key, sha256, on } })`.
+
+- **`agreed`** opens the stored file, compares its hash and its class (`REGULATED`), and knows that it is this client's yes. **Keep the file in the platform's own workspace,** so that it outlives the client's.
+- **`exitComplete`** says that the client has its export and nothing of the exit is open. Both are asked again before every batch, also after a restore. So keep what they read outside the workspace, or name it `stay`. If not, the erasure stops in the middle, as `held` with `exit`.
+- **What stays:** seven days before the closing, 30 days before the purge, every message, a legal hold, an open request. An owner of the workspace or a security officer cancels it alone until the start.
+- **Show `exit` and `checker_signed_in`** if your screens list every reason and every notice.
+
+**(b) Who approved comes in after the closing**
+
+```ts
+const { visit, erasure } = await erasures.letIn(claims, { tenantId, id }); // right after the sign-in
+await erasures.visit(visit, freshClaims, "start"); // or "cancel", when `visit.may` has it
+```
+
+- Call `letIn` in the place where your sign-in answers "this workspace is closed" (`workspace_closed`). Whoever is refused stays out as today.
+- **Keep the visit on your server,** by a cookie of its own, for 15 minutes. Make no ordinary session from it. The page shows `erasure` and one button.
+- `start` wants a sign-in of the last five minutes, so ask for it again when the person waited.
