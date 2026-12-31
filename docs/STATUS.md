@@ -88,7 +88,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 4. **Texts for the next versions of both documents:** PR-092 to PR-103 are approved as proposals (#399, #407); PR-104 to PR-113 are written. Merging them needs the owner's separate yes and a new exception.
 5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); an answer by software to a payment that a bank asks back (PR-EQ-1007 (2); the message is built, R1-D-804); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
-7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 15 January 2027 (#421). From 1 January: `minimatch` and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
+7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 15 January 2027 (#421). From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
 8. **Numbers:** next free: decision R1-D-798, question #420, text request PR-114, threat model 3.450, guide §7qt, ADR-0026.
 
 **What was done**
