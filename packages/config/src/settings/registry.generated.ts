@@ -3546,6 +3546,71 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.2 PAYOUTS; R1-D-782 (Cashfree Payouts, off: test money waits for the owner's yes to step 5, and each product's first live payout for a yes of its own)"
   },
   {
+    "key": "int.payouts.max_per_payout_minor",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 0,
+    "min": 0,
+    "max": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R5",
+    "source": "R1-D-783",
+    "note": "one payout, in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)"
+  },
+  {
+    "key": "int.payouts.max_per_day_minor",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 0,
+    "min": 0,
+    "max": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R5",
+    "source": "R1-D-783",
+    "note": "all payouts of an account in one day (India), in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)"
+  },
+  {
+    "key": "int.payouts.max_per_receiver_day_minor",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 0,
+    "min": 0,
+    "max": 0,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R5",
+    "source": "R1-D-783",
+    "note": "one receiver in one day (India), in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)"
+  },
+  {
+    "key": "int.payouts.receiver_wait_hours",
+    "tier": "TENANT",
+    "type": "int",
+    "default": 24,
+    "min": 24,
+    "max": 720,
+    "locked": false,
+    "tighten": "min",
+    "userOverride": false,
+    "change": [
+      "ORG_OWNER"
+    ],
+    "mc": "R4",
+    "source": "R1-D-783",
+    "note": "how long a receiver's changed account waits before it is paid"
+  },
+  {
     "key": "int.statement_analysis.platform.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -8345,6 +8410,10 @@ export type SettingValueMap = {
   "int.aa_fiu.setu.enabled": boolean;
   "int.aa_fiu.cashfree.enabled": boolean;
   "int.payouts.cashfree.enabled": boolean;
+  "int.payouts.max_per_payout_minor": number;
+  "int.payouts.max_per_day_minor": number;
+  "int.payouts.max_per_receiver_day_minor": number;
+  "int.payouts.receiver_wait_hours": number;
   "int.statement_analysis.platform.enabled": boolean;
   "int.statement_analysis.http.enabled": boolean;
   "int.statement_analysis.http.host": string;

@@ -4,14 +4,16 @@ Step 1 of [bank-payouts-plan.md](bank-payouts-plan.md) (owner's yes of 30 Decemb
 
 ## What it does
 
-| Call                                    | What happens                                                                                                                                   |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Register a receiver                     | One account is one receiver. A changed account is a new receiver. Only one that Cashfree has verified is given back                            |
-| Check the account and the holder's name | Asked at the product's own KYC adapter (`bankAccountVerify`). Cashfree's check is another service with another contract                        |
-| Pay                                     | Two people have approved exactly this payout: account, receiver, amount, way, purpose and number. Written down, then asked for, then sent once |
-| Ask how it stands                       | Always at Cashfree, also after a stop                                                                                                          |
-| A notice of Cashfree                    | Its signature is checked, then the state is asked for. The notice itself decides nothing                                                       |
-| Balance                                 | **Not there.** The published pages do not show how the answer names its token                                                                  |
+| Call                                    | What happens                                                                                                                                                                |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Register a receiver                     | One account is one receiver. The name at the bank is compared first. A changed account is a new receiver and waits a day. Only one that Cashfree has verified is given back |
+| Check the account and the holder's name | Asked at the product's own KYC adapter (`bankAccountVerify`). Cashfree's check is another service with another contract                                                     |
+| Pay                                     | Two people have approved exactly this payout: account, receiver, amount, way, purpose and number. Written down, then asked for, then sent once                              |
+| Ask how it stands                       | Always at Cashfree, also after a stop                                                                                                                                       |
+| A notice of Cashfree                    | Its signature is checked, then the state is asked for. The notice itself decides nothing                                                                                    |
+| Balance                                 | **Not there.** The published pages do not show how the answer names its token                                                                                               |
+
+**Limits, waiting time and the stop** (step 2, R1-D-783) are the same for every vendor: one payout, one day, one receiver. The ceilings are in the code and are zero until the owner names them. One person stops an account's payouts, two release them.
 
 A payout is paid only when Cashfree says `COMPLETED` and gives the bank's reference. "Sent to the receiver" is not paid. A paid one can still come back (`reversed`). A payout has failed only when Cashfree lists the answer as a failure. An unclear answer, or one that says "seen before", is open: a person looks.
 
@@ -30,3 +32,4 @@ A payout is paid only when Cashfree says `COMPLETED` and gives the bank's refere
 11. `DUPLICATE_FAILED` means that the bank takes a payment for a repeated one. Is it certain that nothing was paid? Until then it is open for us, not failed.
 12. What does Cashfree keep of a receiver, and for how long? There is a call that removes one; it is not built, because a removal is a deletion.
 13. A name in Devanagari is refused by its rule of letters. How is such a receiver registered?
+14. How is the name behind a UPI address checked? Without a check it is not paid here.

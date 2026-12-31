@@ -4,10 +4,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   PAYOUT_ACTION,
+  type KycPort,
   payoutApprovalPayload,
   type MoneyAuthorisation,
   type PayoutAsked,
 } from "@infrabyx/contracts/ports";
+import { SETTING_DEFS } from "@infrabyx/config/settings";
 import { canonicalDigest, ulid } from "@infrabyx/crypto";
 import {
   defineContractSuite,
@@ -26,6 +28,15 @@ import {
   mapCashfreePayoutState,
 } from "../cashfree.js";
 import { MemoryPayoutRecordStore } from "../records.js";
+import {
+  PAYOUT_CEILINGS,
+  PAYOUT_RELEASE_ACTION,
+  PayoutStop,
+  payoutDayStart,
+  payoutLimits,
+  payoutReleasePayload,
+  type PayoutLimits,
+} from "../rules.js";
 
 const TENANT = "tnt_payouts";
 let stub: CashfreePayoutsStub;
@@ -35,6 +46,24 @@ let now: number;
 let tenant: string | undefined;
 let records: MemoryPayoutRecordStore;
 const kyc = new FakeKyc();
+/** The bank knows every account of the tests, all in one name. */
+const bank: Pick<KycPort, "bankAccountVerify"> = {
+  bankAccountVerify: async (r) => ({
+    status: "valid",
+    nameAtBank: "ASHA RAO",
+    vendorRef: "check_1",
+    adapter: "bank",
+    checkedAt: new Date(now).toISOString(),
+    modelVersion: "1",
+    ...(r.accountNumber === "999999999999" ? { status: "not_found" as const } : {}),
+  }),
+};
+const ENOUGH = {
+  perPayoutMinor: Number.MAX_SAFE_INTEGER,
+  perDayMinor: Number.MAX_SAFE_INTEGER,
+  perReceiverDayMinor: Number.MAX_SAFE_INTEGER,
+};
+let limits: PayoutLimits;
 const BANK = {
   ifsc: KYC_FAKE_FIXTURES.bank.ifsc,
   account: KYC_FAKE_FIXTURES.bank.accountNumber,
@@ -82,6 +111,7 @@ beforeEach(() => {
   now = Date.now();
   tenant = TENANT;
   records = new MemoryPayoutRecordStore();
+  limits = ENOUGH;
   stub.beneficiaryStatus("VERIFIED");
 });
 
@@ -97,14 +127,20 @@ const make = (over: Partial<ConstructorParameters<typeof CashfreePayouts>[0]> = 
     currentTenant: () => tenant,
     approvals,
     records,
-    accountCheck: kyc,
+    accountCheck: bank,
+    limits: () => limits,
+    ceilings: ENOUGH,
     baseUrl: stub.url,
     allowLoopbackHttp: true,
     now: () => now,
     ...over,
   });
 
-defineContractSuite("PAYOUTS", () => make(), payoutsContractCases(BANK, { authorise: approve }));
+defineContractSuite(
+  "PAYOUTS",
+  () => make({ accountCheck: kyc }),
+  payoutsContractCases(BANK, { authorise: approve }),
+);
 
 /** A receiver, and a payout to it that two people have approved. */
 const ready = async (p = make(), over: Partial<PayoutAsked> = {}) => {
@@ -560,10 +596,6 @@ describe("whose account, and who is paid", () => {
       meta: { reason: "beneficiary_not_verified" },
     });
     stub.beneficiaryStatus("VERIFIED");
-    await p.createBeneficiary({ beneficiaryRef: "cus_4", name: "Asha", vpa: "asha@stub" });
-    expect(stub.requests.at(-1)!.json()).toMatchObject({
-      beneficiary_instrument_details: { vpa: "asha@stub" },
-    });
   });
 
   it("writes a name the way Cashfree takes it, or refuses it", () => {
@@ -587,5 +619,305 @@ describe("whose account, and who is paid", () => {
     await expect(
       q.payout({ ...spec, authorisation: approve(spec, "small-000001") }, "small-000001"),
     ).rejects.toMatchObject({ meta: { reason: "amount_too_small" } });
+  });
+});
+
+describe("limits, the checked receiver and the stop (step 2, R1-D-783)", () => {
+  const reason = (r: string) => ({ code: "IPB-PORT-001", meta: { reason: r, definite: true } });
+  const again = async (p: CashfreePayouts, beneficiaryId: string, amountMinor: number) => {
+    const spec: PayoutAsked = { beneficiaryId, amountMinor, mode: "NEFT", purposeRef: "loan_1" };
+    const key = `pay-${ulid()}`;
+    return { key, full: { ...spec, authorisation: approve(spec, key) } };
+  };
+
+  it("lets nothing through until the owner names the ceilings", async () => {
+    expect(PAYOUT_CEILINGS).toEqual({ perPayoutMinor: 0, perDayMinor: 0, perReceiverDayMinor: 0 });
+    // No setting passes them: the registry's own maximum is the same number.
+    for (const [key, ceiling] of [
+      ["int.payouts.max_per_payout_minor", PAYOUT_CEILINGS.perPayoutMinor],
+      ["int.payouts.max_per_day_minor", PAYOUT_CEILINGS.perDayMinor],
+      ["int.payouts.max_per_receiver_day_minor", PAYOUT_CEILINGS.perReceiverDayMinor],
+    ] as const)
+      expect(SETTING_DEFS.find((d) => d.key === key)).toMatchObject({
+        default: 0,
+        min: 0,
+        max: ceiling,
+      });
+    const { p, key, full } = await ready(make({ ceilings: undefined }));
+    await expect(p.payout(full, key)).rejects.toMatchObject(reason("over_payout_limit"));
+    const none = await ready(make({ limits: undefined }));
+    await expect(none.p.payout(none.full, none.key)).rejects.toMatchObject(
+      reason("over_payout_limit"),
+    );
+    for (const env of ["staging", "pre-prod", "demo", "preview", "dr"] as const)
+      expect(() => payoutLimits(env, ENOUGH, ENOUGH)).toThrow(/fixed/);
+    expect(payoutLimits("prod", ENOUGH)).toEqual(PAYOUT_CEILINGS);
+    const odd = { perPayoutMinor: NaN, perDayMinor: -1, perReceiverDayMinor: 1.5 };
+    expect(payoutLimits("test", odd, ENOUGH)).toEqual(PAYOUT_CEILINGS);
+    expect(sent().filter((r) => r.json<{ transfer_id: string }>().transfer_id === key)).toEqual([]);
+  });
+
+  it("counts one payout, the day in India, and the receiver; tomorrow the same request may go", async () => {
+    limits = { perPayoutMinor: 500_00, perDayMinor: 1_000_00, perReceiverDayMinor: 700_00 };
+    now = Date.parse("2026-12-30T18:00:00Z"); // 23:30 in India
+    const { p, spec } = await ready(undefined, { amountMinor: 500_00 });
+    const to = spec.beneficiaryId;
+    const big = await again(p, to, 500_01);
+    await expect(p.payout(big.full, big.key)).rejects.toMatchObject(reason("over_payout_limit"));
+    const a = await again(p, to, 500_00);
+    await p.payout(a.full, a.key);
+    // The same one again is no second payment, and is not counted twice.
+    await p.payout(a.full, a.key);
+    const b = await again(p, to, 200_01);
+    await expect(p.payout(b.full, b.key)).rejects.toMatchObject(reason("over_receiver_limit"));
+    const other = await p.createBeneficiary({
+      beneficiaryRef: "cus_2",
+      name: "Asha Rao",
+      ifsc: BANK.ifsc,
+      account: "222233334444",
+    });
+    const c = await again(p, other.beneficiaryId, 500_00);
+    await p.payout(c.full, c.key);
+    const d = await again(p, other.beneficiaryId, 1_00);
+    await expect(p.payout(d.full, d.key)).rejects.toMatchObject(reason("over_day_limit"));
+    now += 31 * 60_000;
+    await p.payout(b.full, b.key);
+    await p.payout(d.full, d.key);
+    expect(payoutDayStart(new Date("2026-12-30T18:29:59.999Z")).toISOString()).toBe(
+      "2026-12-29T18:30:00.000Z",
+    );
+    expect(payoutDayStart(new Date("2026-12-30T18:30:00Z")).toISOString()).toBe(
+      "2026-12-30T18:30:00.000Z",
+    );
+  });
+
+  it("a changed account waits, the old one is over, and the receiver's day stays the same", async () => {
+    limits = { ...ENOUGH, perReceiverDayMinor: 700_00 };
+    let wait = 1;
+    const p = make({ receiverWaitHours: () => wait });
+    const who = { beneficiaryRef: "cus_1", name: "Asha Rao", ifsc: BANK.ifsc };
+    const old = await p.createBeneficiary({ ...who, account: "111122223333" });
+    const a = await again(p, old.beneficiaryId, 500_00);
+    await p.payout(a.full, a.key);
+    const next = await p.createBeneficiary({ ...who, account: "111122224444" });
+    const b = await again(p, old.beneficiaryId, 1_00);
+    await expect(p.payout(b.full, b.key)).rejects.toMatchObject(reason("receiver"));
+    const c = await again(p, next.beneficiaryId, 200_01);
+    await expect(p.payout(c.full, c.key)).rejects.toMatchObject(reason("receiver_waits"));
+    now += 24 * 3_600_000 - 1;
+    // The same account given once more does not start anew, and nobody shortens the wait.
+    await p.createBeneficiary({ ...who, account: "111122224444" });
+    await expect(p.payout(c.full, c.key)).rejects.toMatchObject(reason("receiver_waits"));
+    now += 1;
+    await p.payout(c.full, c.key);
+    const e = await again(p, next.beneficiaryId, 500_00);
+    await expect(p.payout(e.full, e.key)).rejects.toMatchObject(reason("over_receiver_limit"));
+    // Back to the first account: also a change. A product may make the wait longer.
+    wait = 48;
+    await p.createBeneficiary({ ...who, account: "111122223333" });
+    now += 47 * 3_600_000;
+    await expect(p.payout(b.full, b.key)).rejects.toMatchObject(reason("receiver_waits"));
+    now += 3_600_000;
+    await p.payout(b.full, b.key);
+  });
+
+  it("an account under two references waits for both", async () => {
+    const p = make();
+    const who = { name: "Asha Rao", ifsc: BANK.ifsc };
+    await p.createBeneficiary({ ...who, beneficiaryRef: "cus_1", account: "111122223333" });
+    const mine = await p.createBeneficiary({
+      ...who,
+      beneficiaryRef: "cus_9",
+      account: "111122225555",
+    });
+    await p.createBeneficiary({ ...who, beneficiaryRef: "cus_1", account: "111122225555" });
+    const a = await again(p, mine.beneficiaryId, 1_00);
+    await expect(p.payout(a.full, a.key)).rejects.toMatchObject(reason("receiver_waits"));
+  });
+
+  it("a changed account waits also when another of our accounts pays", async () => {
+    const own = make();
+    // The stand-in knows one account that pays; the store is asked for the other one.
+    const who = { name: "Asha Rao", ifsc: BANK.ifsc };
+    const a = await own.createBeneficiary({
+      ...who,
+      beneficiaryRef: "cus_1",
+      account: "111122223333",
+    });
+    const at = new Date(now);
+    const base = { tenantId: TENANT, adapter: "cashfree-payouts", beneficiaryRef: "cus_1" };
+    const add = (accountRef: string, beneficiaryId: string, adapter = base.adapter, hours = 0) =>
+      records.addReceiver(
+        { ...base, adapter, accountRef, beneficiaryId, checkRef: "c" },
+        hours,
+        at,
+      );
+    const day = new Date(now + 24 * 3_600_000);
+    // The same bank account may be paid from the second account too, at once.
+    expect(await add("F2", a.beneficiaryId)).toEqual(at);
+    // Another one waits there, 24 hours at least, and ends the old one everywhere at this vendor.
+    expect(await add("F3", "bnf_other")).toEqual(day);
+    const x = await again(own, a.beneficiaryId, 1_00);
+    await expect(own.payout(x.full, x.key)).rejects.toMatchObject(reason("receiver"));
+    // Asked for once more from a further account, it waits as long as it does already.
+    now += 3_600_000;
+    expect(await add("F4", "bnf_other")).toEqual(day);
+    // A second vendor numbers differently: nobody can tell that it is the same account, so it waits.
+    expect(await add("F1", "cont_1", "other-payouts")).toEqual(day);
+  });
+
+  it("a receiver's day counts an account that somebody else has too, in either order", async () => {
+    limits = { ...ENOUGH, perReceiverDayMinor: 700_00 };
+    const p = make();
+    const who = { name: "Asha Rao", ifsc: BANK.ifsc };
+    const a = await p.createBeneficiary({
+      ...who,
+      beneficiaryRef: "cus_1",
+      account: "111122226666",
+    });
+    await p.createBeneficiary({ ...who, beneficiaryRef: "cus_9", account: "111122226666" });
+    const b = await p.createBeneficiary({
+      ...who,
+      beneficiaryRef: "cus_1",
+      account: "111122227777",
+    });
+    now += 24 * 3_600_000;
+    const one = await again(p, b.beneficiaryId, 700_00);
+    await p.payout(one.full, one.key);
+    const two = await again(p, a.beneficiaryId, 1_00);
+    await expect(p.payout(two.full, two.key)).rejects.toMatchObject(reason("over_receiver_limit"));
+  });
+
+  it("the store lets one caller through, and three payouts at one moment stay under the day", async () => {
+    limits = { ...ENOUGH, perDayMinor: 700_00 };
+    const { spec } = await ready(undefined, { amountMinor: 700_00 });
+    const claims = async (ids: string[]) =>
+      (
+        await Promise.allSettled(
+          ids.map((id) => records.claimSend(TENANT, id, null, new Date(now), limits)),
+        )
+      ).filter((r) => r.status === "fulfilled" && r.value).length;
+    const keep = async (payoutId: string) => {
+      const k = await records.keep({
+        payoutId,
+        tenantId: TENANT,
+        adapter: "cashfree-payouts",
+        accountRef: stub.fundSourceId,
+        approvalRef: `apr_${payoutId}`,
+        ...spec,
+      });
+      return k.payoutId;
+    };
+    const same = await keep("p1");
+    expect(await claims([same, same, same])).toBe(1);
+    now += 24 * 3_600_000;
+    expect(await claims([await keep("p2"), await keep("p3"), await keep("p4")])).toBe(1);
+  });
+
+  it("nothing slow stands between the right to send and the sending", async () => {
+    const { key, full } = await ready();
+    const order: string[] = [];
+    const claim = records.claimSend.bind(records);
+    records.claimSend = async (...a) => {
+      order.push("claim");
+      return claim(...a);
+    };
+    const p = make({
+      clientSecret: () => {
+        order.push("secret");
+        return stub.clientSecret;
+      },
+    });
+    await p.payout(full, key);
+    expect(order).toContain("secret");
+    expect(order.at(-1)).toBe("claim");
+  });
+
+  it("own ceilings are for the stand-in on this machine", () => {
+    for (const baseUrl of [undefined, "https://sandbox.cashfree.com/payout"])
+      expect(() => make({ baseUrl })).toThrow(/this machine/);
+    expect(() => make({ baseUrl: undefined, ceilings: undefined })).not.toThrow();
+  });
+
+  it("takes only an account whose name the bank confirmed", async () => {
+    const p = make();
+    const who = { beneficiaryRef: "cus_1", ifsc: BANK.ifsc };
+    const before = stub.requests.length;
+    for (const [spec, why] of [
+      [{ ...who, name: "Asha Roy", account: "111122223333" }, "receiver_name_differs"],
+      [{ ...who, name: "Asha Rao", account: "999999999999" }, "receiver_not_checked"],
+      [{ beneficiaryRef: "cus_1", name: "Asha Rao", vpa: "asha@stub" }, "receiver_not_checked"],
+    ] as const)
+      await expect(p.createBeneficiary(spec)).rejects.toMatchObject(reason(why));
+    await expect(
+      make({ accountCheck: undefined }).createBeneficiary({
+        ...who,
+        name: "Asha Rao",
+        account: "111122223333",
+      }),
+    ).rejects.toMatchObject(reason("receiver_not_checked"));
+    expect(stub.requests).toHaveLength(before);
+    // One that somebody added at Cashfree by hand is no checked receiver here.
+    const x = await again(p, "addedbyhand", 1_00);
+    await expect(p.payout(x.full, x.key)).rejects.toMatchObject(reason("receiver"));
+  });
+
+  it("one person stops, two release, and what was approved before waits too", async () => {
+    const { p, key, full } = await ready();
+    const account = {
+      tenantId: TENANT,
+      adapter: "cashfree-payouts",
+      accountRef: stub.fundSourceId,
+    };
+    let person = { id: "usr_1", type: "user" };
+    const button = new PayoutStop({ account, records, approvals, person: () => person });
+    expect(await button.state()).toBeUndefined();
+    const { stopId } = await button.press();
+    person = { id: "usr_2", type: "user" };
+    expect(await button.press()).toMatchObject({ stopId, by: "usr_1" });
+    await expect(p.payout(full, key)).rejects.toMatchObject(reason("stopped"));
+
+    const ask = (over: Partial<Approval> = {}, id = stopId) => {
+      const ref = `apr_${ulid()}`;
+      requests.set(ref, {
+        action: PAYOUT_RELEASE_ACTION,
+        state: "approved",
+        payloadDigest: canonicalDigest(payoutReleasePayload(account, id)),
+        delayUntil: null,
+        ...over,
+      });
+      return ref;
+    };
+    for (const ref of [
+      ask({ state: "pending" }),
+      ask({ action: PAYOUT_ACTION }),
+      ask({}, "pst_other"),
+      "apr_none",
+    ])
+      await expect(button.release(stopId, ref)).rejects.toMatchObject({ code: "IPB-SEC-006" });
+    person = { id: "agt_1", type: "agent" };
+    await expect(button.release(stopId, ask())).rejects.toMatchObject({ code: "IPB-SEC-004" });
+    expect(() => button.press()).toThrow(/person/);
+    person = { id: "usr_2", type: "user" };
+    expect(await button.state()).toMatchObject({ stopId });
+    const yes = ask();
+    await button.release(stopId, yes);
+    expect((await p.payout(full, key)).state).toBe("accepted");
+    // The next stop needs its own release.
+    const second = await button.press();
+    expect(second.stopId).not.toBe(stopId);
+    await expect(button.release(second.stopId, yes)).rejects.toMatchObject({ code: "IPB-SEC-006" });
+    await expect(button.release(stopId, yes)).rejects.toMatchObject(reason("no_such_stop"));
+  });
+
+  it("a stop or a limit does not make a payout that was lost on the way 'not paid'", async () => {
+    const { p, key, full } = await ready();
+    stub.refuseNextTransfer({ status: 504 });
+    await expect(p.payout(full, key)).rejects.toMatchObject({ code: "IPB-PORT-002" });
+    now += CASHFREE_PAYOUT_SETTLE_MS;
+    limits = PAYOUT_CEILINGS;
+    const e = await p.payout(full, key).catch((x: unknown) => x);
+    expect(e).toMatchObject({ code: "IPB-PORT-002", meta: { reason: "pending_unresolved" } });
+    expect((e as { meta: object }).meta).not.toHaveProperty("definite");
   });
 });

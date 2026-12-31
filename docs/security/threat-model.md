@@ -4580,6 +4580,19 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **D:** `kill.payouts` stops new payouts at once; it does not stop looking after the old ones.
 - **Accepted:** the 15 minutes are ours, and for how long Cashfree refuses a repeated number is not published. Before test money this is the first question to Cashfree. Off until then.
 
+### 3.440 Limits, the checked receiver and the stop of payouts (`connectors`, `config`; R1-D-783)
+
+- **E (two people are deceived or work together, and empty the account):** three limits, for one payout, for a day and for a receiver. Above each is a ceiling in the code that no setting passes; all are zero until the owner names them. A test compares the settings' maximum with the ceilings.
+- **T (two payouts at one moment, both under the limit):** the sum is taken under a lock for each account, in the transaction that takes the right to send.
+- **S (a letter in the customer's name asks for another account):** the bank's name for the account must be the receiver's. A changed account waits a day at least, by the database's own clock, whichever account pays and at whichever vendor. The old one is over at once at this vendor. Going back is a change too.
+- **T (many accounts for one person, or one account under many names):** the limit of a receiver counts all bank accounts that the person ever had here, for each account that pays. An account that is active for two receivers waits for both, and stays payable while one of them has it.
+- **E (a receiver is added at Cashfree by hand):** only one that was checked here is paid.
+- **D, E (the stop):** any person of the product who sees the button may press it. From then on nobody gets the right to send, also not for what was approved before. One that had it a moment earlier may still leave; nothing slow stands between the two. The release needs an approved request for this one stop. An agent does neither.
+- **R:** receivers, stops and releases are in the ledger. Nobody deletes or changes them.
+- **I:** a receiver is a hash of the product's reference. No name and no account number is kept.
+- **T (a machine with a wrong clock ends a wait or starts a new day):** the database's clock counts, and a machine that is more than two minutes off is refused.
+- **Accepted:** code of the product can call the store's own methods without a check or an approval; the guide forbids it. A product that gives the same person a new reference for each account loses the waiting time. The very first account of a person does not wait: the two people see it. `kill.payouts` can be released by one person of the platform; the stop of the account still holds.
+
 ### 3.443 Two ways to Claude, and a limit for each caller (`connectors`, `ai`; PR-OH-52; R1-D-787)
 
 - **I (data leaves India through Bedrock):** a model id with its maker, or a profile that begins with `in.`; anything else is refused before a request. For a profile AWS is asked where it leads, and a target outside the two Indian regions stops the call.

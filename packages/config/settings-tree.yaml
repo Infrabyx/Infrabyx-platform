@@ -2463,6 +2463,55 @@ keys:
       mc: R4,
       source: "IPB-01 §01.4.4.2 PAYOUTS; R1-D-782 (Cashfree Payouts, off: test money waits for the owner's yes to step 5, and each product's first live payout for a yes of its own)",
     }
+  - {
+      key: int.payouts.max_per_payout_minor,
+      tier: TENANT,
+      type: int,
+      default: 0,
+      min: 0,
+      max: 0,
+      change: [ORG_OWNER],
+      mc: R5,
+      note: "one payout, in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)",
+      source: "R1-D-783",
+    }
+  - {
+      key: int.payouts.max_per_day_minor,
+      tier: TENANT,
+      type: int,
+      default: 0,
+      min: 0,
+      max: 0,
+      change: [ORG_OWNER],
+      mc: R5,
+      note: "all payouts of an account in one day (India), in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)",
+      source: "R1-D-783",
+    }
+  - {
+      key: int.payouts.max_per_receiver_day_minor,
+      tier: TENANT,
+      type: int,
+      default: 0,
+      min: 0,
+      max: 0,
+      change: [ORG_OWNER],
+      mc: R5,
+      note: "one receiver in one day (India), in paise; max is the hard ceiling (PAYOUT_CEILINGS), zero until the owner names it (#402)",
+      source: "R1-D-783",
+    }
+  - {
+      key: int.payouts.receiver_wait_hours,
+      tier: TENANT,
+      type: int,
+      default: 24,
+      min: 24,
+      max: 720,
+      tighten: min,
+      change: [ORG_OWNER],
+      mc: R4,
+      note: "how long a receiver's changed account waits before it is paid",
+      source: "R1-D-783",
+    }
 
   # ---------------------------------------------------------------- R1: STATEMENT_ANALYSIS (ADR-0012; PR-UDF-048, R1-D-202, #152)
   - {
