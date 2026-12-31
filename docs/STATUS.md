@@ -98,6 +98,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-180** (R1-D-822; guide §7ri; threat model 3.462; migration `tenancy/0068`): the product's own staff can erase a workspace that has left, within the owner's limits (R1-D-809): the client's written yes on record, the exit complete, no legal hold and no open request, two people, and 30 days to undo it. Built off. **Do not turn it on before the owner's yes.**
 - **PR-FBX-2004** (R1-D-823; guide §7rj; threat model 3.463; migrations `tenancy/0069`, `audit/0017`): an outside reader, such as the auditor of a co-lender, sees only the branches of its grant. The audit ledger stays closed to it until a grant opens it.
 - **PR-EQ-1012** (R1-D-824; guide §7rk; threat model 3.464): published texts go to another environment in one file with hashes and become drafts there. Nothing is approved by the file. No migration.
+- **PR-UDF-178** (R1-D-826; #427; guide §7rl; threat model 3.465; migration `audit/0018`): the oldest part of the audit ledger can end after at least eight years, in whole days up to a signed anchor, by two people, never under a hold. Off. What is left stays provable.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
