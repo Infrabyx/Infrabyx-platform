@@ -534,6 +534,85 @@ describe("@IPB-01-15 PAYMENTS hermetic leg: cashfree (stub, sandbox)", () => {
     }
   });
 
+  // The bodies are those of Razorpay's page "Disputes Webhook Events", read on 31 Dec 2026.
+  it("razorpay tells that a bank asks a payment back (PR-EQ-1007)", async () => {
+    const p = razorpay();
+    const key = new SecretKey(
+      "rzp-webhook",
+      "hmac-sha-256",
+      new TextEncoder().encode(webhookSecret),
+    );
+    const tell = async (event: string, dispute: Record<string, unknown> = {}) => {
+      const body = Buffer.from(
+        JSON.stringify({
+          entity: "event",
+          event,
+          contains: ["payment", "dispute"],
+          payload: {
+            payment: {
+              entity: {
+                id: "pay_1",
+                amount: 5297600,
+                currency: "INR",
+                status: "captured",
+                order_id: "order_1",
+                method: "card",
+                email: "payer@example.com",
+                contact: "+919900000000",
+              },
+            },
+            dispute: {
+              entity: {
+                id: "disp_1",
+                payment_id: "pay_1",
+                amount: 39000,
+                currency: "INR",
+                amount_deducted: 0,
+                reason_code: "processed_invalid_expired_card",
+                respond_by: 1590431400,
+                status: "open",
+                phase: "chargeback",
+                ...dispute,
+              },
+            },
+          },
+          created_at: 1589907977,
+        }),
+      );
+      const [e] = await p.verifyWebhook(body, {
+        "x-razorpay-signature": hmacSha256Hex(key, body),
+        "x-razorpay-event-id": "evt_1",
+      });
+      return e!;
+    };
+    expect(await tell("payment.dispute.created")).toEqual({
+      vendorEventId: "evt_1",
+      type: "payment.disputed",
+      orderId: "order_1",
+      paymentId: "pay_1",
+      amountMinor: 39000,
+      dispute: {
+        disputeId: "disp_1",
+        state: "action_required",
+        respondBy: "2020-05-25T18:30:00.000Z",
+        reasonCode: "processed_invalid_expired_card",
+      },
+      at: "2020-05-19T17:06:17.000Z",
+    });
+    for (const [event, state] of [
+      ["action_required", "action_required"],
+      ["under_review", "under_review"],
+      ["won", "won"],
+      ["lost", "lost"],
+      ["closed", "closed"],
+      ["something_new", "unknown"],
+    ] as const)
+      expect((await tell(`payment.dispute.${event}`)).dispute?.state, event).toBe(state);
+    expect(
+      (await tell("payment.dispute.created", { currency: "USD" })).amountMinor,
+    ).toBeUndefined();
+  });
+
   // The bodies are those of Cashfree's page "Dispute Webhooks", version 2023-08-01.
   it("a bank asks a payment back: a message with the last day, and nothing about the payer (PR-EQ-1007)", async () => {
     const p = cashfree();

@@ -4718,6 +4718,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (nobody can release it):** without an approvals engine it stays on. That is the safe side: no payout leaves.
 - **Left:** the guard trusts the approval tables, as that of the settings does: code of the product that writes invented approvals with SQL of its own can release it. Who may change the flag in Unleash's own screen is set there. A role that owns the table can switch the trigger off, as with every guard in PostgreSQL.
 
+### 3.455 A bank asks a payment back (`connectors` PAYMENTS; PR-EQ-1007; R1-D-804)
+
+- **S (somebody sends an invented message):** the signature of the provider is checked first, as for every webhook.
+- **I (who paid is seen in the message):** name, telephone number, e-mail, the free text and the proof are not passed on.
+- **T (an unknown word is read as won):** it is `unknown`, and a person looks.
+- **R (the last day passes unseen):** the message has that day; the product makes a task of it. The guide says so.
+- **Left:** if the product is not subscribed to these events at the provider, nothing arrives.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
