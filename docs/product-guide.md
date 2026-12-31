@@ -11093,3 +11093,23 @@ await erasures.visit(visit, freshClaims, "start"); // or "cancel", when `visit.m
 - Call `letIn` in the place where your sign-in answers "this workspace is closed" (`workspace_closed`). Whoever is refused stays out as today.
 - **Keep the visit on your server,** by a cookie of its own, for 15 minutes. Make no ordinary session from it. The page shows `erasure` and one button.
 - `start` wants a sign-in of the last five minutes, so ask for it again when the person waited.
+
+## 7rj. An outside reader: branches and the audit ledger (minor of `tenancy` and `audit`; PR-FBX-2004; R1-D-823)
+
+**Two migrations:** `tenancy/0069` and `audit/0017`. Take both packages together. Nobody reads more than before until a grant says so.
+
+- **Row policies that call `tenancy.branch_allowed`** now work for the reader of an external grant. The branches come from the grant: all branches when it lists none. Grant your own helper functions to `app_external` yourself, for example one that checks the legal entity. A restrictive policy with `tenancy.external_allows(…)` stays a must.
+- **`auditTrail: true`** in `ExternalGrants.request` or `fromApproved` opens the audit ledger to this one grant:
+
+```ts
+await new ExternalReads({ kernel, audit }).read(
+  externalContext(tenantId, granteeId, grantId),
+  "audit.ledger",
+  "select seq, occurred_at, actor_id, action, resource_type, resource_id from audit.ledger order by seq limit 500",
+);
+```
+
+- **What the reader gets:** the lines of the grant's period and branches. A grant without branches must cover every legal entity of the workspace; if not, the answer is empty. A line without a branch is never shown to a grant that lists branches.
+- **Name the columns.** `select *` is refused, because the hashes of addresses and browsers are not shown.
+- **Ids in a line can lead to a person.** Say in the grant's purpose why the ledger is needed, and show it only to those whose work it is.
+- **New kinds:** `co_lender_or_investor_auditor`, `provider_assurance`. If your screen lists the kinds in words, add these two.

@@ -4785,6 +4785,13 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (what the checks read is erased in the middle):** the erasure is held and says `exit`; nothing more goes.
 - **E (the visit becomes a way into the workspace):** it names one erasure and at most two steps, and every rule of the step is checked again. It gives no context and no read. A product that makes an ordinary session of it would still be refused by the kernel, because the workspace is closed.
 
+### 3.463 An outside reader: branches and the audit ledger (`tenancy`, `audit`; PR-FBX-2004; R1-D-823)
+
+- **I (the reader sees another branch):** the kernel takes the branches from the approved grant in the same transaction and overwrites the caller's. The restrictive policy of the table counts as well.
+- **I (the ledger shows more than the grant covers):** closed unless the grant says `audit_trail`. A line names no legal entity, so a grant that leaves one out sees nothing without branches. A legal entity that is added later closes it by itself.
+- **I (hashes of addresses, old values):** no right on those columns, and none on the edit log.
+- **T, R:** the role only reads, and every read is a line in the ledger.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
