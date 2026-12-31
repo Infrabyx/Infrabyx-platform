@@ -5,7 +5,7 @@
 | Request    | What it is                                                          | State                                                     |
 | ---------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
 | PR-UDF-179 | A job that deletes old messages, and sent envelopes in every outbox | Built, off (R1-D-806; guide §7qz)                         |
-| PR-UDF-180 | A workspace that has left is erased by the product's own people     | Planned below; built after this release                   |
+| PR-UDF-180 | A workspace that has left is erased by the product's own people     | Built, off (R1-D-822; guide §7ri)                         |
 | PR-UDF-178 | The oldest part of the ledger ends, and the chain stays provable    | Planned below; built later. The first line is due in 2034 |
 
 ## PR-UDF-180: the workspace that has left
