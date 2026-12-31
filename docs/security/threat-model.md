@@ -4793,6 +4793,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (hashes of addresses, old values):** no right on those columns, and none on the edit log.
 - **T, R:** the role only reads, and every read is a line in the ledger.
 
+### 3.464 Texts carried to another environment (`cms`; PR-EQ-1012; R1-D-824)
+
+- **T (the file is changed on the way):** a hash for each text and one over all, and the reader must give the approved hash from another source. A file with new hashes is another file and is refused.
+- **T (script or a strange link in the file):** every text goes through the same schema and the same sanitiser as one that is typed, and the file has a strict shape with limits.
+- **E (the file goes round the second person):** it makes drafts and proposals only, by the Studio's own methods, with the roles of the reader. A service or an agent is refused.
+- **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
+- **R:** both sides have a line in the ledger with the hash and the counts.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
