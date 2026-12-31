@@ -1281,6 +1281,41 @@ describe("files whose period is over (PR-LD-75)", () => {
     expect((await erasures.cancel(at(OWNER), x)).state).toBe("cancelled");
   });
 
+  it("who changed the setting takes no part in any step, and an owner cancels alone after the closing", async () => {
+    authors = [DPO];
+    expect(await refusal(ask(DPO))).toBe("switch_author");
+    authors = [];
+    const x = await ask(DPO);
+    await erasures.approve(at(ROOT), claims(ROOT), x);
+    await erasures.run(job(A));
+    await age(x.id, 72);
+    // The one who approved is an author since: the approval counts no more.
+    authors = [ROOT];
+    expect(await refusal(erasures.close(at(ROOT), claims(ROOT), x))).toBe("people_changed");
+    authors = [];
+    await erasures.close(at(ROOT), claims(ROOT), x);
+    expect((await erasures.cancel(at(OWNER), x, claims(OWNER))).state).toBe("cancelled");
+    expect((await files(A)).filter((f) => f.startsWith(`${x.target}-`)).length).toBeGreaterThan(0);
+  });
+
+  it("checks written as a class keep their own state", async () => {
+    class Checks {
+      private readonly says = "clear" as const;
+      async hold() {
+        return this.says;
+      }
+      async openRequest() {
+        return this.says;
+      }
+      async retention() {
+        return this.says;
+      }
+    }
+    erasures = build({ ...way(), checks: new Checks() });
+    const x = await ask();
+    expect((await erasures.cancel(at(OWNER), x)).state).toBe("cancelled");
+  });
+
   it("a period that is not over, a hold and an unclear answer stop every step", async () => {
     let over: unknown = "stop";
     erasures = build(way(() => over));
@@ -1292,6 +1327,17 @@ describe("files whose period is over (PR-LD-75)", () => {
     over = "stop";
     expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe("retention");
     over = "clear";
+    // The ordinary checks go on beside it.
+    for (const [check, why] of [
+      ["hold", "hold"],
+      ["openRequest", "open_request"],
+      ["retention", "retention"],
+    ] as const) {
+      answers[check] = "stop";
+      expect(await refusal(ask())).toBe(why);
+      expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe(why);
+      answers[check] = "clear";
+    }
     await erasures.approve(at(ROOT), claims(ROOT), x);
     await erasures.run(job(A));
     await age(x.id, 72);
@@ -1775,11 +1821,28 @@ describe("a restored database", () => {
   it("one whose period was over comes back as such, whether it was known or not (PR-LD-75)", async () => {
     const OVER = "R1-D-905";
     decisions.push(`docs:objects:${OVER}`);
-    erasures = build({ periodOver: { decision: OVER, over: async () => "clear" } });
+    // The product's mark of the deletion is not in the backup; `close` puts it back.
+    const deleted = new Set<string>();
+    erasures = build({
+      handlers: {
+        objects: {
+          ...handler,
+          close: async (tx, w) => {
+            if (w.periodOver) for (const t of w.targets) deleted.add(t);
+            await handler.close(tx, w);
+          },
+        },
+      },
+      periodOver: {
+        decision: OVER,
+        over: async (_tx, w) => (w.targets.every((t) => deleted.has(t)) ? "clear" : "stop"),
+      },
+    });
     for (const known of [true, false]) {
       const target = `gone${++n}`;
       await seed(A, target, 3);
       if (!known) await backup();
+      deleted.add(target);
       const e = await erasures.request(at(DPO), claims(DPO), {
         kind: "objects",
         tenantId: A,
@@ -1800,6 +1863,7 @@ describe("a restored database", () => {
       expect(await left(x)).toEqual([]);
       await restored();
       expect((await left(x)).length).toBe(3);
+      deleted.clear();
       await gate().mark();
       await repeat();
       await erasures.run(job(A));

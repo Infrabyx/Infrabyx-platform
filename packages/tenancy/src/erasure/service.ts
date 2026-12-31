@@ -120,7 +120,10 @@ export interface ErasureOptions {
     decision: string;
     /**
      * `clear` only when a person of the workspace deleted every target already and the period of each is
-     * over. What is gone already counts as over. Asked at every step and before every batch.
+     * over. What is gone already counts as over. Asked at every step and before every batch, also when
+     * an erasure is repeated after a restore: a backup can be older than the deletion, so the `close` of
+     * a repetition puts the product's mark of the deletion back. Whatever takes a deletion back or makes
+     * a period longer takes `lockErasures(tx)` first, or a batch can pass it.
      */
     over: ErasureCheck;
   };
@@ -1517,14 +1520,15 @@ export class Erasures {
 
   private async obstacle(tx: Tx, kind: ErasureKind, w: ErasureWork): Promise<ErasureStop | null> {
     const { checks, periodOver } = this.o;
+    // Each through its object: a product may write its checks as a class.
     const all: Array<[ErasureCheck, ErasureStop]> = [
-      [checks.hold, "hold"],
-      [checks.openRequest, "open_request"],
-      [checks.retention, "retention"],
+      [(t, x) => checks.hold(t, x), "hold"],
+      [(t, x) => checks.openRequest(t, x), "open_request"],
+      [(t, x) => checks.retention(t, x), "retention"],
     ];
     if (w.periodOver) {
       if (!periodOver) return "switched_off";
-      all.push([periodOver.over, "retention"]);
+      all.push([(t, x) => periodOver.over(t, x), "retention"]);
     }
     for (const [check, why] of all) {
       // A check that fails may have broken the transaction, so its error goes up and nothing is erased.
