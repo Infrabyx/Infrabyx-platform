@@ -3533,6 +3533,19 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "source": "IPB-01 §01.4.4.3 AA_FIU; R1-D-777 (Cashfree, the second provider: deposit accounts, once for each consent; off until its sandbox exists)"
   },
   {
+    "key": "int.payouts.cashfree.enabled",
+    "tier": "PLATFORM",
+    "type": "bool",
+    "default": false,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R4",
+    "source": "IPB-01 §01.4.4.2 PAYOUTS; R1-D-782 (Cashfree Payouts, off: test money waits for the owner's yes to step 5, and each product's first live payout for a yes of its own)"
+  },
+  {
     "key": "int.statement_analysis.platform.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -8331,6 +8344,7 @@ export type SettingValueMap = {
   "int.bureau.crif.enabled": boolean;
   "int.aa_fiu.setu.enabled": boolean;
   "int.aa_fiu.cashfree.enabled": boolean;
+  "int.payouts.cashfree.enabled": boolean;
   "int.statement_analysis.platform.enabled": boolean;
   "int.statement_analysis.http.enabled": boolean;
   "int.statement_analysis.http.host": string;

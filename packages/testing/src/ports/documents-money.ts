@@ -30,6 +30,7 @@ import {
   type EstampPort,
   type MandateLifecycle,
   type MoneyAuthorisation,
+  type PayoutAsked,
   type PayoutsPort,
   type PdfPort,
   type StoragePort,
@@ -143,6 +144,12 @@ export function estampContractCases(
 /** Inputs a PAYOUTS adapter's contract run needs: a sandbox account that validates. */
 export function payoutsContractCases(
   o: { ifsc: string; account: string } = { ifsc: "HDFC0000001", account: "000123456789" },
+  {
+    authorise = () => CONTRACT_AUTH,
+  }: {
+    /** An approved request for this payout and this key, for an adapter that checks it (R1-D-782). */
+    authorise?: (spec: PayoutAsked, idempotencyKey: string) => MoneyAuthorisation;
+  } = {},
 ): Array<ContractCase<PayoutsPort>> {
   return [
     {
@@ -165,13 +172,13 @@ export function payoutsContractCases(
           ifsc: o.ifsc,
           account: o.account,
         });
-        const spec = {
+        const asked = {
           beneficiaryId,
           amountMinor: 1_00,
           mode: "IMPS" as const,
           purposeRef: "loan_contract",
-          authorisation: CONTRACT_AUTH,
         };
+        const spec = { ...asked, authorisation: authorise(asked, "contract-payout-0001") };
         const a = await p.payout(spec, "contract-payout-0001");
         const b = await p.payout(spec, "contract-payout-0001");
         expect(b.payoutId).toBe(a.payoutId);
@@ -180,11 +187,18 @@ export function payoutsContractCases(
         ).toBe("ok");
         expect(["accepted", "processing", "settled"]).toContain(a.state);
         if (a.state === "settled") expect(a.utr).toBeTruthy();
-        expect(await code(p.payout({ ...spec, amountMinor: 2_00 }, "contract-payout-0001"))).toBe(
-          "IPB-PORT-004",
-        );
-        const bal = await p.balance();
-        expect(Number.isSafeInteger(bal.availableMinor)).toBe(true);
+        const more = { ...asked, amountMinor: 2_00 };
+        expect(
+          await code(
+            p.payout(
+              { ...more, authorisation: authorise(more, "contract-payout-0001") },
+              "contract-payout-0001",
+            ),
+          ),
+        ).toBe("IPB-PORT-004");
+        if (p.descriptor.capabilities?.["balance"] === "unsupported")
+          expect(await code(p.balance())).toBe("IPB-PORT-001");
+        else expect(Number.isSafeInteger((await p.balance()).availableMinor)).toBe(true);
       },
     },
     {

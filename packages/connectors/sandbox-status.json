@@ -205,6 +205,11 @@
       "needs": "the owner's Setu FIU sandbox (OWNER-QUESTIONS #97)",
       "offBy": ["int.aa_fiu.setu.enabled"]
     },
+    "cashfree-payouts": {
+      "status": "unproven",
+      "needs": "a test account of Cashfree Payouts, which waits for the owner's yes to step 5 (R1-D-782)",
+      "offBy": ["int.payouts.cashfree.enabled"]
+    },
     "cashfree-aa": {
       "status": "unproven",
       "needs": "a sandbox account of Cashfree's account aggregator service (R1-D-777)",

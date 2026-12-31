@@ -4566,6 +4566,20 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T, I (a repeated erasure after a restore ends a sign-in that was left, or leaves rows that were erased):** the closing's decision, yes or no, is kept outside the database that is restored, and followed without asking again. An account that the provider no longer has is never "left".
 - **Accepted:** the answer comes from the product. A wrong "in use" keeps an account at the identity service that could go; a wrong "not in use" ends a sign-in, and the person signs up again.
 
+### 3.439 Money out of an account, through Cashfree Payouts (`connectors`, `contracts`; R1-D-782)
+
+- **E (one person pays, or pays something else than was approved):** two people approve the account that pays, the receiver, the amount, the way, the purpose and the key. The adapter compares all of it before anything leaves. An agent is refused.
+- **T, R (one payment is made twice):** the record of the approval is written first, in our database, and an approval belongs to one record. Cashfree is asked before anything is sent; one caller alone may send. After a lost answer nothing is sent again for 15 minutes, and later only when the product asks and Cashfree does not know the number. Once Cashfree knew it, it is never sent again, whatever Cashfree says later. The record is refused inside another transaction, whose end could take it back while the money is on its way.
+- **R (a payout counts as failed and is paid, and two people approve a second one):** a refusal counts only when the published pages list it, it has a code, and Cashfree does not know the number. "Seen before" (`DUPLICATE_TRANSFER`, `DUPLICATE_FAILED`), an unclear or unreadable answer, a wrong secret after the sending: all of it is "open", for a person. No switch turns "open" into "not paid".
+- **R (two calls with one key at one moment; one is refused, the other has sent):** the refused one reads the record again and says "open".
+- **R (a payout counts as paid and is not):** only `COMPLETED` with the bank's reference is paid. A return after it is shown.
+- **S (a forged or old notice):** the signature and its time are checked, and then the state is asked for.
+- **T (Cashfree's answer is about another payout):** number, amount, receiver and account are compared with the record.
+- **S, E (another workspace's account pays):** one adapter has one account and its workspace. The caller's workspace must be the same.
+- **I:** the record and the ledger have ids and the amount, no name and no account number. The number of a receiver is random, not a hash of the account. Cashfree sees the receiver's name, account and amount.
+- **D:** `kill.payouts` stops new payouts at once; it does not stop looking after the old ones.
+- **Accepted:** the 15 minutes are ours, and for how long Cashfree refuses a repeated number is not published. Before test money this is the first question to Cashfree. Off until then.
+
 ### 3.443 Two ways to Claude, and a limit for each caller (`connectors`, `ai`; PR-OH-52; R1-D-787)
 
 - **I (data leaves India through Bedrock):** a model id with its maker, or a profile that begins with `in.`; anything else is refused before a request. For a profile AWS is asked where it leads, and a target outside the two Indian regions stops the call.

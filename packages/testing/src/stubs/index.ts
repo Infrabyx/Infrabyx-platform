@@ -1,6 +1,7 @@
 // Vendor stubs for SaaS-only adapters (PL2 plan §7): hermetic legs only.
 export * from "./cashfree-aa.js";
 export * from "./cashfree-kyc.js";
+export * from "./cashfree-payouts.js";
 export * from "./http.js";
 export * from "./ses.js";
 export * from "./brevo.js";

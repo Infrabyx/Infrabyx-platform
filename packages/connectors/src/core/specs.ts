@@ -3,9 +3,12 @@
 // key. Methods not listed are writes with the port default class and no idempotency handling.
 import type { z } from "zod";
 import {
+  AccountValidation,
+  BeneficiarySpec,
   EmailMessage,
   OrderSpec,
   PaymentPageSpec,
+  PayoutSpec,
   QueueJobData,
   RefundSpec,
   SmsMessage,
@@ -169,6 +172,33 @@ export const PORT_METHODS: Readonly<Record<string, Readonly<Record<string, Metho
     verifySignature: { kind: "read", noFailover: true },
     reconcile: read,
     lookup: read,
+  },
+  // R1-D-782: a payout never moves to another vendor (IPB-01 PAYOUTS), and neither does anything that
+  // belongs to it: the receiver, the state and the balance are at the vendor that took them.
+  PAYOUTS: {
+    createBeneficiary: {
+      kind: "write",
+      callArg: 1,
+      payload: { arg: 0, schema: BeneficiarySpec },
+      noFailover: true,
+    },
+    validateAccount: {
+      kind: "write",
+      callArg: 2,
+      payload: { arg: 0, schema: AccountValidation },
+      noFailover: true,
+    },
+    payout: {
+      kind: "write",
+      callArg: 2,
+      payload: { arg: 0, schema: PayoutSpec },
+      idempotent: { keyArg: 1, money: true },
+      noFailover: true,
+    },
+    getStatus: { kind: "read", noFailover: true },
+    handleWebhook: { kind: "write", noFailover: true },
+    balance: { kind: "read", noFailover: true },
+    lookup: { kind: "read", noFailover: true },
   },
   // REGULATED and kept in India (PR-UDF-048, R1-D-202): the payload and the call's class decide the
   // admissible adapter; nothing moves to a secondary (a keyed analysis or a pending one belongs to

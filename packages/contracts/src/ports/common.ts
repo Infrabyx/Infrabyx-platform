@@ -121,6 +121,8 @@ export const PORT_DEFAULT_DATA_CLASS: Readonly<Record<string, DataClass>> = Obje
   FEATURE_FLAG: "INTERNAL",
   OBSERVABILITY: "INTERNAL",
   PAYMENTS: "REGULATED",
+  /** Who is paid, and how much (R1-D-782). */
+  PAYOUTS: "REGULATED",
   PUSH: "INTERNAL",
   /** Image prompts are INTERNAL (marketing and CMS use, IPB-01 IMAGE_GEN). */
   IMAGE_GEN: "INTERNAL",
