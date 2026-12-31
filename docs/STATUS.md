@@ -90,6 +90,9 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **The texts for the two specifications are in** (R1-D-814, R1-D-815): the Ecosystem Specification is version 1.8 ([#958](https://github.com/Infrabyx/Infrabyx-platform/pull/958)) and the Standard version 1.3 with ADR-0026 ([#959](https://github.com/Infrabyx/Infrabyx-platform/pull/959)); the sample lender has its invented name ([#955](https://github.com/Infrabyx/Infrabyx-platform/pull/955)). 28 texts with PR-121; PR-111 is withdrawn. They build nothing and turn nothing on.
 - **#423 and #424** (R1-D-817; guide §7rd; threat model 3.459; migration `connectors/0037`; #423, #424): where a product keeps the longer record of its sign-ins, the ways out and the erasure of an account lock it instead of deleting it.
 - **PR-UDF-181** (R1-D-816; guide §7rc; threat model 3.458; migration `connectors/0036`; #423): a product can keep the record of a sign-in for up to 400 days. The defaults stay. **PR-UDF-182** is the same as PR-FBX-2011 and closed with it.
+- **PR-OH-55 and PR-OH-57** (R1-D-819; guide §7re, §7rf; threat model 3.460; migration `tenancy/0067`): the store of secrets takes a renewed token without a restart, off by default; a licence can be over without an end date, and a product can keep a meter that a newer licence leaves out.
+- **The messages of Specification 1.8 and the Hindi check** (PR-FBX-2001, 2003, 2005 to 2009, 2012 and PR-EQ-1013; R1-D-820, R1-D-821; guide §7rg, §7rh; threat model 3.461; #425): no migration.
+- **The test stand-in for a CKYC provider** makes no id any more that looks like an Aadhaar number. It turned one contract leg of the release's pull request red by chance.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
