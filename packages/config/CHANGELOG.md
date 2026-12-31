@@ -1,5 +1,29 @@
 # @infrabyx/config
 
+## 1.61.0
+
+### Minor Changes
+
+- ec2d968: PR-UDF-179: a daily job deletes messages (`MessageCleanup`) and sent envelopes of every outbox (`OutboxCleanup`) that are older than the product's days. Off: it needs the setting `trust.cleanup.decisions` and the same decision in code. A year at least; the first run counts only; the product names what has to stay. `LEGAL_HOLD_RESOURCES` has two more: `notify.notification` and `outbox`. Migrations `tenancy/0066`, `notify/0017` and `notify/0018`. R1-D-806; guide §7qz.
+- 9e8c673: Two people release `kill.payouts`; one still turns it on. `FlagAdmin.set` answers `pending` for the release and needs `approvals` and the action `FLAG_RELEASE_ACTION`. The record of a payout is kept 10 years. Migrations `config/0019`, `connectors/0035`. R1-D-803; guide §7qx.
+- 30d4421: Bank payouts through Cashfree, step 1: `CashfreePayouts` of `@infrabyx/connectors/payouts`, off (`int.payouts.cashfree.enabled`) and never tried. New: `PAYOUT_ACTION`, `payoutApprovalPayload`, `PgPayoutRecordStore`, `startCashfreePayoutsStub`. `PAYOUTS` is REGULATED by default. Migration `connectors/0032`. R1-D-782; guide §7qg.
+- 6353dd0: Bank payouts, step 2, off: limits with ceilings that are zero until the owner names them, a receiver whose name the bank confirmed, a day's wait after a changed account, and a stop that one person presses and two release (`PayoutStop`). Migration `connectors/0033`. R1-D-783; guide §7qh.
+- 755a3a6: PR-UDF-181: a product can keep the record that a sign-in code was asked for up to 400 days (`int.identity.customer.retention.challenge_hours`, now at most 9600; default 24 as before). Above 720 hours `CustomerSignInRetention` takes out what the check of the code needed, so only the record stays. The new setting `int.identity.customer.retention.signed_out_record_days` (0 to 400, default 0) keeps the record of a signed-out browser apart from the days in which it counts as known. A legal hold keeps such a record (`connectors.customer_otp_challenge` in `LEGAL_HOLD_RESOURCES`). Migration `connectors/0036` (two indexes). R1-D-816; guide §7rc.
+
+### Patch Changes
+
+- Updated dependencies [ec2d968]
+- Updated dependencies [e2fa310]
+- Updated dependencies [9d0fc4d]
+- Updated dependencies [30d4421]
+- Updated dependencies [bb31c37]
+- Updated dependencies [bdb4928]
+- Updated dependencies [755a3a6]
+- Updated dependencies [c9d80cc]
+- Updated dependencies [1087435]
+  - @infrabyx/contracts@1.125.0
+  - @infrabyx/crypto@1.32.1
+
 ## 1.60.0
 
 ### Minor Changes
