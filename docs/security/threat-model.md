@@ -4752,7 +4752,16 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (the job reads a year of rows every day):** an index holds only the rows that still have something to take out.
 - **T (somebody shortens the time to lose the record):** both settings need the security officer and a second person (R4), and the ledger has the change.
 - **R (a record is deleted while a court wants it):** the job asks the product's hold check before it deletes the record of a code. If the check fails, nothing goes.
-- **Left (#423):** signing out everywhere, removing a device and erasing an account delete records within the year. The ledger keeps its own lines.
+- **Signing out everywhere, removing a device and erasing an account:** see 3.459.
+
+### 3.459 The locked record of a sign-in (`connectors` IDENTITY; #423; R1-D-817). Off unless a product keeps the longer record
+
+- **I (somebody of the product, or a report, reads the records of a person who has left):** PostgreSQL shows a row only in the transaction of the opening, of the daily job and of an erasure. `app_ro` has no right to the table. The name of the action comes from the kernel; code of the product that names it falsely can still read, as with every rule of this kind, so review such code.
+- **I (the opening is used out of curiosity):** only a person can open, with a ground and a reference, and each opening is in the ledger. For a legal hold the product's own check must name the record.
+- **I (the lock keeps more than the record):** no hash of a code or login, no session and no address is moved. A test reads the whole row.
+- **T, R (a record is changed or deleted early):** nobody has the right to change one. Only the daily job deletes, by the settings that need two people, and it asks the hold check first.
+- **S (a locked browser still counts as known):** no. Nothing in the sign-in reads the table.
+- **R (a person is told that everything was erased):** the report of the erasure names what stays, how many and why; the product's privacy notice says so (guide §7rd).
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 

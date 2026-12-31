@@ -7,7 +7,8 @@
 // a signed-out browser for up to 400 days (PR-UDF-181, R1-D-816): what the check of the code needed still
 // goes after 720 hours, and the browser counts as known for 30 days at most. A request to reset the second factors goes 90 days after its end (#363, R1-D-659). A
 // device the customer unbinds, and every device and reset request of a closed account, is deleted at
-// once by the IDENTITY adapter, not by this job. Sign-in events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
+// once by the IDENTITY adapter, not by this job; where a product keeps the longer record, that record is
+// locked then (`locked-records.ts`, R1-D-817) and goes here when its days are over. Sign-in events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
 // below the settings (migration `connectors/0005`).
 import type { TenantRunResult, TenantSweep } from "@infrabyx/tenancy";
 import {
@@ -15,6 +16,7 @@ import {
   type CustomerAuthStore,
   type CustomerPurgeCounts,
 } from "./customer.js";
+import { WHOLE_CHALLENGE_HOURS } from "./locked-records.js";
 
 export interface CustomerRetentionSettings {
   /** Hours after its expiry that a challenge is deleted. */
@@ -93,8 +95,6 @@ export interface CustomerSignInRetentionOptions {
 const HOUR = 3_600_000;
 /** The owner's period (#363); `connectors/0025` refuses a shorter one. */
 const RESET_KEPT_DAYS = 90;
-/** Hours after its end that a challenge may stay whole; a longer period keeps the record alone. */
-const WHOLE_CHALLENGE_HOURS = 720;
 
 export class CustomerSignInRetention {
   private readonly batch: number;
@@ -134,6 +134,7 @@ export class CustomerSignInRetention {
       total.keys = (total.keys ?? 0) + (n.keys ?? 0);
       total.resets = (total.resets ?? 0) + (n.resets ?? 0);
       if (n.cleared) total.cleared = (total.cleared ?? 0) + n.cleared;
+      if (n.locked) total.locked = (total.locked ?? 0) + n.locked;
       const most = Math.max(
         n.challenges,
         n.guards,
@@ -141,6 +142,7 @@ export class CustomerSignInRetention {
         n.keys ?? 0,
         n.resets ?? 0,
         n.cleared ?? 0,
+        n.locked ?? 0,
       );
       if (most < this.batch) return total;
     }

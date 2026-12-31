@@ -16,7 +16,7 @@ import {
   type TestDatabase,
 } from "@infrabyx/testing";
 import { PgRevocationStore, contactPerson } from "../identity/common.js";
-import { PgCustomerAuthStore } from "../identity/customer.js";
+import { PgCustomerAuthStore, type CustomerIdentitySettings } from "../identity/customer.js";
 import { FakeCustomerIdentity } from "../identity/fake-customer.js";
 import type { AccountErasureIdp } from "../identity/account-erasure.js";
 
@@ -268,11 +268,9 @@ beforeAll(async () => {
   await register.open(at(OFFICER));
 });
 afterAll(() => db?.end());
-beforeEach(() => {
-  records = new Set();
-  own = "nothing";
-  inUse = undefined;
-  idp = new Idp({
+const makeIdp = (settings: Partial<CustomerIdentitySettings> = {}) =>
+  new Idp({
+    settings,
     appEnv: "dev",
     store: new PgCustomerAuthStore({
       kernel: db.kernel,
@@ -290,6 +288,11 @@ beforeEach(() => {
     customerRoles: ["LDC_CUSTOMER"],
     holdsNoRecord: async ({ userId }) => !records.has(userId),
   });
+beforeEach(() => {
+  records = new Set();
+  own = "nothing";
+  inUse = undefined;
+  idp = makeIdp();
   build();
 });
 const build = () => {
@@ -371,6 +374,8 @@ describe("one customer's account", () => {
       "connectors.customer_verified_email": [1, 0],
       "connectors.customer_factor_reset": [1, 0],
     });
+    // Nothing is locked, and the report names no such place, unless a product keeps the longer record.
+    expect(placesOf(e.report)).not.toHaveProperty("connectors.customer_sign_in_locked");
     expect(Object.values(await rows(me.userId))).toEqual(TABLES.map(() => 0));
     expect([await rows(other.userId), await rows(elsewhere.userId)]).toEqual(before);
     expect(JSON.stringify(e.report)).not.toContain(me.userId);
@@ -388,6 +393,53 @@ describe("one customer's account", () => {
         [newId("dev"), A, me.userId, "j".repeat(43), sha256Hex("r")],
       ),
     ).rejects.toMatchObject({ code: "55006" });
+  });
+
+  it("#423: leaves the record of the sign-ins, locked, where the product keeps it for longer", async () => {
+    idp = makeIdp({ codeRecordHours: 9600, signedOutRecordDays: 400 });
+    build();
+    const me = await signIn(phone());
+    await fill(me.userId);
+    // A code for an address of the same person, kept under the other name.
+    await db.admin.query(
+      `insert into connectors.customer_otp_challenge (id, tenant_id, user_id, channel, jkt, idp_ref, expires_at)
+       values ($1, $2, $3, 'email', $4, '{"purpose":"contact","code":"secret-hash"}', now() - interval '2 hours')`,
+      ["w".repeat(22), A, contactPerson(me.userId), "k".repeat(43)],
+    );
+    const codes = Number(
+      (
+        await db.admin.query(
+          "select count(*) n from connectors.customer_otp_challenge where user_id in ($1, 'factor-hold:' || $1, $2)",
+          [me.userId, contactPerson(me.userId)],
+        )
+      ).rows[0].n,
+    );
+    expect(codes).toBe(3);
+    const x = await started(await closed("account", [me.userId]));
+    await erasures.run(job);
+    const { report } = await state(x);
+    expect(report?.report.state).toBe("done");
+    expect(placesOf(report)).toMatchObject({
+      "identity:account": [1, 0],
+      "connectors.customer_device": [1, 0],
+      "connectors.customer_known_key": [1, 0],
+      "connectors.customer_otp_challenge": [codes, 0],
+      "connectors.customer_sign_in_locked": [0, codes + 2],
+    });
+    expect(Object.values(await rows(me.userId))).toEqual(TABLES.map(() => 0));
+    const locked = await db.admin.query<{ what: string; purpose: string | null; j: string }>(
+      `select what, purpose, row_to_json(l)::text as j from connectors.customer_sign_in_locked l
+        where user_id in ($1, $2) order by what, purpose nulls first`,
+      [me.userId, contactPerson(me.userId)],
+    );
+    expect(locked.rows.map((r) => [r.what, r.purpose])).toEqual([
+      ["browser", null],
+      ["browser", null],
+      ["code", null],
+      ["code", "contact"],
+      ["code", "factor-hold"],
+    ]);
+    for (const r of locked.rows) expect(r.j).not.toContain("secret-hash");
   });
 
   it("is open again after a cancellation, but not while another erasure keeps it closed", async () => {

@@ -34,5 +34,6 @@
   "0033_payout_rules.sql": "2978d6c854e386e72ab81f92f8f74c7f923ba1d6e4cb008e40306f68edbb6ac6",
   "0034_payout_comparison.sql": "140321096aee8088db327cef542d77173e4fd74ea45e1d4bade7f35794b7463f",
   "0035_payout_period.sql": "ef7a15c5e0d69b5f7fe9ac481367b065a90c81bfd2a195587c25ea1cfe13d57b",
-  "0036_customer_sign_in_year.sql": "26a295e7ce0bec474f2756318125fc757302a46f9cdf68f3e5ac3d4017bc9e93"
+  "0036_customer_sign_in_year.sql": "26a295e7ce0bec474f2756318125fc757302a46f9cdf68f3e5ac3d4017bc9e93",
+  "0037_customer_sign_in_locked.sql": "5b6b1cf2be924958068fb7e0e7e19d1dfb311adf27f4a882a3dd8b1acffdd10e"
 }

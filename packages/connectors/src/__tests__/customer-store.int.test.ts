@@ -5,6 +5,7 @@
 // (connectors/0015) is deleted only at account closure or on erasure (connectors/0016; R1-D-235).
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { AdapterDescriptor, DpopTarget, PortHealth } from "@infrabyx/contracts";
+import type { LegalHoldCheck } from "@infrabyx/contracts/legal-hold";
 import {
   canonicalDigest,
   MemoryReplayStore,
@@ -25,6 +26,7 @@ import {
   type ChallengeRecord,
 } from "../identity/customer.js";
 import { CustomerSignInRetention } from "../identity/customer-retention.js";
+import { LockedSignInRecords } from "../identity/locked-records.js";
 import { capturingSender } from "../identity/__tests__/dpop-device.js";
 import { guardCases } from "../identity/__tests__/guard.cases.js";
 
@@ -223,6 +225,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       "app_rw:customer_otp_challenge",
       "app_rw:customer_otp_guard",
       "app_rw:customer_second_login",
+      "app_rw:customer_sign_in_locked",
       "app_rw:customer_unused_account",
       "app_rw:customer_verified_email",
     ]);
@@ -253,6 +256,7 @@ describe("PgCustomerAuthStore (connectors/0004)", () => {
       { relname: "customer_otp_challenge", relforcerowsecurity: true },
       { relname: "customer_otp_guard", relforcerowsecurity: true },
       { relname: "customer_second_login", relforcerowsecurity: true },
+      { relname: "customer_sign_in_locked", relforcerowsecurity: true },
       { relname: "customer_unused_account", relforcerowsecurity: true },
       { relname: "customer_verified_email", relforcerowsecurity: true },
     ]);
@@ -528,7 +532,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
     // The whole set of connectors tables app_rw may delete from: 0016 and 0019 add one each,
     // 0021 two (the search index: an entry goes when its record does), 0030 three (a tenant's own
     // files: a guard lets the content go with a refusal or an approved deletion only, and the findings
-    // until the batch is closed).
+    // until the batch is closed), 0037 one (the clean-up of locked records).
     const del = await db.admin.query<{ t: string }>(
       `select table_name as t from information_schema.role_table_grants
         where table_schema = 'connectors' and grantee = 'app_rw' and privilege_type = 'DELETE'
@@ -542,6 +546,7 @@ describe("deleting the verified email (connectors/0016; owner answer #161 (3), R
       "customer_otp_challenge",
       "customer_otp_guard",
       "customer_second_login",
+      "customer_sign_in_locked",
       "customer_unused_account",
       "customer_verified_email",
       "idempotency_record",
@@ -813,6 +818,134 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     expect(await exists("customer_otp_challenge", "id", month.id)).toBe(false);
     expect(await exists("customer_known_key", "user_id", "kc-y-2")).toBe(false);
     await st.purge(t, { ...cutoffs(now), challengesExpiredBefore: now - 2 * H }, 100);
+  });
+
+  it("#423: the record of a removed browser is locked: seen by nobody, opened on a ground, gone after its days", async () => {
+    const now = Date.now();
+    const D = 24 * H;
+    const t = "tnt_b";
+    const st = store();
+    const lock = { lockRecord: true };
+    const out = async (userId: string, at: number) => {
+      const id = await device(t, userId, now - H);
+      await st.revokeDevice(t, id, "sign_out", at);
+      return id;
+    };
+    // The removal of a device, "sign out everywhere" for a key kept before, and as before without the longer time.
+    expect(await st.deleteDevice(t, await out("kc-l-1", now - 10 * D), "unbound", lock)).toBe(true);
+    expect(await st.knownKeys.keep(t, await out("kc-l-1", now - 9 * D), now - 9 * D)).toBe(true);
+    expect(await st.knownKeys.forget(t, "kc-l-1", undefined, lock)).toBe(1);
+    expect(await st.knownKeys.forget(t, "kc-l-1", undefined, lock)).toBe(0);
+    await st.deleteDevice(t, await out("kc-l-2", now - 10 * D), "unbound");
+    // The same browser signs in again (#424 (1)): locked with the longer time, gone without it.
+    for (const [userId, o] of [
+      ["kc-l-4", lock],
+      ["kc-l-5", undefined],
+    ] as const) {
+      expect(await st.knownKeys.keep(t, await out(userId, now - 8 * D), now - 8 * D)).toBe(true);
+      await st.createDevice(
+        {
+          id: newId("dev"),
+          tenantId: t,
+          userId,
+          jkt: JKT,
+          idpSession: "s",
+          refreshHash: sha256Hex(userId),
+          createdAt: now,
+          lastUsedAt: now,
+        },
+        o,
+      );
+      expect(await st.knownKeys.forget(t, userId)).toBe(0);
+    }
+    await st.deleteDevice(t, await out("kc-l-3", now - 401 * D), "account_closed", lock);
+    const locked = async () =>
+      (
+        await db.admin.query<{ user_id: string }>(
+          "select user_id from connectors.customer_sign_in_locked where tenant_id = $1 order by ended_at",
+          [t],
+        )
+      ).rows.map((r) => r.user_id);
+    expect(await locked()).toEqual(["kc-l-3", "kc-l-1", "kc-l-1", "kc-l-4"]);
+    expect(await st.listDevices(t, "kc-l-1")).toEqual([]);
+    const asked = await st.reserveSend(t, "kc-l-1", customerIdentitySettings(), now, { jkt: JKT });
+    expect(asked.guard?.ipb_guard).toBe("others");
+
+    // Nobody sees them in ordinary work, and nobody changes or deletes them.
+    const all = "select 1 from connectors.customer_sign_in_locked";
+    expect((await db.kernel.read(withTenant(t), (tx) => tx.query(all))).rows).toEqual([]);
+    const write = (sql: string) =>
+      db.kernel.mutate(withTenant(t), async (tx) => (await tx.query(sql)).rows, {
+        action: "test.probe.write",
+      });
+    expect(
+      await write("delete from connectors.customer_sign_in_locked returning 1").catch(() => []),
+    ).toEqual([]);
+    await expect(
+      write("update connectors.customer_sign_in_locked set ended_at = now()"),
+    ).rejects.toMatchObject({ code: "42501" });
+    const grants = await db.admin.query(
+      "select 1 from information_schema.role_table_grants where table_name = 'customer_sign_in_locked' and grantee = 'app_ro'",
+    );
+    expect(grants.rows).toEqual([]);
+    expect(await locked()).toHaveLength(4);
+
+    // A person opens them for a written order, or for a hold that names them.
+    let held: string[] = [];
+    const legalHoldCheck: LegalHoldCheck = async (q) =>
+      q.records.filter((r) => r.subjectRefs.some((x) => held.includes(x))).map((r) => r.id);
+    const records = new LockedSignInRecords({ kernel: db.kernel, audit: db.audit, legalHoldCheck });
+    const order = { userId: "kc-l-1", ground: "order", reference: "ORD-2026-17" } as const;
+    const got = await records.open(withTenant(t), order);
+    expect(got.next).toBeUndefined();
+    expect(got.records).toHaveLength(2);
+    expect(got.records[0]).toMatchObject({ what: "browser", jkt: JKT });
+    expect((await records.open(withTenant("tnt_a"), order)).records).toEqual([]);
+    const first = await records.open(withTenant(t), { ...order, limit: 1 });
+    const second = await records.open(withTenant(t), { ...order, limit: 1, after: first.next! });
+    expect([...first.records, ...second.records]).toEqual(got.records);
+    const hold = { ...order, ground: "legal_hold" } as const;
+    await expect(records.open(withTenant(t), hold)).rejects.toThrow(/no legal hold/);
+    held = ["kc-l-1"];
+    expect((await records.open(withTenant(t), hold)).records).toHaveLength(2);
+    await expect(
+      records.open({ tenantId: t, principal: { id: "svc_x", type: "service", roles: [] } }, order),
+    ).rejects.toMatchObject({ code: "IPB-SEC-001" });
+    await expect(records.open(withTenant(t), { ...order, reference: " " })).rejects.toThrow(
+      RangeError,
+    );
+    await expect(
+      records.open(withTenant(t), { ...order, ground: "curious" as never }),
+    ).rejects.toThrow(RangeError);
+    const ledger = await db.admin.query(
+      `select 1 from audit.ledger where tenant_id = $1
+          and action = 'identity.customer.sign_in_record.open'`,
+      [t],
+    );
+    expect(ledger.rows).toHaveLength(4);
+
+    // The daily job: what is over goes, but not what a hold keeps.
+    const settings = async (k: string) => (k.endsWith("signed_out_record_days") ? 400 : undefined);
+    const job = (at: number) =>
+      new CustomerSignInRetention({
+        store: new PgCustomerAuthStore({
+          kernel: db.kernel,
+          audit: db.audit,
+          context: (x) => withTenant(x),
+          legalHoldCheck,
+        }),
+        settings,
+        now: () => at,
+        batch: 1,
+      }).purgeTenant(t);
+    expect((await job(now)).locked).toBe(1);
+    expect(await locked()).toEqual(["kc-l-1", "kc-l-1", "kc-l-4"]);
+    expect((await job(now + 392.5 * D)).locked).toBe(1); // Nobody holds kc-l-4.
+    expect(await locked()).toEqual(["kc-l-1", "kc-l-1"]);
+    held = [];
+    expect((await job(now + 390.5 * D)).locked).toBe(1);
+    expect((await job(now + 392 * D)).locked).toBe(1);
+    expect(await locked()).toEqual([]);
   });
 
   it("PR-UDF-181: the search for whole rows reads its own index, and one account's codes another", async () => {
