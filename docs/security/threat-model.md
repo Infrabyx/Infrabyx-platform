@@ -4770,6 +4770,13 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **E (a meter is left out and nobody notices that it has no ceiling):** the guide says it, and a product may choose 0 for such a meter.
 - **I (the token of the secret store in a log):** the provider's error is not passed on, and no error names the token. A token is read at each call and not kept.
 
+### 3.461 The messages of Specification 1.8 (`contracts`; R1-D-820)
+
+- **S, T (somebody tells a borrower that a debt is back, or that a pledge will be sold):** `LoanReopened`, `PaymentReversed` and `CollateralSaleNoticeGiven` are signed messages. An unsigned one is refused and never shown.
+- **I (a lender's recovery system gets what the borrower wrote, where they are or whom they know):** each kind of the feed has a closed list of fields. A kind agreed with a lender takes no sentence. Both are searched for telephone numbers, e-mail addresses, PAN and Aadhaar numbers.
+- **I (an audit message names a customer):** samples are masked references, the scope is codes, and the words of a finding do not travel.
+- **T (a daily file is changed on its way):** the manifest is signed and has the hash of the bytes. A file that does not agree with itself is found before it is compared.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

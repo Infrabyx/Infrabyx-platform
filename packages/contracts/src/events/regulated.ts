@@ -84,6 +84,10 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   "LoanTransferred",
   "ServicerChanged",
   "ChargePosted",
+  // v1.8 (owner, 31 Dec 2026; R1-D-815, R1-D-820)
+  "PaymentReversed",
+  "LoanReopened",
+  "CollateralSaleNoticeGiven",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 
