@@ -257,7 +257,7 @@ Super-admin screens (OH): Catalogue; Documents (list, detail, new version wizard
   "pack_id": "vpk_01J...",
   "generated_at": "2026-10-25T09:30:00+05:30",
   "generated_by": {"tenant_id": "ten_...", "user_id": "usr_...", "grant_id": null},
-  "tenant_legal_name": "Ratnaa Finance Private Limited",
+  "tenant_legal_name": "Demo Finance Private Limited",
   "preset": "RBI-OUT-2025-NBFC",
   "documents": [
     {"id": "vad_01J...", "type": "cert_iso27001", "version": "2026.1", "issue_date": "2026-03-10",
@@ -455,7 +455,7 @@ Feature: Expired certification never shown as current
 @IPB-08-AT-05 @download @watermark
 Feature: Watermarked download and acknowledgement
   Scenario: Tenant downloads a login-gated document
-    Given user U of tenant "Ratnaa Finance Private Limited" opens the VAPT summary
+    Given user U of tenant "Demo Finance Private Limited" opens the VAPT summary
     When U downloads it with purpose "RBI inspection Nov 2026"
     Then the delivered PDF has a visible watermark on every page containing the tenant name, U's email, the timestamp and the acknowledgement id
     And the PDF metadata contains the acknowledgement id
