@@ -21,6 +21,7 @@ import { IpbError, PortError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { ErasureHandler } from "@infrabyx/contracts";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { HELD_AS, keptRecords, LOCK_BROWSERS, LOCKED_PLACE } from "./locked-records.js";
 import {
   accountErasure,
   accountHashOf,
@@ -113,6 +114,11 @@ export interface CustomerIdentitySettings {
    * 0, the default: the record goes with the known key.
    */
   signedOutRecordDays: number;
+  /**
+   * Hours after its end that the record of a code stays: the setting of `CustomerSignInRetention`. Above
+   * 720 the erasure of an account locks these records instead of deleting them (R1-D-817).
+   */
+  codeRecordHours: number;
 }
 
 /** Setting key, default and bounds of each value (the registry in @infrabyx/config holds the same). */
@@ -215,6 +221,12 @@ export const CUSTOMER_IDENTITY_SETTINGS: Readonly<
     default: 0,
     min: 0,
     max: 400,
+  },
+  codeRecordHours: {
+    key: "int.identity.customer.retention.challenge_hours",
+    default: 24,
+    min: 1,
+    max: 9600,
   },
 });
 
@@ -709,6 +721,8 @@ export interface CustomerPurgeCounts {
   resets?: number;
   /** Challenges of which only the record was left (PR-UDF-181); absent when there were none. */
   cleared?: number;
+  /** Locked records whose days are over (R1-D-817); absent when there were none. */
+  locked?: number;
 }
 
 /** What stays of a challenge's `idpRef` in its record: what the code was for. */
@@ -721,8 +735,16 @@ const RECORD_PARTS = ["purpose", "kind"] as const;
 export interface CustomerKnownKeyStore {
   /** In one transaction: delete a device that was signed out, and keep its key. False if there was none. */
   keep(tenantId: string, deviceId: string, now: number): Promise<boolean>;
-  /** Forget this key of the account, or without one all of them; how many there were. */
-  forget(tenantId: string, userId: string, jkt?: string): Promise<number>;
+  /**
+   * Forget this key of the account, or without one all of them; how many there were. `lockRecord`: their
+   * record is locked until its days are over (R1-D-817); a store that ignores it deletes it, as before.
+   */
+  forget(
+    tenantId: string,
+    userId: string,
+    jkt?: string,
+    o?: { lockRecord?: boolean },
+  ): Promise<number>;
 }
 
 /** A guard row is done once its lock, its send window and a lockout after its last failure ended. */
@@ -806,8 +828,16 @@ export interface CustomerAuthStore {
     reason: DeviceRevocationReason,
     now: number,
   ): Promise<DeviceRecord | undefined>;
-  /** Delete a revoked device at once (unbound, or the account closed); false if none. Ledgered. */
-  deleteDevice(tenantId: string, deviceId: string, reason: DeviceDeletionReason): Promise<boolean>;
+  /**
+   * Delete a revoked device at once (unbound, or the account closed); false if none. Ledgered.
+   * `lockRecord` as in `CustomerKnownKeyStore.forget`.
+   */
+  deleteDevice(
+    tenantId: string,
+    deviceId: string,
+    reason: DeviceDeletionReason,
+    o?: { lockRecord?: boolean },
+  ): Promise<boolean>;
   /** Delete what the cut-offs make due, at most `limit` rows per table; each deletion ledgered. */
   purge(tenantId: string, c: CustomerRetentionCutoffs, limit: number): Promise<CustomerPurgeCounts>;
   /** Of these ids, the ones whose account was erased (`connectors/0027`; PR-LD-17). */
@@ -1097,6 +1127,8 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     return ok;
   }
 
+  /** The locked records of signed-out browsers: nothing but the clean-up asks for them. */
+  private readonly locked: Array<{ tenantId: string; endedAt: number }> = [];
   /** Tenant, account and key: when it signed out. */
   private readonly keys = new Map<string, number>();
   readonly knownKeys: CustomerKnownKeyStore = {
@@ -1107,11 +1139,14 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       this.keys.set(`${tenantId}|${d.userId}|${d.jkt}`, now);
       return true;
     },
-    forget: async (tenantId, userId, jkt) => {
+    forget: async (tenantId, userId, jkt, o) => {
       const due = [...this.keys.keys()].filter((k) =>
         jkt ? k === `${tenantId}|${userId}|${jkt}` : k.startsWith(`${tenantId}|${userId}|`),
       );
-      for (const k of due) this.keys.delete(k);
+      for (const k of due) {
+        if (o?.lockRecord) this.locked.push({ tenantId, endedAt: this.keys.get(k)! });
+        this.keys.delete(k);
+      }
       return due.length;
     },
   };
@@ -1414,9 +1449,15 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
     this.devices.set(deviceId, next);
     return { ...next };
   }
-  async deleteDevice(tenantId: string, deviceId: string) {
+  async deleteDevice(
+    tenantId: string,
+    deviceId: string,
+    _reason?: DeviceDeletionReason,
+    o?: { lockRecord?: boolean },
+  ) {
     const d = this.devices.get(deviceId);
     if (!d || d.tenantId !== tenantId || d.revokedAt === undefined) return false;
+    if (o?.lockRecord) this.locked.push({ tenantId, endedAt: d.revokedAt });
     return this.devices.delete(deviceId);
   }
   async purge(tenantId: string, c: CustomerRetentionCutoffs, limit: number) {
@@ -1442,9 +1483,18 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       this.challenges.set(k, { ...x, idpRef: Object.fromEntries(kept) });
       cleared++;
     }
+    let locked = 0;
+    for (let i = this.locked.length - 1; i >= 0 && locked < limit; i--) {
+      const x = this.locked[i]!;
+      if (x.tenantId !== tenantId) continue;
+      if (x.endedAt >= (c.keyRecordsSignedOutBefore ?? c.keysSignedOutBefore ?? 0)) continue;
+      this.locked.splice(i, 1);
+      locked++;
+    }
     return {
       challenges,
       ...(cleared ? { cleared } : {}),
+      ...(locked ? { locked } : {}),
       guards: take(this.guards, (k, g) => k.startsWith(`${tenantId}|`) && guardEnded(g, c)),
       devices: take(
         this.devices,
@@ -2360,19 +2410,32 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     return d;
   }
 
-  async deleteDevice(tenantId: string, deviceId: string, reason: DeviceDeletionReason) {
+  async deleteDevice(
+    tenantId: string,
+    deviceId: string,
+    reason: DeviceDeletionReason,
+    o?: { lockRecord?: boolean },
+  ) {
+    const lock = o?.lockRecord === true;
     const gone = await this.mutate(tenantId, "identity.customer.device.delete", async (tx) => {
       // Only a revoked device (connectors/0005's policy refuses any other before 30 days unused).
       const r = await tx.query<{ user_id: string; jkt: string }>(
-        `delete from connectors.customer_device where id = $1 and revoked_at is not null
-         returning user_id, jkt`,
+        `with gone as (
+           delete from connectors.customer_device where id = $1 and revoked_at is not null
+           returning tenant_id, user_id, jkt, revoked_at as ended_at)
+         ${lock ? `, locked as (${LOCK_BROWSERS})` : ""}
+         select user_id, jkt from gone`,
         [deviceId],
       );
       await this.o.audit.record(tx as never, {
         action: "identity.customer.device.delete",
         resourceType: "identity.customer_device",
         resourceId: deviceId,
-        after: { reason, found: r.rows.length === 1 },
+        after: {
+          reason,
+          found: r.rows.length === 1,
+          ...(lock && r.rows.length ? { record_locked: true } : {}),
+        },
       });
       return r.rows[0];
     });
@@ -2407,13 +2470,18 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
       if (gone) this.forget(`${tenantId}|${gone.user_id}|${gone.jkt}`);
       return gone !== undefined;
     },
-    forget: async (tenantId, userId, jkt) => {
+    forget: async (tenantId, userId, jkt, o) => {
+      const lock = o?.lockRecord === true;
       const action = "identity.customer.known_key.delete";
       try {
         return await this.mutate(tenantId, action, async (tx) => {
           const r = await tx.query(
-            `delete from connectors.customer_known_key
-              where tenant_id = $1 and user_id = $2 and ($3::text is null or jkt = $3) returning 1`,
+            `with gone as (
+               delete from connectors.customer_known_key
+                where tenant_id = $1 and user_id = $2 and ($3::text is null or jkt = $3)
+               returning tenant_id, user_id, jkt, signed_out_at as ended_at)
+             ${lock ? `, locked as (${LOCK_BROWSERS})` : ""}
+             select 1 from gone`,
             [tenantId, userId, jkt ?? null],
           );
           if (!r.rows.length) throw NOTHING_DUE;
@@ -2421,7 +2489,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
             action,
             resourceType: "identity.customer_known_key",
             resourceId: accountHash(userId),
-            after: { deleted: r.rows.length },
+            after: { deleted: r.rows.length, ...(lock ? { record_locked: true } : {}) },
           });
           return r.rows.length;
         });
@@ -2692,6 +2760,35 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
            returning id`,
           [iso(c.resetsEndedBefore ?? 0), limit, freeResets],
         );
+        // The locked ones last (R1-D-817), each kind with the days of its own; a hold keeps them too.
+        let locked = 0;
+        for (const [what, before] of [
+          ["code", iso(c.challengesExpiredBefore)],
+          ["browser", keysBefore],
+        ] as const) {
+          const freeLocked = await free(
+            HELD_AS[what],
+            async (exclude, n) =>
+              (
+                await tx.query<{ id: string; user_id: string }>(
+                  `select id, user_id from ${LOCKED_PLACE}
+                    where tenant_id = $1 and what = $2 and ended_at < $3 and id <> all($5::uuid[])
+                    order by ended_at, id limit $4`,
+                  [tenantId, what, before, n, exclude],
+                )
+              ).rows,
+          );
+          locked += (
+            await tx.query(
+              `delete from ${LOCKED_PLACE} where id in (
+                 select id from ${LOCKED_PLACE} where tenant_id = $1 and what = $2 and ended_at < $3
+                    and ($5::uuid[] is null or id = any($5::uuid[]))
+                  order by ended_at, id limit $4)
+               returning 1`,
+              [tenantId, what, before, limit, freeLocked],
+            )
+          ).rows.length;
+        }
         const all = [
           ...resets.rows.map((x) => ["identity.customer_factor_reset", x.id] as const),
           ...challenges.rows.map((x) => ["identity.customer_otp_challenge", x.id] as const),
@@ -2699,7 +2796,14 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           ...keys.rows.map((x) => ["identity.customer_known_key", accountHash(x.user_id)] as const),
         ];
         // Nothing due: roll back and ledger nothing.
-        if (!all.length && !guards.rows.length && !cleared) throw NOTHING_DUE;
+        if (!all.length && !guards.rows.length && !cleared && !locked) throw NOTHING_DUE;
+        if (locked)
+          await this.o.audit.record(tx as never, {
+            action: "identity.customer.purge",
+            resourceType: "identity.customer_sign_in_locked",
+            resourceId: "over",
+            after: { reason: "retention", count: locked },
+          });
         if (cleared)
           await this.o.audit.record(tx as never, {
             action: "identity.customer.purge",
@@ -2730,6 +2834,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           keys: keys.rows.length,
           resets: resets.rows.length,
           ...(cleared ? { cleared } : {}),
+          ...(locked ? { locked } : {}),
         };
       });
     } catch (e) {
@@ -3096,7 +3201,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
    * at the IdP (guide §7nh). Off until the owner's yes for your product. Needs `connectors/0027`.
    */
   accountErasure(o: CustomerAccountErasureOptions): ErasureHandler {
-    return accountErasure(this.erasing(), o);
+    return accountErasure(this.erasing(), o, keptRecords(this.s));
   }
   /**
    * The part `accounts` of `workspaceErasure` (PR-LD-20; guide §7nj). `next` gives the ids of the
@@ -3107,7 +3212,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   }
   /** The handler for `account_list`: accounts nobody ever signed in to. Needs `holdsNoRecord`. */
   unusedAccountErasure(): ErasureHandler {
-    return unusedAccountErasure(this.erasing(), this.emptyAccount());
+    return unusedAccountErasure(this.erasing(), this.emptyAccount(), keptRecords(this.s));
   }
   /** Accounts that such a list may name: 30 days old, never used, and without a record of yours. */
   unusedAccounts(
@@ -3309,7 +3414,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         }
     // Every other browser, so the ones that signed out before too.
     await this.base.store.knownKeys
-      ?.forget(tenantId, userId)
+      ?.forget(tenantId, userId, undefined, this.lockRecord)
       .catch((e: unknown) => void errors.push(e));
     return errors;
   }
@@ -3728,7 +3833,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       }
     // After the devices: a sign-out that ran at the same moment may just have kept a key.
     await this.base.store.knownKeys
-      ?.forget(tenantId, userId)
+      ?.forget(tenantId, userId, undefined, this.lockRecord)
       .catch((e: unknown) => void errors.push(e));
     await this.base.store.recordAccountEvent?.(
       tenantId,
@@ -3759,16 +3864,21 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
         await knownKeys.keep(c.tid, x.id, this.now);
       } catch {
         // Signed out it is; rather forget the browser than keep its whole row.
-        await store.deleteDevice(c.tid, x.id, "unbound");
+        await store.deleteDevice(c.tid, x.id, "unbound", this.lockRecord);
       }
     });
+  }
+
+  /** Forgotten at once; its record stays, locked, where the product keeps it (R1-D-817). */
+  private get lockRecord(): { lockRecord: boolean } {
+    return { lockRecord: keptRecords(this.s).browsers };
   }
 
   private async unbind(d: DeviceRecord): Promise<void> {
     await this.revoke(d, "sign_out");
     // Unbinding forgets the device at once (owner answer #86, R1-D-23), and a key kept before.
-    await this.base.store.deleteDevice(d.tenantId, d.id, "unbound");
-    await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt);
+    await this.base.store.deleteDevice(d.tenantId, d.id, "unbound", this.lockRecord);
+    await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt, this.lockRecord);
   }
 
   /**
@@ -4841,9 +4951,9 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
   async forgetDevices(tenantId: string, userId: string): Promise<void> {
     for (const d of await this.base.store.listDevices(tenantId, userId)) {
       if (d.revokedAt === undefined) await this.revoke(d, "revoked");
-      await this.base.store.deleteDevice(tenantId, d.id, "account_closed");
+      await this.base.store.deleteDevice(tenantId, d.id, "account_closed", this.lockRecord);
     }
-    await this.base.store.knownKeys?.forget(tenantId, userId);
+    await this.base.store.knownKeys?.forget(tenantId, userId, undefined, this.lockRecord);
     await this.base.store.factors?.forgetResets?.(tenantId, userId);
   }
 
@@ -4858,7 +4968,8 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       reason === "key_mismatch" ? "security" : "logout",
     );
     await this.idpEndSession(d.userId, d.idpSession).catch(() => undefined);
-    if (reason !== "sign_out") await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt);
+    if (reason !== "sign_out")
+      await this.base.store.knownKeys?.forget(d.tenantId, d.userId, d.jkt, this.lockRecord);
   }
 
   private publicDevice(d: DeviceRecord): CustomerDevice {

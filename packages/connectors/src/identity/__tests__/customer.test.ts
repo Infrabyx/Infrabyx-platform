@@ -559,6 +559,25 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     expect((await yearJob.purgeTenant("tnt_a")).keys).toBe(0);
     now += DAY + 1000;
     expect((await yearJob.purgeTenant("tnt_a")).keys).toBe(1);
+    // #423: "sign out everywhere" and a removed device: a stranger at once, and the record has its days.
+    const both = await signIn();
+    const its = (await store.listDevices("tnt_a", a.sub)).find((x) => x.id === both.deviceId)!.jkt;
+    await make(year).signOut(both);
+    await signIn(testDevice());
+    await make(year).signOutEverywhere("tnt_a", a.sub);
+    const removed = await signIn();
+    await make(year).revokeDevice("tnt_a", a.sub, removed.deviceId);
+    expect(await kept(a.sub)).toBe(0);
+    expect(await store.listDevices("tnt_a", a.sub)).toEqual([]);
+    now += H;
+    const stranger = await store.reserveSend("tnt_a", a.sub, customerIdentitySettings(year), now, {
+      jkt: its,
+    });
+    expect(stranger.guard?.ipb_guard).toBe("others");
+    now += 399 * DAY;
+    expect(await yearJob.purgeTenant("tnt_a")).not.toHaveProperty("locked");
+    now += DAY;
+    expect(await yearJob.purgeTenant("tnt_a")).toMatchObject({ keys: 0, locked: 3 });
     // A shorter record never shortens the time of the known key.
     await p.signOut(await signIn());
     now += 29 * DAY;

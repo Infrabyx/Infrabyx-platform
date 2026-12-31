@@ -11,6 +11,7 @@ import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/con
 import { newId, sha256Hex } from "@infrabyx/crypto";
 import { ConflictError, ERASURE_RECORDS } from "@infrabyx/tenancy";
 import { contactPerson } from "./common.js";
+import { LOCK_BROWSERS, LOCK_CODES, LOCKED_PLACE, type KeptRecords } from "./locked-records.js";
 
 /** The account as the provider has it now. */
 export interface IdpAccountState {
@@ -76,12 +77,32 @@ const BY_ID = "user_id = any($2::text[]) and $3::text[] is not null";
  * The tables of this package, each with the condition for "of these accounts" and its own time.
  * `$2` holds the ids, and `$3` the names under which a check of an address keeps a code.
  */
-const TABLES: ReadonlyArray<{ place: string; of: string; made: string }> = [
-  { place: "connectors.customer_device", of: BY_ID, made: "created_at" },
+const TABLES: ReadonlyArray<{
+  place: string;
+  of: string;
+  made: string;
+  /** Where the product keeps the record longer, it is locked instead of deleted (R1-D-817). */
+  record?: { kind: keyof KeptRecords; row: string; lock: string };
+}> = [
+  {
+    place: "connectors.customer_device",
+    of: BY_ID,
+    made: "created_at",
+    record: {
+      kind: "browsers",
+      row: "tenant_id, user_id, jkt, coalesce(revoked_at, last_used_at) as ended_at",
+      lock: LOCK_BROWSERS,
+    },
+  },
   {
     place: "connectors.customer_known_key",
     of: BY_ID,
     made: "signed_out_at",
+    record: {
+      kind: "browsers",
+      row: "tenant_id, user_id, jkt, signed_out_at as ended_at",
+      lock: LOCK_BROWSERS,
+    },
   },
   { place: "connectors.customer_second_login", of: BY_ID, made: "linked_at" },
   {
@@ -99,6 +120,7 @@ const TABLES: ReadonlyArray<{ place: string; of: string; made: string }> = [
     of: `user_id = any($2::text[] || array(
       select p || u from unnest($2::text[]) u, unnest(array['factor-hold:', 'factor:']) p) || $3::text[])`,
     made: "created_at",
+    record: { kind: "codes", row: "*", lock: LOCK_CODES },
   },
   {
     place: "connectors.customer_unused_account",
@@ -126,12 +148,17 @@ async function eraseRows(
   t: (typeof TABLES)[number],
   w: ErasureWork & { size: number; cutoff: Date },
   users: readonly string[],
+  keep: KeptRecords,
 ): Promise<{ erased: number; finished: boolean }> {
+  const record = t.record && keep[t.record.kind] ? t.record : undefined;
   // `ctid` is safe here: the rows are deleted by the statement that finds them.
   const r = await tx.query(
-    `delete from ${t.place} where ctid = any(array(
-        select ctid from ${t.place} where tenant_id = $1 and (${t.of}) and ${t.made} <= $4 limit $5))
-      returning 1`,
+    `with gone as (
+       delete from ${t.place} where ctid = any(array(
+          select ctid from ${t.place} where tenant_id = $1 and (${t.of}) and ${t.made} <= $4 limit $5))
+        returning ${record?.row ?? "1"})
+     ${record ? `, locked as (${record.lock})` : ""}
+     select 1 from gone`,
     [w.tenantId, [...users], contacts(users), w.cutoff, w.size],
   );
   return { erased: r.rows.length, finished: r.rows.length < w.size };
@@ -216,11 +243,18 @@ const STAYS = {
   mark: "a hash of the account's id, so that the id is never given to anybody else",
   open: "a hash of the account's id: its sign-in was closed for a time and is open again",
   revoked: "a hash of the account's id, for a day; the daily clean-up removes it",
+  locked:
+    "the record of sign-ins, locked: used for nothing, opened only for a legal hold or an authority's written order; the daily clean-up deletes it when its days are over",
   ledger:
     "the audit ledger is never changed; it names the account by a hash, and by its id in the entries of what the person did",
 } as const;
 
-async function stays(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> {
+async function stays(tx: Tx, w: ErasureWork, keep: KeptRecords): Promise<ErasurePlace[]> {
+  const locked = await count(
+    tx,
+    `select count(*) as n from ${LOCKED_PLACE} where tenant_id = $1 and user_id = any($2::text[])`,
+    [w.tenantId, [...w.targets, ...contacts(w.targets)]],
+  );
   const guards = await count(
     tx,
     "select count(*) as n from connectors.customer_otp_guard where tenant_id = $1 and account_hash = any($2::text[])",
@@ -230,6 +264,9 @@ async function stays(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> {
     { place: "connectors.customer_otp_guard", does: "stay", count: guards, why: STAYS.guard },
     { place: "connectors.customer_account_erasure", does: "stay", count: null, why: STAYS.mark },
     { place: "connectors.session_revocation", does: "stay", count: null, why: STAYS.revoked },
+    ...(locked || keep.codes || keep.browsers
+      ? [{ place: LOCKED_PLACE, does: "stay", count: locked, why: STAYS.locked } as const]
+      : []),
     ...ERASURE_RECORDS,
     { place: "audit.ledger", does: "stay", count: null, why: STAYS.ledger },
   ];
@@ -239,6 +276,7 @@ async function stays(tx: Tx, w: ErasureWork): Promise<ErasurePlace[]> {
 export function accountErasure(
   idp: AccountErasureIdp,
   o: CustomerAccountErasureOptions,
+  keep: KeptRecords,
 ): ErasureHandler {
   if (o.own !== "nothing" && typeof o.own?.plan !== "function")
     throw new TypeError('`own` names the places of your product, or is "nothing"');
@@ -246,7 +284,8 @@ export function accountErasure(
   if (o.signInInUse && !own)
     throw new TypeError("where a sign-in can be in use twice, `own` says what is erased then");
   const table = (place: string) => TABLES.find((t) => t.place === place);
-  const mine = (place: string) => place === ACCOUNT_PLACE || table(place) !== undefined;
+  const mine = (place: string) =>
+    place === ACCOUNT_PLACE || place === LOCKED_PLACE || table(place) !== undefined;
   const ownPlaces = (places: ErasurePlace[]) => {
     const taken = places.find((p) => mine(p.place));
     if (taken) throw new TypeError(`${taken.place} is a place of the platform`);
@@ -295,7 +334,7 @@ export function accountErasure(
     const mark = "connectors.customer_account_erasure";
     return [
       ...out,
-      ...(await stays(tx, w))
+      ...(await stays(tx, w, keep))
         .filter((p) => closed || ![mark, "connectors.session_revocation"].includes(p.place))
         .map((p) => (p.place === mark ? { ...p, why: STAYS.open } : p)),
     ];
@@ -309,7 +348,7 @@ export function accountErasure(
       out.push({ place: t.place, does: "erase", count: await countOf(tx, t, w) });
     if (idp.keeps)
       out.push({ place: HISTORY_PLACE, does: "elsewhere", count: null, why: idp.keeps });
-    return [...out, ...(await stays(tx, w))];
+    return [...out, ...(await stays(tx, w, keep))];
   };
   /** From here on nobody signs in, and every session of the account is over. Gives the provider's sessions. */
   const shut = async (tx: Tx, w: ErasureWork, user: string, hash: string): Promise<string[]> => {
@@ -407,7 +446,7 @@ export function accountErasure(
       : {}),
     async eraseBatch(tx, w) {
       const t = table(w.place);
-      if (t) return eraseRows(tx, t, w, await goneOf(tx, w));
+      if (t) return eraseRows(tx, t, w, await goneOf(tx, w), keep);
       if (w.place !== ACCOUNT_PLACE) {
         if (!own) throw new TypeError(`nobody erases ${w.place}`);
         return own.eraseBatch(tx, w);
@@ -467,7 +506,11 @@ const oldEnough = `select u.user_id, u.opened_at from connectors.customer_unused
  * The handler for `account_list`: accounts whose code was never confirmed. Nothing is closed: each
  * is looked at again when it is removed, and one that was used since the request stays.
  */
-export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): ErasureHandler {
+export function unusedAccountErasure(
+  idp: AccountErasureIdp,
+  empty: Unused,
+  keep: KeptRecords,
+): ErasureHandler {
   const table = (place: string) => LIST_TABLES.find((t) => t.place === place);
   const gone = async (tx: Tx, w: ErasureWork) => {
     const known = await marks(tx, w);
@@ -504,13 +547,13 @@ export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): Era
         count: 0,
         why: "used since the request, or not clear: left as it was",
       });
-      return [...out, ...(await stays(tx, w))];
+      return [...out, ...(await stays(tx, w, keep))];
     },
     async close() {},
     async reopen() {},
     async eraseBatch(tx, w) {
       const t = table(w.place);
-      if (t) return eraseRows(tx, t, w, (await gone(tx, w)).erased);
+      if (t) return eraseRows(tx, t, w, (await gone(tx, w)).erased, keep);
       if (w.place !== ACCOUNT_PLACE) throw new TypeError(`nobody erases ${w.place}`);
       const known = await marks(tx, w);
       const most = Math.min(w.size, PER_BATCH);
@@ -566,7 +609,7 @@ export function unusedAccountErasure(idp: AccountErasureIdp, empty: Unused): Era
         count: kept.length,
         why: "used since the request, or not clear: left as it was",
       });
-      return [...out, ...(await stays(tx, w))];
+      return [...out, ...(await stays(tx, w, keep))];
     },
   };
 }
