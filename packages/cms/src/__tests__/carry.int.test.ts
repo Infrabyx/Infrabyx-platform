@@ -82,7 +82,6 @@ const idOf = (r: CarryReport, title: string) => r.items.find((i) => i.title === 
 const PNG = testPng(8, 8);
 const picture = (e: Env) =>
   e.media.upload(a, {
-    fileName: "p.png",
     mime: "image/png",
     bytes: PNG,
     altText: "A plain square",
