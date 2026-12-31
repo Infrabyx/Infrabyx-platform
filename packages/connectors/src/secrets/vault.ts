@@ -2,7 +2,8 @@
 // client. `lease` is native through the database secrets engine for paths mapped in `dynamic`
 // (dynamic PostgreSQL credentials); other paths return the static value. `audit` is unsupported:
 // Vault audit devices are not queryable. Auth: Kubernetes service-account login in clusters
-// (`SECRETS_VAULT_ROLE`), or a token (dev and CI containers only).
+// (`SECRETS_VAULT_ROLE`), a token provider that is asked at each call (PR-OH-55), or a token (dev and
+// CI containers only).
 import { PortError } from "@infrabyx/contracts/errors";
 import type {
   AdapterDescriptor,
@@ -13,13 +14,13 @@ import type {
 } from "@infrabyx/contracts/ports";
 import { createEgress, type EgressResponse } from "../core/http.js";
 import { checkPath, metaToTags, notFound, tagsToMeta } from "./common.js";
-import { vaultKubernetesLogin, type VaultAuth } from "./vault-login.js";
+import { vaultAuthed, type VaultAuth, type VaultTokenProvider } from "./vault-login.js";
 
-export type { VaultAuth } from "./vault-login.js";
+export type { VaultAuth, VaultTokenProvider } from "./vault-login.js";
 
 export interface VaultSecretsOptions {
   address: string;
-  auth: VaultAuth;
+  auth: VaultAuth | VaultTokenProvider;
   /** KV v2 mount (default `secret`). */
   mount?: string;
   namespace?: string;
@@ -39,7 +40,7 @@ export class VaultSecrets implements SecretsPort {
     capabilities: { audit: "unsupported" },
   };
   private readonly egress: ReturnType<typeof createEgress>;
-  private readonly authed: ReturnType<typeof vaultKubernetesLogin>;
+  private readonly authed: ReturnType<typeof vaultAuthed>;
 
   constructor(private readonly o: VaultSecretsOptions) {
     this.egress = createEgress({
@@ -48,18 +49,14 @@ export class VaultSecrets implements SecretsPort {
       allow: [new URL(o.address).hostname],
       ...(o.allowLoopbackHttp ? { allowLoopbackHttp: true } : {}),
     });
-    const auth = o.auth;
-    this.authed =
-      auth.kind === "token"
-        ? (send) => send(auth.token)
-        : vaultKubernetesLogin({
-            port: "SECRETS",
-            adapter: "vault",
-            address: o.address,
-            ...(o.namespace ? { namespace: o.namespace } : {}),
-            auth,
-            egress: this.egress,
-          });
+    this.authed = vaultAuthed({
+      port: "SECRETS",
+      adapter: "vault",
+      address: o.address,
+      ...(o.namespace ? { namespace: o.namespace } : {}),
+      auth: o.auth,
+      egress: this.egress,
+    });
   }
 
   private get mount(): string {
