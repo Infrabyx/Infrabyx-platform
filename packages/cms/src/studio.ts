@@ -471,7 +471,11 @@ export class CmsStudio {
    * Save a new revision (`@IPB-04-AT-01`). Any edit returns the item to `draft` and voids an open
    * approval and legal sign-off; the published revision keeps serving (IPB-04 §04.4.3, AT-101).
    */
-  async saveDraft(ctx: KernelContext, itemId: string, input: DraftInput): Promise<SaveResult> {
+  async saveDraft(
+    ctx: KernelContext,
+    itemId: string,
+    input: DraftInput & { source?: "editor" | "import" },
+  ): Promise<SaveResult> {
     await this.platformOnly(ctx, "cms.content.save");
     this.allow(ctx, "edit", EDITOR_ROLES);
     const type = await this.o.kernel.read(
@@ -491,7 +495,7 @@ export class CmsStudio {
             body: p.body,
             seo: p.seo,
             summary: input.summary,
-            source: input.machineTranslated ? "machine_translation" : "editor",
+            source: input.machineTranslated ? "machine_translation" : (input.source ?? "editor"),
             removed: p.removed,
           });
           const voided = await tx.query<ApprovalRow>(

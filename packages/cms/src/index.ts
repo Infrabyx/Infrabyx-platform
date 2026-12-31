@@ -11,6 +11,7 @@ export * from "./redirects.js";
 export * from "./seo.js";
 export * from "./footer.js";
 export * from "./studio.js";
+export * from "./carry.js";
 export * from "./media.js";
 export * from "./public.js";
 export * from "./scheduler.js";
