@@ -10932,7 +10932,7 @@ const answer = { loan_id, disbursement_utr: request.disbursement_utr, exit_ref /
 - **A request for a payment that came back** has no money to return. `FakeLender` refuses it with `payment_returned`, and an unknown payment with `payment_unknown`.
 - **Never show the UTR in full,** as for `returned_utr`.
 
-## 7rc. Keep the record of a sign-in for up to 400 days (minors of `connectors`, `config`; PR-UDF-181; R1-D-816)
+## 7rc. Keep the record of a sign-in for up to 400 days (minors of `contracts`, `connectors`, `config`; PR-UDF-181; R1-D-816)
 
 **The defaults stay.** Run `infrabyx-migrate` (`connectors/0036`, two indexes, sign-ins go on) and `infrabyx-migrate --settings`.
 
@@ -10946,6 +10946,7 @@ For every product with a customer sign-in: rule 8(3) of the DPDP Rules, 2025 ask
 - **Above 720 hours only the record stays:** the account, the channel, the browser's key, the times, the number of tries and what the code was for. The hashes, and the provider's reference, go after 720 hours. The result of `CustomerSignInRetention` then has one number more, `cleared`.
 - **The browser counts as known no longer than before:** `signed_out_key_days`, 30 at most.
 - **A record goes earlier** when the person signs in again with the same browser (its device row takes over), signs out everywhere, removes the device, or when the account is erased.
-- **A legal hold does not keep the record of a code** (OWNER-QUESTIONS #423).
+- **A legal hold keeps the record of a code** once you keep it above 720 hours: `legalHoldCheck` of `PgCustomerAuthStore` is asked about `connectors.customer_otp_challenge`, with the account's id. The code of an address check (`ContactVerification`) names the person as `contactPerson(id)` does. The hashes go all the same.
+- **You must, if you have a list of your own of all `LEGAL_HOLD_RESOURCES`:** add the new name.
 - **You must, if you turn it on:** say it in your privacy notice, and take a job of your own that moved these days out again.
 - **You can skip it** if you have no customer sign-in.

@@ -157,3 +157,55 @@ it("sign-in rows: the devices, keys and requests of a held person stay", async (
       (await db.admin.query(`select user_id from connectors.${t} where tenant_id = $1`, [T])).rows,
     ).toEqual([{ user_id: "usr_held" }]);
 });
+
+it("PR-UDF-181: the record of a held person's code stays once a product keeps such records", async () => {
+  const add = (id: string, user: string) =>
+    db.admin.query(
+      `insert into connectors.customer_otp_challenge
+         (id, tenant_id, user_id, channel, jkt, idp_ref, expires_at)
+       values ($1, $2, $3, 'sms', $4, '{"code":"x"}', now() - interval '401 days')`,
+      [id.repeat(22), T, user, "k".repeat(43)],
+    );
+  await add("1", "usr_held");
+  await add("2", "factor:usr_held");
+  await add("3", "usr_free");
+  const asked: string[] = [];
+  const check = hold([], ["usr_held"]);
+  const store = new PgCustomerAuthStore({
+    kernel: db.kernel,
+    audit: db.audit,
+    context: (t) => withTenant(t),
+    legalHoldCheck: (q, tx) => {
+      asked.push(q.resourceType);
+      return check(q, tx);
+    },
+  });
+  const day = 86_400_000;
+  const cut = {
+    challengesExpiredBefore: Date.now() - 400 * day,
+    devicesUnusedSince: 0,
+    guardsEndedBefore: 0,
+    sendWindowMs: 1000,
+    lockoutMs: 1000,
+  };
+  const left = async () =>
+    (
+      await db.admin.query<{ user_id: string; idp_ref: unknown }>(
+        "select user_id, idp_ref from connectors.customer_otp_challenge where tenant_id = $1 order by id",
+        [T],
+      )
+    ).rows;
+  const long = { ...cut, challengesClearedBefore: Date.now() - 30 * day };
+  // The hold keeps the record; what the check of the code needed goes all the same.
+  expect(await store.purge(T, long, 500)).toMatchObject({ challenges: 1, cleared: 2 });
+  expect(await store.purge(T, long, 500)).toMatchObject({ challenges: 0 });
+  expect(await left()).toEqual([
+    { user_id: "usr_held", idp_ref: {} },
+    { user_id: "factor:usr_held", idp_ref: {} },
+  ]);
+  expect(asked).toContain("connectors.customer_otp_challenge");
+  // Without the longer time a code is no record: nobody is asked, and it goes as before.
+  asked.length = 0;
+  expect(await store.purge(T, cut, 500)).toMatchObject({ challenges: 2 });
+  expect(asked).not.toContain("connectors.customer_otp_challenge");
+});
