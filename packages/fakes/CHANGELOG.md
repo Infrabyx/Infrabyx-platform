@@ -1,5 +1,30 @@
 # @infrabyx/fakes
 
+## 1.43.0
+
+### Minor Changes
+
+- e2fa310: PR-FBX-2011: `CoolingOffExitRequested` and `CoolingOffExitAnswered` take an optional `disbursement_utr`, the payment the borrower exits from. With it the request's key is `(loan_id, disbursement_utr)`; without it nothing changes. `originationIdempotencyKey` counts it. `FakeLender` answers a request after a returned payout and a new payment once more, and the lender contract has a case for it. R1-D-813; guide §7rb.
+- 9d0fc4d: PR-EQ-1007 (2): `verifyWebhook` of Cashfree and Razorpay answers `payment.disputed` when a bank asks a payment back, with `dispute` (id, state, last day, code of the reason). Before it was `other`. A message alone: the port has no call to answer it. `FakePayments.dispute()` makes one in your tests. R1-D-804; guide §7qy.
+- c9d80cc: PR-LD-74: `LeegalityEsign`, `DigioEsign` and `FakeEsign` take `signedFileClass`, the STORAGE class of the signed files and their certificates: `REGULATED` (as before, when it is not given) or `CONFIDENTIAL`. No lock and no period is set by the adapter. New in `contracts`: `SIGNED_FILE_CLASSES`, `SignedFileClass`, `signedFileClass`. R1-D-801; guide §7qv.
+
+### Patch Changes
+
+- Updated dependencies [ec2d968]
+- Updated dependencies [e2fa310]
+- Updated dependencies [9d0fc4d]
+- Updated dependencies [9e8c673]
+- Updated dependencies [30d4421]
+- Updated dependencies [bb31c37]
+- Updated dependencies [6353dd0]
+- Updated dependencies [bdb4928]
+- Updated dependencies [755a3a6]
+- Updated dependencies [c9d80cc]
+- Updated dependencies [1087435]
+  - @infrabyx/contracts@1.125.0
+  - @infrabyx/config@1.61.0
+  - @infrabyx/crypto@1.32.1
+
 ## 1.42.0
 
 ### Minor Changes

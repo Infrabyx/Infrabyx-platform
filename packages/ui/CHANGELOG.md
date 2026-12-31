@@ -1,5 +1,25 @@
 # @infrabyx/ui
 
+## 1.39.0
+
+### Minor Changes
+
+- c1de2fb: Bank payouts, step 4, off: the screens for the list, the approval, the stop and the differences with the bank's statement. R1-D-785; guide §7qj.
+
+### Patch Changes
+
+- Updated dependencies [ec2d968]
+- Updated dependencies [e2fa310]
+- Updated dependencies [9d0fc4d]
+- Updated dependencies [30d4421]
+- Updated dependencies [bb31c37]
+- Updated dependencies [bdb4928]
+- Updated dependencies [755a3a6]
+- Updated dependencies [c9d80cc]
+- Updated dependencies [1087435]
+  - @infrabyx/contracts@1.125.0
+  - @infrabyx/crypto@1.32.1
+
 ## 1.38.0
 
 ### Minor Changes

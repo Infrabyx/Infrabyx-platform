@@ -1,5 +1,35 @@
 # @infrabyx/testing
 
+## 1.90.0
+
+### Minor Changes
+
+- e2fa310: PR-FBX-2011: `CoolingOffExitRequested` and `CoolingOffExitAnswered` take an optional `disbursement_utr`, the payment the borrower exits from. With it the request's key is `(loan_id, disbursement_utr)`; without it nothing changes. `originationIdempotencyKey` counts it. `FakeLender` answers a request after a returned payout and a new payment once more, and the lender contract has a case for it. R1-D-813; guide §7rb.
+- 30d4421: Bank payouts through Cashfree, step 1: `CashfreePayouts` of `@infrabyx/connectors/payouts`, off (`int.payouts.cashfree.enabled`) and never tried. New: `PAYOUT_ACTION`, `payoutApprovalPayload`, `PgPayoutRecordStore`, `startCashfreePayoutsStub`. `PAYOUTS` is REGULATED by default. Migration `connectors/0032`. R1-D-782; guide §7qg.
+- 6353dd0: Bank payouts, step 2, off: limits with ceilings that are zero until the owner names them, a receiver whose name the bank confirmed, a day's wait after a changed account, and a stop that one person presses and two release (`PayoutStop`). Migration `connectors/0033`. R1-D-783; guide §7qh.
+
+### Patch Changes
+
+- c9d80cc: PR-LD-74: `LeegalityEsign`, `DigioEsign` and `FakeEsign` take `signedFileClass`, the STORAGE class of the signed files and their certificates: `REGULATED` (as before, when it is not given) or `CONFIDENTIAL`. No lock and no period is set by the adapter. New in `contracts`: `SIGNED_FILE_CLASSES`, `SignedFileClass`, `signedFileClass`. R1-D-801; guide §7qv.
+- Updated dependencies [ec2d968]
+- Updated dependencies [e2fa310]
+- Updated dependencies [9d0fc4d]
+- Updated dependencies [9e8c673]
+- Updated dependencies [30d4421]
+- Updated dependencies [bb31c37]
+- Updated dependencies [6353dd0]
+- Updated dependencies [bdb4928]
+- Updated dependencies [755a3a6]
+- Updated dependencies [c9d80cc]
+- Updated dependencies [1087435]
+  - @infrabyx/contracts@1.125.0
+  - @infrabyx/config@1.61.0
+  - @infrabyx/tenancy@1.67.0
+  - @infrabyx/fakes@1.43.0
+  - @infrabyx/audit@1.17.14
+  - @infrabyx/crypto@1.32.1
+  - @infrabyx/seed@1.8.16
+
 ## 1.89.0
 
 ### Minor Changes
