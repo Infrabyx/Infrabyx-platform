@@ -84,7 +84,9 @@ export interface ChainBreak {
   id: string;
   lane?: number;
   laneSeq?: number;
-  reason: "hash-mismatch" | "prev-hash-mismatch" | "sequence-gap" | "head-mismatch";
+  /** `cut-mismatch`: the chain begins at a cut of its oldest part, and that cut has no good anchor. */
+  reason:
+    "hash-mismatch" | "prev-hash-mismatch" | "sequence-gap" | "head-mismatch" | "cut-mismatch";
 }
 
 /** A lane's last entry: its position in the lane and its hash (genesis: 0 and 64 zeros). */
@@ -124,8 +126,12 @@ export function lanesRoot(lanes: readonly LaneHead[]): string {
   return sha256Hex(canonicalize(sorted));
 }
 
-/** Where verification starts: genesis by default, a lane-0 point, or every lane's known head. */
-export type VerifyStart = { seq: number; hash: string } | { lanes: readonly LaneHead[] };
+/**
+ * Where verification starts: genesis by default, a lane-0 point, or every lane's known head. `through`:
+ * heads that the chain has to pass on its way, those of a cut whose last lines are still there.
+ */
+export type VerifyStart =
+  { seq: number; hash: string } | { lanes: readonly LaneHead[]; through?: readonly LaneHead[] };
 
 const startLanes = (start: VerifyStart | undefined): Map<number, LaneHead> => {
   const m = new Map<number, LaneHead>();
@@ -142,6 +148,9 @@ const startLanes = (start: VerifyStart | undefined): Map<number, LaneHead> => {
  */
 export function verifyChain(entries: readonly LedgerEntry[], start?: VerifyStart): VerifyResult {
   const lanes = startLanes(start);
+  const through = new Map(
+    (start && "lanes" in start ? (start.through ?? []) : []).map((l) => [l.lane, l]),
+  );
   const head = (lane: number) => lanes.get(lane) ?? { lane, seq: 0, hash: GENESIS_HASH };
   let checked = 0;
   let top = 0;
@@ -164,11 +173,32 @@ export function verifyChain(entries: readonly LedgerEntry[], start?: VerifyStart
     if (pos !== h.seq + 1) return fail("sequence-gap");
     if (e.prev_hash !== h.hash) return fail("prev-hash-mismatch");
     if (entryHash(h.hash, e) !== e.entry_hash) return fail("hash-mismatch");
+    const mark = through.get(lane);
+    if (mark?.seq === pos && mark.hash !== e.entry_hash) return fail("cut-mismatch");
     lanes.set(lane, { lane, seq: pos, hash: e.entry_hash });
     top = Math.max(top, Number(e.seq));
     checked++;
   }
   return result(true);
+}
+
+/**
+ * The start for lines whose oldest part was cut at `heads`. Lines at or before a head may still be there: a
+ * hold keeps them. They are checked too, from the first one in each lane up to the signed head.
+ */
+export function startAtCut(
+  heads: readonly LaneHead[],
+  left: readonly Pick<LedgerEntry, "seq" | "lane" | "lane_seq" | "prev_hash">[],
+): { lanes: LaneHead[]; through: LaneHead[] } {
+  const lanes = new Map(heads.map((l) => [l.lane, l]));
+  const through = [...heads];
+  for (const h of heads)
+    for (const e of left) {
+      const { lane, pos } = lanePosition(e);
+      if (lane === h.lane && pos <= h.seq && pos <= lanes.get(lane)!.seq)
+        lanes.set(lane, { lane, seq: pos - 1, hash: e.prev_hash });
+    }
+  return { lanes: [...lanes.values()], through };
 }
 
 /**
