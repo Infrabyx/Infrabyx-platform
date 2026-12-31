@@ -31,8 +31,8 @@ infrabyx-platform/
 │  ├─ rules/          GoRules ZEN + CEL wrapper behind RULES_PORT (IPB-01)
 │  ├─ regcalc/        pure decimal calculations for the regulated lending figures (APR, instalment schedules, default loss guarantee, LTV, early-warning scores, applicability), no I/O, with the owner's worked examples as oracles
 │  ├─ registers/      regulatory registers: a versioned, tenant-scoped row store with RLS, a retention trigger and maker-checker, driven by `contracts` `RegisterDefinition`
-│  ├─ returns-kernel/ pure writers and checkers for regulatory return files (the CIC commercial and consumer files, their fan-out and incremental files), driven by format packs
-│  ├─ returns-packs/  versioned, effective-dated format packs with citations and a SHA-256 manifest
+│  ├─ returns-kernel/ pure writers and checkers for regulatory return files (the CIC commercial and consumer files, their fan-out and incremental files), driven by format packs; also which return applies, its due date and status, the import of source data into segments, the working of DNBS-02 and NIL returns carried forward
+│  ├─ returns-packs/  versioned, effective-dated format packs with citations and a SHA-256 manifest; also the rules of returns, with source and date
 │  ├─ workflow/       Temporal helpers, maker-checker, approvals (IPB-01, IPB-07)
 │  ├─ notify/         NOTIFY_PORT fan-out: email, SMS, WhatsApp, push, in-app (IPB-01)
 │  ├─ connectors/     all vendor adapters, one sub-folder per port (IPB-01 §01.4.4)
