@@ -37,7 +37,7 @@ describe("@IPB-07-AT-03 protected identifier patterns (IPB-07-17, IPB-UX-003)", 
   });
 
   it.each([
-    "Ratnaa Finance",
+    "Demo Finance",
     "LN-2026-000123",
     "4111111111111112",
     "ABCDE12345",

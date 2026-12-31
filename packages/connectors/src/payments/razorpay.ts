@@ -33,6 +33,7 @@ import {
   type AdapterDescriptor,
   type LookupResult,
   type Order,
+  type PaymentDispute,
   type PaymentEvent,
   type PaymentPage,
   type PaymentPageState,
@@ -114,6 +115,19 @@ const EVENTS: Readonly<Record<string, PaymentEvent["type"]>> = {
   "subscription.pending": "subscription.pending",
   "subscription.halted": "subscription.halted",
 };
+/**
+ * [RAZORPAY, "Disputes Webhook Events"] The end of `payment.dispute.<...>`. `action_required` is sent when the
+ * proof was not enough; the status of the dispute is `open` then, as after `created`.
+ */
+const DISPUTE_STATE: Readonly<Record<string, PaymentDispute["state"]>> = {
+  created: "action_required",
+  action_required: "action_required",
+  under_review: "under_review",
+  won: "won",
+  lost: "lost",
+  closed: "closed",
+};
+const DISPUTE = "payment.dispute.";
 /** [VERIFY] `issued` is what a UPI link starts with. */
 const PAGE_STATE: Readonly<Record<string, PaymentPageState>> = {
   created: "open",
@@ -151,6 +165,16 @@ interface RzpPayment {
   status: string;
   method?: string;
   created_at?: number;
+}
+
+interface RzpDispute {
+  id: string;
+  payment_id?: string;
+  amount?: number;
+  currency?: string;
+  reason_code?: string;
+  /** Seconds since 1970. */
+  respond_by?: number;
 }
 
 interface RzpLink {
@@ -637,13 +661,40 @@ export class RazorpayPayments implements PaymentsPort {
         refund?: { entity?: RzpRefund };
         subscription?: { entity?: { id?: string } };
         payment_link?: { entity?: { id?: string } };
+        dispute?: { entity?: RzpDispute };
       };
     };
+    const at = new Date((b.created_at ?? Math.floor(Date.now() / 1000)) * 1000).toISOString();
     const subscription = b.payload?.subscription?.entity?.id;
     const page = b.payload?.payment_link?.entity?.id;
     const payment = b.payload?.payment?.entity;
     const refund = b.payload?.refund?.entity;
     const event = b.event ?? "";
+    const asked = b.payload?.dispute?.entity;
+    if (event.startsWith(DISPUTE) && asked) {
+      const of = asked.payment_id ?? payment?.id;
+      return [
+        {
+          vendorEventId: eventId,
+          type: "payment.disputed",
+          ...(payment?.order_id ? { orderId: payment.order_id } : {}),
+          ...(of ? { paymentId: of } : {}),
+          // An amount in another currency is left out, never misread.
+          ...(asked.currency === "INR" && asked.amount !== undefined
+            ? { amountMinor: asked.amount }
+            : {}),
+          dispute: {
+            disputeId: asked.id,
+            state: DISPUTE_STATE[event.slice(DISPUTE.length)] ?? "unknown",
+            ...(asked.respond_by
+              ? { respondBy: new Date(asked.respond_by * 1000).toISOString() }
+              : {}),
+            ...(asked.reason_code ? { reasonCode: asked.reason_code } : {}),
+          },
+          at,
+        },
+      ];
+    }
     const type: PaymentEvent["type"] =
       EVENTS[event] ??
       (event.startsWith("subscription.")
@@ -663,7 +714,7 @@ export class RazorpayPayments implements PaymentsPort {
         ...(page ? { pageId: page } : {}),
         ...(amount !== undefined ? { amountMinor: amount } : {}),
         ...(payment?.method ? { method: methodCategory(payment.method) } : {}),
-        at: new Date((b.created_at ?? Math.floor(Date.now() / 1000)) * 1000).toISOString(),
+        at,
       },
     ];
   }
