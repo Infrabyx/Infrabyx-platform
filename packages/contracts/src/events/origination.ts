@@ -29,6 +29,9 @@ import { ExecutionPackIssuedData, indianState } from "./documents.js";
 import { REGULATED_MESSAGE_EVENTS } from "./regulated.js";
 import { lenderText, linkFreeText } from "./text.js";
 
+/** A bank's unique transaction reference (UTR) of a payment. */
+const utr = z.string().regex(/^[A-Z0-9]{12,22}$/);
+
 /** The schema version every type below starts at (the envelope's `schemaver`). */
 export const ORIGINATION_SCHEMA_VERSION = "1.0.0";
 /** `EligibilityCheck`'s budget (§6.2, Part 10.3): after it the lender counts as unavailable. */
@@ -621,9 +624,16 @@ export const EStampCompletedData = z
 
 // ---- §6.3 items of the journey -----------------------------------------------------------------
 
+/**
+ * `disbursement_utr` (PR-FBX-2011; R1-D-813), optional here and on the answer: the payment the
+ * borrower exits from, by the `utr` of its `LoanDisbursed`. A payout that came back and was paid out
+ * again under the same `loan_id` starts a new cooling-off period, so a second request is a new one.
+ * With the field the key is `(loan_id, disbursement_utr)`; without it the key stays `loan_id`.
+ */
 export const CoolingOffExitRequestedData = z
   .object({
     loan_id: ref,
+    disbursement_utr: utr.optional(),
     requested_at: at,
     evidence: z
       .object({
@@ -649,6 +659,8 @@ export const CoolingOffExitRequestedData = z
 export const CoolingOffExitAnsweredData = z
   .object({
     loan_id: ref,
+    /** The request's `disbursement_utr`, when it named one (R1-D-813). It does not join the key. */
+    disbursement_utr: utr.optional(),
     exit_ref: ref,
     exit_amount_paise: paiseOrZero,
     payment_instruction: linkFreeText(1000),
@@ -662,7 +674,7 @@ export const LOAN_DISBURSEMENT_KINDS = ["INITIAL", "TRANCHE", "DRAWDOWN"] as con
 export const LoanDisbursedData = z
   .object({
     loan_id: ref,
-    utr: z.string().regex(/^[A-Z0-9]{12,22}$/),
+    utr,
     amount_paise: paise,
     value_date: date,
     beneficiary_type: code,
@@ -718,10 +730,7 @@ export const DisbursementFailedData = z
     application_id: ref.optional(),
     lsp_application_ref: ref.optional(),
     /** A returned payout (PR-053 §3): the UTR of the `LoanDisbursed` whose payout came back. */
-    returned_utr: z
-      .string()
-      .regex(/^[A-Z0-9]{12,22}$/)
-      .optional(),
+    returned_utr: utr.optional(),
     /** When the lender learnt the payout came back; present exactly when `returned_utr` is. */
     returned_at: at.optional(),
   })
@@ -743,6 +752,8 @@ export interface OriginationEventSpec {
   schema: z.ZodType;
   /** The fields of the Specification's idempotency key, in its order. */
   idempotency: readonly string[];
+  /** Fields that join that key only when the data holds them; absent for most events (R1-D-813). */
+  idempotencyWhenGiven?: readonly string[];
   /** A regulated message (§3.6): it carries the detached JWS. */
   regulated: boolean;
   /** Producer → consumer (§6.2, §6.3). */
@@ -773,10 +784,12 @@ const spec = (
   direction: OriginationEventSpec["direction"],
   subject: string,
   subjectFallback: readonly string[] = [],
+  idempotencyWhenGiven?: readonly string[],
 ): OriginationEventSpec & { subject: string; subjectFallback: readonly string[] } => ({
   type: `in.infrabyx.${domain}.${name}.v1`,
   schema,
   idempotency,
+  ...(idempotencyWhenGiven ? { idempotencyWhenGiven } : {}),
   regulated: (REGULATED_MESSAGE_EVENTS as readonly string[]).includes(name),
   direction,
   subject,
@@ -878,6 +891,8 @@ export const ORIGINATION_EVENTS = Object.freeze({
     ["loan_id"],
     "LSP_TO_LENDER",
     "loan_id",
+    [],
+    ["disbursement_utr"],
   ),
   CoolingOffExitAnswered: spec(
     "servicing",
@@ -939,10 +954,15 @@ export function originationSubject(
   );
 }
 
-/** The idempotency key of one event's data, as `field=value` pairs joined by `|`. */
+/**
+ * The idempotency key of one event's data, as `field=value` pairs joined by `|`. A consumer keys by
+ * this function, not by `idempotency` alone, so that `idempotencyWhenGiven` counts (R1-D-813).
+ */
 export function originationIdempotencyKey(
   name: OriginationEventName,
   data: Record<string, unknown>,
 ): string {
-  return ORIGINATION_EVENTS[name].idempotency.map((f) => `${f}=${String(data[f])}`).join("|");
+  const s: OriginationEventSpec = ORIGINATION_EVENTS[name];
+  const given = (s.idempotencyWhenGiven ?? []).filter((f) => data[f] !== undefined);
+  return [...s.idempotency, ...given].map((f) => `${f}=${String(data[f])}`).join("|");
 }

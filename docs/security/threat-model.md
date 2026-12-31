@@ -4737,6 +4737,13 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (a hold that is placed while a batch runs):** both take one lock. A product that places a hold without `lockErasures` can be passed; the guide says so.
 - **Left:** code of the product that writes SQL of its own can delete what is due already without asking for holds. It is a year old at least, and the switch does not stop that code. The job itself always asks.
 
+### 3.457 An exit request names its payment (`contracts` origination; PR-FBX-2011; R1-D-813)
+
+- **R (the borrower's second exit request is lost as a repeat of the first):** the payment is part of the key when it is named, so a request for a new payment is a new one.
+- **T (one request is answered twice, once with the field and once without):** the lender keeps one exit for each payment, and `FakeLender` shows it. The contract case checks that the same request twice is still one.
+- **S, E (an LSP names a payment of another loan):** the lender looks for the UTR among the payments of that `loan_id` and refuses any other.
+- **I (one more place holds a UTR):** the LSP has it already from `LoanDisbursed`. It is not shown in full.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

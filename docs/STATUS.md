@@ -73,10 +73,12 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-75** (R1-D-802; guide §7qw; threat model 3.453; migration `tenancy/0065`): two people of the platform's staff ask and approve for deleted files whose period is over. Built off.
 - **Payout answers** (R1-D-803; guide §7qx; threat model 3.454; migrations `config/0019`, `connectors/0035`): two people release `kill.payouts`; a payout's record is kept 10 years. Ceilings stay zero.
 - **PR-EQ-1007 (2)** (R1-D-804; guide §7qy; threat model 3.455): a message when a bank asks a payment back, from Cashfree and Razorpay. A person answers on the provider's page. No migration.
-- **The spec points** (R1-D-805; PR-114 to PR-117): one proposal with old and new words, `docs/phases/R1-spec-points-proposal.md`. Text only; the first three points wait for the owner's yes. The name of the sample is approved (R1-D-811).
+- **The spec points** (R1-D-805; PR-114 to PR-117): one proposal with old and new words, `docs/phases/R1-spec-points-proposal.md`. All four are in (R1-D-815).
 - **The three waivers of 15 January** (R1-D-808; #421): `dpkg` is over, Keycloak's finding is fixed in substance but still reported, glibc has no fix for Debian 12. The owner keeps the last two until **31 March 2027** (R1-D-810); each week somebody looks for a fix, and by 25 March the owner hears if there is none.
 - **PR-UDF-179** (R1-D-806; guide §7qz; threat model 3.456; migrations `tenancy/0066`, `notify/0017`, `notify/0018`): a daily job deletes old messages and sent envelopes. Built off. **Every product needs it on before its first real borrower,** with a decision of its own for the days. The owner's yes to how it works: #420, R1-D-809.
 - **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, with the owner's yes and limits (R1-D-809); 178 later, its plan has the owner's yes (R1-D-812).
+- **PR-FBX-2011** (R1-D-813; guide §7rb; threat model 3.457): an exit request in the cooling-off period can name its payment, so a second one after a returned payout is a new request. No migration. The owner accepted it as built. The text for §6.3 is PR-120.
+- **The texts for the two specifications are in** (R1-D-814, R1-D-815): the Ecosystem Specification is version 1.8 ([#958](https://github.com/Infrabyx/Infrabyx-platform/pull/958)) and the Standard version 1.3 with ADR-0026 ([#959](https://github.com/Infrabyx/Infrabyx-platform/pull/959)); the sample lender has its invented name ([#955](https://github.com/Infrabyx/Infrabyx-platform/pull/955)). 28 texts with PR-121; PR-111 is withdrawn. They build nothing and turn nothing on.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
@@ -89,7 +91,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 5. **Not to be built without the owner's word:** PR-UDF-171 (a proposal only); an answer by software to a payment that a bank asks back (PR-EQ-1007 (2); the message is built, R1-D-804); PR-EQ-065; Microsoft 365, the frame of a phone app, labour rules with payroll (a plan of one page each).
 6. **The products** keep their old copies of the specifications until the owner tells them to replace them.
 7. **By date:** the waivers CVE-2026-91403 and CVE-2026-146838 end on 31 March 2027 (R1-D-810): look for a fix every week, and tell the owner by 25 March if there is none. From 2 January, 03:00 IST: `minimatch` 11.0.25 and what it brings along (R1-D-797); `glob` is not affected, and Renovate's #945 does not fix it.
-8. **Numbers:** next free: decision R1-D-813, question #423, text request PR-120, threat model 3.457, guide §7rb, ADR-0026.
+8. **Numbers:** next free: decision R1-D-816, question #423, text request PR-122, threat model 3.458, guide §7rc, ADR-0027.
 
 **What was done**
 

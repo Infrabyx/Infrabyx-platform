@@ -35,9 +35,9 @@
 
 ## PR-UDF-178: the end of the ledger's oldest part
 
-**Today** the ledger refuses every deletion, and every line holds the hash of the line before it. That is a control of IPB-02 (IPB-02-51: append-only; IPB-02-52: eight years at least), so this needs new words there: PR-119 in `docs/platform-requests.md`.
+**Today** the ledger refuses every deletion, and every line holds the hash of the line before it. That is a control of IPB-02 (IPB-02-51: append-only; IPB-02-52: eight years at least), so this needs new words there: PR-119 in `docs/platform-requests.md`, approved with the owner's own words (R1-D-814).
 
-1. **What goes:** the lines of whole days, up to the last line of a day that has a signed anchor. Never a line that is younger than eight years, whatever the product sets. PostgreSQL holds the eight years.
+1. **What goes:** the lines of whole days, up to the last line of a day that has a signed anchor. Never a line that is younger than eight years, whatever the product sets. PostgreSQL holds the eight years. **They are the least, not the rule** (the owner, R1-D-814): a line also stays for every longer period that a law, a running contract, open proceedings or the product's own retention policy asks for, because a loan can run longer than eight years. The product says before each cut from which day on something must stay. If it cannot say, nothing goes. A day in which one line must still stay is not removed, and no later day either, because a chain can only end at its old side.
 2. **What stays for good:** every anchor, its signed file in the bucket `AUDIT`, and one row for each cut: the day, the number and hash of the last line that went (for every lane), how many went, who asked, who approved. That row is itself signed and is a line of the ledger.
 3. **`verify` begins at the last cut.** `verifyChain` takes a starting point already. It first checks that the signature of the anchor is good and that its hash is the one in the row of the cut. A cut without a good anchor is a broken chain.
 4. **Two people**, each with the passkey, 72 hours, and a count beforehand. Refused under a legal hold: any hold in the workspace stops it, because a line can speak about anybody.
@@ -45,6 +45,6 @@
 6. **The statutory edit log** (`audit.capture`) and the security events (`audit.security_event`) are not part of it. Each has a law of its own and would need its own yes.
 7. **A line that corrects an old one** keeps its reference; the reader shows "older than the ledger".
 
-**Tests:** a chain with several lanes, before and after two cuts; a changed anchor; a cut at a day without an anchor; a hold; a restore from a backup older than the cut; an auditor who has only the anchor files.
+**Tests:** a chain with several lanes, before and after two cuts; a changed anchor; a cut at a day without an anchor; a hold; one line in the middle that must stay; a product that cannot say; a restore from a backup older than the cut; an auditor who has only the anchor files.
 
 **Migration:** one, in `audit`, expand-only. **Size:** one pull request. **When:** before the first product asks for it; nothing is late before 2033.
