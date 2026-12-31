@@ -4593,6 +4593,16 @@ Changes §3.287 in one point: the guard's list of accepted actions is no longer 
 - **T (a machine with a wrong clock ends a wait or starts a new day):** the database's clock counts, and a machine that is more than two minutes off is refused.
 - **Accepted:** code of the product can call the store's own methods without a check or an approval; the guide forbids it. A product that gives the same person a new reference for each account loses the waiting time. The very first account of a person does not wait: the two people see it. `kill.payouts` can be released by one person of the platform; the stop of the account still holds.
 
+### 3.441 The daily comparison of payouts with the bank's statement (`connectors`, `contracts`; R1-D-784)
+
+- **R, E (money leaves past this software: with the vendor's own screen, with stolen keys, or by its error):** every debit that no payout explains is told. So are a second debit, however late and also when the first one came without a reference, another amount, and a debit of a payout that the vendor calls failed. A debit without a reference that can belong to a payout of the same amount waits until that payout is five days old, and is told then.
+- **T (a day is left out, by a mistake or to hide something):** the first statement begins with the first payout, and each later one five days before the last day compared. It must be whole by its product's word. A run is noted with its days and counts, in the ledger too; the database takes no day that is not over.
+- **R (somebody clears a difference away):** a person closes it, with a reason of a short list; who and when stay. Nobody deletes or changes it, and a job cannot close it.
+- **D (the vendor is silent):** its last answer counts, and a payout about which it never said anything is told after five days. Silence about one payout hides no debit of another amount.
+- **D (the message to a person is lost):** a difference is noted as told only after the message went; until then each run tells it again.
+- **I:** no text of the statement is kept, because it can hold names: only the bank's number of the line, its day and amount, and the reference of a payment.
+- **Accepted:** the statement comes from the product; whoever can change it there can hide a line. A payout is asked for during 30 days: a return that the vendor reports later, and whose money never comes, is told by the vendor's notice only. A line without the bank's reference and without our number is an `unknown_debit`, and its payout is `paid_but_missing` as well: two entries for one payment.
+
 ### 3.443 Two ways to Claude, and a limit for each caller (`connectors`, `ai`; PR-OH-52; R1-D-787)
 
 - **I (data leaves India through Bedrock):** a model id with its maker, or a profile that begins with `in.`; anything else is refused before a request. For a profile AWS is asked where it leads, and a target outside the two Indian regions stops the call.

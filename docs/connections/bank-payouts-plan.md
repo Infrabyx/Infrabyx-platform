@@ -1,6 +1,6 @@
 # Bank payouts: the plan
 
-Owner order of 29 December 2026, group C, step 3: payouts move money, so this is a plan only. **The owner said yes to steps 1 to 4 on 30 December 2026** (#402, R1-D-781): off, against stand-ins, Cashfree first. No ceilings, account, contract or cost yet. Step 5 and the first live payout each need a separate yes. The port `PAYOUTS` with its stand-in and tests has existed since R1-D-52. **Step 1 is built for Cashfree** (R1-D-782; [bank-payouts.md](bank-payouts.md)); RazorpayX waits for its published pages. **Step 2 is built** (R1-D-783); the ceilings are zero.
+Owner order of 29 December 2026, group C, step 3: payouts move money, so this is a plan only. **The owner said yes to steps 1 to 4 on 30 December 2026** (#402, R1-D-781): off, against stand-ins, Cashfree first. No ceilings, account, contract or cost yet. Step 5 and the first live payout each need a separate yes. The port `PAYOUTS` with its stand-in and tests has existed since R1-D-52. **Step 1 is built for Cashfree** (R1-D-782; [bank-payouts.md](bank-payouts.md)); RazorpayX waits for its published pages. **Step 2 is built** (R1-D-783); the ceilings are zero. **Step 3 is built** (R1-D-784).
 
 ## What it would do
 
