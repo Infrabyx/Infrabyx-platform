@@ -96,6 +96,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **Lenders under a signed agreement** (R1-D-825; PR-124 to PR-129; #426): `docs/plans/lenders-under-a-signed-agreement.md`, old and new words and what the code needs. A proposal only.
 - **The rest of the fields of Specification 1.8** (R1-D-827; PR-UDF-171, 173, 174): who pays the conciliator, the review of an answer, the amount of a sale notice, and two cases of the lender contract. All names that were still missing: PR-130, approved on 1 January 2027 (R1-D-828).
 - **PR-UDF-180** (R1-D-822; guide §7ri; threat model 3.462; migrations `tenancy/0068`, `tenancy/0069`): the product's own staff can erase a workspace that has left, within the owner's limits (R1-D-809): the client's written yes on record, the exit complete, no legal hold and no open request, two people, and 30 days to undo it. Built off. **Do not turn it on before the owner's yes.**
+- **PR-FBX-2004** (R1-D-823; guide §7rj; threat model 3.463; migrations `tenancy/0070`, `tenancy/0071`, `audit/0017`): an outside reader, such as the auditor of a co-lender, sees only the branches of its grant. The audit ledger stays closed to it until a grant opens it.
+- **PR-EQ-1012** (R1-D-824; guide §7rk; threat model 3.464): published texts go to another environment in one file with hashes and become drafts there. Nothing is approved by the file. No migration.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
