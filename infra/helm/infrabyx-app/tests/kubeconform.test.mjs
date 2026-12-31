@@ -35,10 +35,10 @@ const DOWNLOAD =
   "echo 'Service r failed validation: failed downloading schema at https://x'; exit 1";
 
 it("checks every values file once when all is well", () => {
-  expect(run("exit 0")).toMatchObject({ status: 0, calls: 4 });
+  expect(run("exit 0")).toMatchObject({ status: 0, calls: 5 });
 });
 it("tries a broken download again and goes on", () => {
-  expect(run(`if [ $n -le 2 ]; then ${DOWNLOAD}; fi`)).toMatchObject({ status: 0, calls: 6 });
+  expect(run(`if [ $n -le 2 ]; then ${DOWNLOAD}; fi`)).toMatchObject({ status: 0, calls: 7 });
 });
 it("fails when the download stays broken", () => {
   expect(run(DOWNLOAD)).toMatchObject({ status: 1, calls: 4 });

@@ -15,7 +15,7 @@ spec:
     - from:
         {{- toYaml .Values.networkPolicy.ingressFrom | nindent 8 }}
       ports:
-        - port: http
+        - port: {{ if include "infrabyx-app.scanner" . }}clamd{{ else }}http{{ end }}
           protocol: TCP
     {{- end }}
   egress:

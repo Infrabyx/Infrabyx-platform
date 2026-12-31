@@ -22,7 +22,7 @@
       "type": "object",
       "required": ["kind"],
       "properties": {
-        "kind": { "enum": ["api", "worker", "web", "public", "console"] },
+        "kind": { "enum": ["api", "worker", "web", "public", "console", "scanner"] },
         "port": { "type": "integer", "minimum": 1024, "maximum": 65535 },
         "args": { "type": "array", "items": { "type": "string" } }
       },
@@ -46,7 +46,29 @@
     "routing": {
       "type": "object",
       "required": ["configMap"],
-      "properties": { "configMap": { "type": "string", "minLength": 1 } },
+      "properties": { "configMap": { "type": "string" } },
+      "additionalProperties": false
+    },
+    "scanner": {
+      "type": "object",
+      "properties": {
+        "resources": { "type": "object" },
+        "maxFileMiB": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "signatures": {
+          "type": "object",
+          "properties": {
+            "mirror": { "type": "string", "pattern": "^$|^https?://[A-Za-z0-9.:/_-]+$" },
+            "checksPerDay": {
+              "type": "integer",
+              "minimum": 2,
+              "maximum": 24,
+              "description": "Signatures older than 48 hours stop every scan, so at least two tries a day"
+            },
+            "resources": { "type": "object" }
+          },
+          "additionalProperties": false
+        }
+      },
       "additionalProperties": false
     },
     "secrets": {
@@ -81,8 +103,28 @@
   },
   "allOf": [
     {
+      "if": { "properties": { "app": { "properties": { "kind": { "const": "scanner" } } } } },
+      "then": {
+        "properties": {
+          "networkPolicy": {
+            "required": ["ingressFrom", "egressTo"],
+            "properties": {
+              "ingressFrom": { "minItems": 1, "description": "Who may ask for a scan" },
+              "egressTo": { "minItems": 1, "description": "Where the signatures come from" }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": { "routing": { "properties": { "configMap": { "minLength": 1 } } } }
+      }
+    },
+    {
       "if": {
         "properties": {
+          "app": {
+            "properties": { "kind": { "enum": ["api", "worker", "web", "public", "console"] } }
+          },
           "env": { "properties": { "name": { "enum": ["staging", "pre-prod", "prod", "dr"] } } }
         }
       },

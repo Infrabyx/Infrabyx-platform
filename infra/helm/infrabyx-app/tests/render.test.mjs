@@ -27,11 +27,14 @@ function render(file, set = []) {
 const kinds = (docs) => docs.map((d) => d.kind).sort();
 const podSpecs = (docs) =>
   docs.filter((d) => d.kind === "Deployment" || d.kind === "Job").map((d) => d.spec.template.spec);
-const ciFiles = readdirSync(join(CHART, "ci")).filter((f) => f.endsWith(".yaml"));
+// The scanner is another image with other rules; it has its own tests below.
+const SCANNER = "scanner-prod-values.yaml";
+const allFiles = readdirSync(join(CHART, "ci")).filter((f) => f.endsWith(".yaml"));
+const ciFiles = allFiles.filter((f) => f !== SCANNER);
 
 describe.skipIf(!haveHelm)("infrabyx-app chart", () => {
   it("lints in strict mode with every CI values file", () => {
-    for (const f of ciFiles)
+    for (const f of allFiles)
       execFileSync(HELM, ["lint", CHART, "--strict", "-f", join(CHART, "ci", f)], {
         stdio: "pipe",
       });
@@ -145,6 +148,101 @@ describe.skipIf(!haveHelm)("infrabyx-app chart", () => {
       expect(render("public-dev-values.yaml", ["networkPolicy.enabled=false"]).error).toMatch(
         /networkPolicy|enabled/,
       );
+    });
+  });
+
+  describe("the virus scanner (IPB-02-44; PR-LD-73)", () => {
+    const pod = (docs) => podSpecs(docs)[0];
+    const conf = (docs) => docs.find((d) => d.kind === "ConfigMap").data;
+
+    it("renders its own objects, and nothing of an app", () => {
+      const { docs, error } = render(SCANNER);
+      expect(error).toBeUndefined();
+      expect(kinds(docs)).toEqual([
+        "ConfigMap",
+        "Deployment",
+        "NetworkPolicy",
+        "PodDisruptionBudget",
+        "Service",
+        "ServiceAccount",
+      ]);
+      const p = pod(docs);
+      expect(p.automountServiceAccountToken).toBe(false);
+      expect(p.securityContext).toMatchObject({ runAsNonRoot: true, runAsUser: 1000 });
+      for (const c of [...p.initContainers, ...p.containers]) {
+        expect(c.image).toMatch(/@sha256:[a-f0-9]{64}$/);
+        expect(c.env).toBeUndefined();
+        expect(c.resources.limits.memory).toBeTruthy();
+        expect(c.securityContext).toEqual({
+          runAsNonRoot: true,
+          runAsUser: 1000,
+          runAsGroup: 1000,
+          allowPrivilegeEscalation: false,
+          readOnlyRootFilesystem: true,
+          privileged: false,
+          capabilities: { drop: ["ALL"] },
+        });
+      }
+      for (const c of p.containers) {
+        expect(c.livenessProbe, c.name).toBeTruthy();
+        expect(c.readinessProbe, c.name).toBeTruthy();
+      }
+      // clamd only reads the signatures; freshclam alone writes them.
+      const at = (name) =>
+        p.containers
+          .find((c) => c.name === name)
+          .volumeMounts.find((m) => m.mountPath === "/var/lib/clamav").readOnly;
+      expect([at("clamd"), at("freshclam")]).toEqual([true, undefined]);
+    });
+
+    it("answers on 3310 only to who is named, and reaches only what is named", () => {
+      const { docs } = render(SCANNER);
+      const np = docs.find((d) => d.kind === "NetworkPolicy").spec;
+      expect(np.policyTypes).toEqual(["Ingress", "Egress"]);
+      expect(np.ingress).toHaveLength(1);
+      expect(np.ingress[0].ports).toEqual([{ port: "clamd", protocol: "TCP" }]);
+      expect(np.egress).toHaveLength(2);
+      const svc = docs.find((d) => d.kind === "Service");
+      expect(svc.metadata.name).toBe("r-scanner");
+      expect(svc.spec.ports).toEqual([
+        { name: "clamd", port: 3310, targetPort: "clamd", protocol: "TCP" },
+      ]);
+    });
+
+    it("renews its signatures from ClamAV or from your mirror, several times a day", () => {
+      expect(conf(render(SCANNER).docs)["freshclam.conf"]).toMatch(
+        /Checks 6\n[\s\S]*PrivateMirror https:\/\/clamav-mirror\.example\.test\n/,
+      );
+      const own = conf(render(SCANNER, ["scanner.signatures.mirror="]).docs)["freshclam.conf"];
+      expect(own).toContain("DatabaseMirror database.clamav.net");
+      expect(own).not.toContain("PrivateMirror");
+      expect(conf(render(SCANNER).docs)["clamd.conf"]).toContain("StreamMaxLength 25M");
+      expect(render(SCANNER, ["scanner.signatures.checksPerDay=1"]).error).toMatch(/checksPerDay/);
+    });
+
+    it("restarts when its settings change", () => {
+      const sum = (set) =>
+        render(SCANNER, set).docs.find((d) => d.kind === "Deployment").spec.template.metadata
+          .annotations["checksum/config"];
+      expect(sum([])).not.toBe(sum(["scanner.maxFileMiB=50"]));
+    });
+
+    it.each([
+      ["env.vars.A=b", /scanner takes no/],
+      ["secrets.provider=vault", /scanner takes no/],
+      ["migrations.job=true", /scanner takes no/],
+      ["autoscaling.enabled=true", /scanner takes no/],
+      ["networkPolicy.ingressFrom=null", /ingressFrom/],
+      ["networkPolicy.egressTo=null", /egressTo/],
+      ["image.digest=1.5.5", /digest/],
+      ["replicas=1", /replicas/],
+      ["scanner.signatures.mirror=file:///x", /mirror/],
+    ])("refuses %s", (set, why) => {
+      expect(render(SCANNER, [set]).error).toMatch(why);
+    });
+
+    it("changes nothing for the other kinds: they still need their routing", () => {
+      expect(render("api-prod-values.yaml", ["routing.configMap="]).error).toMatch(/configMap/);
     });
   });
 });
