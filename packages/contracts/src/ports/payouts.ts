@@ -86,6 +86,40 @@ export interface AccountValidationResult {
 export type PayoutState = "accepted" | "processing" | "settled" | "failed" | "reversed";
 export const FINAL_PAYOUT_STATES: readonly PayoutState[] = ["settled", "failed", "reversed"];
 
+/** What the daily comparison of the payouts with the bank's statement can find (R1-D-784). */
+export const PAYOUT_DIFFERENCES = [
+  /** Money left the account, and no payout explains it: also a charge that names one. */
+  "unknown_debit",
+  /** The amount of one payout left more than once. */
+  "paid_twice",
+  /** The first debit that names a payout, long after it was sent: an earlier one may have named nothing. */
+  "late_debit",
+  "amount_differs",
+  /** The vendor says "failed", and the bank shows the debit and no return. */
+  "failed_but_paid",
+  /** The vendor says "paid", and the bank shows nothing. */
+  "paid_but_missing",
+  /** The vendor says that it came back, and the money is not there. */
+  "return_missing",
+  /** The money came back, and the vendor does not say so. */
+  "returned_unnoticed",
+  /** Open for longer than a payment takes. */
+  "open_too_long",
+  /** It was sent, and neither the vendor nor the bank shows it: nobody was paid. */
+  "never_left",
+  /** The vendor never said anything about it. */
+  "no_answer",
+  /** The vendor shows another receiver, amount or account than was approved. */
+  "vendor_mismatch",
+  /** The vendor or the bank takes it for a repeated payment. */
+  "seen_before",
+] as const;
+export type PayoutDifferenceKind = (typeof PAYOUT_DIFFERENCES)[number];
+
+/** Why a person closes a difference. A closed list, so that no name gets into it. */
+export const PAYOUT_CLOSINGS = ["explained", "corrected", "returned", "bank_error"] as const;
+export type PayoutClosing = (typeof PAYOUT_CLOSINGS)[number];
+
 export interface Payout {
   payoutId: string;
   beneficiaryId: string;

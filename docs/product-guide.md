@@ -10306,7 +10306,7 @@ identity.accountErasure({
 - **Call `payout` outside of any `kernel.ambient`.** Inside one it is refused: a rollback would take back the record of a payment that has left.
 - **Notices:** answer 401 to `IPB-API-018` and 200 to everything else that was signed, also to `ignored_event` and `not_found`. Cashfree switches an address off that does not.
 - **`balance` is refused** (`capabilities.balance: "unsupported"`).
-- Limits, the waiting time after a changed account and the stop are step 2 (§7qh). The daily comparison and the screen follow.
+- Limits, the waiting time after a changed account and the stop are step 2 (§7qh); the daily comparison is step 3 (§7qi). The screens follow.
 
 ## 7qh. Bank payouts: limits, the checked receiver, the stop (minors of `connectors`, `config`, `testing`; R1-D-783). Off: no money moves
 
@@ -10319,6 +10319,35 @@ Step 2 of the same plan. All of it is checked in the transaction in which the ri
 - **The stop button:** `new PayoutStop({ account, records, approvals, person })`. `press()` by one person; `release(stopId, approvalRef)` with an approved request for `PAYOUT_RELEASE_ACTION` and `payoutReleasePayload(account, stopId)`. Register both actions at your approvals engine as financial and R3. The stop is for one account; `kill.payouts` is the platform's own switch for all. A payout that got the right to send a moment before the stop may still leave: look at the list after pressing.
 - **Only `createBeneficiary` and `PayoutStop` may write receivers and releases.** The store's own `addReceiver` and `release` ask nobody; never call them.
 - **In the contract tests** the second receiver has the name that the bank gave.
+
+## 7qi. Bank payouts: the daily comparison with the bank's statement (minors of `contracts`, `connectors`; R1-D-784). Off: no money moves
+
+Step 3 of the same plan. `PayoutComparison` of `@infrabyx/connectors/payouts` finds what neither the vendor nor the bank tells by itself. It pays nothing, sends nothing again and corrects nothing. Nothing to do until a product has its own yes.
+
+- **Migration `connectors/0034`:** the tables `payout_comparison`, `payout_standing`, `payout_line` and `payout_difference` in the schema `connectors`.
+- **Run it each day** in a job of yours: `run({ from, to, lines })` with the whole statement of the account that pays, for the ten days just past. The last day must be over.
+- **No day may be left out.** The first statement begins with the day of the first payout. Each later one begins five days before `lastDay()` or earlier; otherwise it is refused (`statement_gap`). A statement has 10 to 92 days. After a long pause give several, the oldest first.
+- **Each line** has the bank's own number, the day, the direction, the amount in paise, and the bank's reference and text when it has them. The text is only searched for our numbers and is not kept. Lines that belong to a payout are kept without it, so a second payment is seen months later too.
+- **What it finds** (`PAYOUT_DIFFERENCES`):
+
+| Difference                       | What it means                                                                                                           |
+| -------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `unknown_debit`                  | Money left, and no payout explains it. A bank charge is one too, also when it names a payout                            |
+| `paid_twice`, `amount_differs`   | One payout left more than once, or with another amount                                                                  |
+| `late_debit`                     | The first debit that names a payout, more than five days after it was sent. Look for an earlier one without a reference |
+| `failed_but_paid`                | The vendor says "failed", the bank paid, and five days later it has not come back                                       |
+| `paid_but_missing`               | The vendor says "paid", and five days later the bank shows nothing                                                      |
+| `return_missing`                 | The vendor says that it came back, and five days later the money is not there                                           |
+| `returned_unnoticed`             | The money came back, and the vendor does not say so                                                                     |
+| `open_too_long`, `no_answer`     | After five days it is still on its way, or the vendor never said anything about it                                      |
+| `never_left`                     | Sent, but neither the vendor nor the bank shows it. A payout that the vendor refused looks so                           |
+| `vendor_mismatch`, `seen_before` | The vendor shows something else than was approved, or takes it for a repeated payment                                   |
+
+- **Every difference goes to a person.** `tell` is called for each one; send a message from it. When it fails or the process stops, the next run calls it again, so the same message can come twice. `open()` gives those that wait. A person closes one with `close(id, reason)`; the reasons are `PAYOUT_CLOSINGS`. A closed one is not found again.
+- **`held` above zero:** a debit without a reference may belong to a payout whose reference the vendor has not given yet. It waits until that payout is five days old, and is told then.
+- **Tell somebody when `lastDay()` stands still,** and when `unanswered` stays high for days: the vendor is silent. Its last answers count until then.
+- **A payout is asked for during 30 days,** and longer while it is not over. One of which the vendor shows nothing, or something else, is let go when a person has closed its differences. A return that the vendor reports later than that is seen by its credit; when no money comes either, only the vendor's notice tells it.
+- **Use the account for payouts only.**
 
 - Limits, the waiting time after a changed account, the daily comparison and the screen are steps 2 to 4.
 

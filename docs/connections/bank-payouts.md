@@ -15,6 +15,8 @@ Step 1 of [bank-payouts-plan.md](bank-payouts-plan.md) (owner's yes of 30 Decemb
 
 **Limits, waiting time and the stop** (step 2, R1-D-783) are the same for every vendor: one payout, one day, one receiver. The ceilings are in the code and are zero until the owner names them. One person stops an account's payouts, two release them.
 
+**The daily comparison** (step 3, R1-D-784) puts the payouts beside the bank's own statement, which the product brings. Every debit without a payout, a second debit, another amount, a missing line or a payment that is open for too long goes to a person.
+
 A payout is paid only when Cashfree says `COMPLETED` and gives the bank's reference. "Sent to the receiver" is not paid. A paid one can still come back (`reversed`). A payout has failed only when Cashfree lists the answer as a failure. An unclear answer, or one that says "seen before", is open: a person looks.
 
 ## What to ask Cashfree
@@ -33,3 +35,4 @@ A payout is paid only when Cashfree says `COMPLETED` and gives the bank's refere
 12. What does Cashfree keep of a receiver, and for how long? There is a call that removes one; it is not built, because a removal is a deletion.
 13. A name in Devanagari is refused by its rule of letters. How is such a receiver registered?
 14. How is the name behind a UPI address checked? Without a check it is not paid here.
+15. Which text does the statement of the paying account show for a transfer: the bank's reference (`transfer_utr`), our `transfer_remarks`, or both? And how does a return look there? The daily comparison finds a payment by one of the two.
