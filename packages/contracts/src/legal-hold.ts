@@ -27,6 +27,8 @@ export const LEGAL_HOLD_RESOURCES = [
   "connectors.customer_device",
   "connectors.customer_known_key",
   "connectors.customer_factor_reset",
+  /** The record of a sign-in code, only where a product keeps it longer than 720 hours (PR-UDF-181). */
+  "connectors.customer_otp_challenge",
   "tenancy.idempotency_key",
   "notify.notification",
   /** A sent envelope of any `<schema>.outbox`, by the id of its event. */

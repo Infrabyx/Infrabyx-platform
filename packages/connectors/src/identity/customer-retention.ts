@@ -3,7 +3,9 @@
 // a challenge 24 hours after it expired, a guard row once its lockout window has ended, and a device
 // 12 months after its last use. The key of a browser that signed out in the ordinary way goes 30 days
 // later (`int.identity.customer.retention.signed_out_key_days`, #358, PR-OH-40). Each of these periods is
-// a setting. A request to reset the second factors goes 90 days after its end (#363, R1-D-659). A
+// a setting. A product that must keep the logs of its sign-ins for a year keeps the record of a code and of
+// a signed-out browser for up to 400 days (PR-UDF-181, R1-D-816): what the check of the code needed still
+// goes after 720 hours, and the browser counts as known for 30 days at most. A request to reset the second factors goes 90 days after its end (#363, R1-D-659). A
 // device the customer unbinds, and every device and reset request of a closed account, is deleted at
 // once by the IDENTITY adapter, not by this job. Sign-in events stay in the audit ledger and telemetry under their own rules. PostgreSQL enforces floors
 // below the settings (migration `connectors/0005`).
@@ -33,7 +35,7 @@ export const CUSTOMER_RETENTION_SETTINGS: Readonly<
     key: "int.identity.customer.retention.challenge_hours",
     default: 24,
     min: 1,
-    max: 720,
+    max: 9600,
   },
   guardGraceSeconds: {
     key: "int.identity.customer.retention.guard_grace_seconds",
@@ -91,6 +93,8 @@ export interface CustomerSignInRetentionOptions {
 const HOUR = 3_600_000;
 /** The owner's period (#363); `connectors/0025` refuses a shorter one. */
 const RESET_KEPT_DAYS = 90;
+/** Hours after its end that a challenge may stay whole; a longer period keeps the record alone. */
+const WHOLE_CHALLENGE_HOURS = 720;
 
 export class CustomerSignInRetention {
   private readonly batch: number;
@@ -114,6 +118,11 @@ export class CustomerSignInRetention {
       sendWindowMs: s.sendWindowSeconds * 1000,
       lockoutMs: s.lockoutSeconds * 1000,
       keysSignedOutBefore: now - s.signedOutKeyDays * 24 * HOUR,
+      keyRecordsSignedOutBefore:
+        now - Math.max(s.signedOutKeyDays, s.signedOutRecordDays) * 24 * HOUR,
+      ...(r.challengeHours > WHOLE_CHALLENGE_HOURS
+        ? { challengesClearedBefore: now - WHOLE_CHALLENGE_HOURS * HOUR }
+        : {}),
       resetsEndedBefore: now - RESET_KEPT_DAYS * 24 * HOUR,
     };
     const total: CustomerPurgeCounts = { challenges: 0, guards: 0, devices: 0, keys: 0, resets: 0 };
@@ -124,8 +133,16 @@ export class CustomerSignInRetention {
       total.devices += n.devices;
       total.keys = (total.keys ?? 0) + (n.keys ?? 0);
       total.resets = (total.resets ?? 0) + (n.resets ?? 0);
-      if (Math.max(n.challenges, n.guards, n.devices, n.keys ?? 0, n.resets ?? 0) < this.batch)
-        return total;
+      if (n.cleared) total.cleared = (total.cleared ?? 0) + n.cleared;
+      const most = Math.max(
+        n.challenges,
+        n.guards,
+        n.devices,
+        n.keys ?? 0,
+        n.resets ?? 0,
+        n.cleared ?? 0,
+      );
+      if (most < this.batch) return total;
     }
   }
 

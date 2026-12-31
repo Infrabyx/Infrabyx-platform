@@ -4744,6 +4744,16 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S, E (an LSP names a payment of another loan):** the lender looks for the UTR among the payments of that `loan_id` and refuses any other.
 - **I (one more place holds a UTR):** the LSP has it already from `LoanDisbursed`. It is not shown in full.
 
+### 3.458 The record of a sign-in for up to 400 days (`connectors` IDENTITY; PR-UDF-181; R1-D-816). Default as before
+
+- **I (a year of hashes and session tokens lies in the table):** above 720 hours the daily job takes them out and leaves the record. One line in the ledger says how many.
+- **I (a year of sign-ins shows how a person lives):** the row names the account by its id, never the number or the address. It is under RLS and goes with the account when that is erased.
+- **S, E (a browser counts as known for a year and gets the known device's part of the codes):** no. The known days stay at 30 at most and are asked for apart from the record.
+- **D (the job reads a year of rows every day):** an index holds only the rows that still have something to take out.
+- **T (somebody shortens the time to lose the record):** both settings need the security officer and a second person (R4), and the ledger has the change.
+- **R (a record is deleted while a court wants it):** the job asks the product's hold check before it deletes the record of a code. If the check fails, nothing goes.
+- **Left (#423):** signing out everywhere, removing a device and erasing an account delete records within the year. The ledger keeps its own lines.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

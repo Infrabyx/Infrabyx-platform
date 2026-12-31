@@ -107,6 +107,12 @@ export interface CustomerIdentitySettings {
   factorResetWaitHours: number;
   /** Days after an ordinary sign-out that the browser's key stays known; 0 keeps none. */
   signedOutKeyDays: number;
+  /**
+   * Days after an ordinary sign-out that the record of it stays (PR-UDF-181). It never makes the browser
+   * count as known for longer than `signedOutKeyDays`; the longer of the two decides when the row goes.
+   * 0, the default: the record goes with the known key.
+   */
+  signedOutRecordDays: number;
 }
 
 /** Setting key, default and bounds of each value (the registry in @infrabyx/config holds the same). */
@@ -203,6 +209,12 @@ export const CUSTOMER_IDENTITY_SETTINGS: Readonly<
     default: 30,
     min: 0,
     max: 30,
+  },
+  signedOutRecordDays: {
+    key: "int.identity.customer.retention.signed_out_record_days",
+    default: 0,
+    min: 0,
+    max: 400,
   },
 });
 
@@ -675,8 +687,15 @@ export interface CustomerRetentionCutoffs {
   /** The guard's send window and lockout (`int.identity.customer.otp.*`), which end a guard row. */
   sendWindowMs: number;
   lockoutMs: number;
-  /** Keys of ordinary sign-outs before this (PR-OH-40). */
+  /** Keys of ordinary sign-outs before this (PR-OH-40), and devices that such a sign-out left behind. */
   keysSignedOutBefore?: number;
+  /** The keys alone, when their record stays longer than the browser counts as known (PR-UDF-181). */
+  keyRecordsSignedOutBefore?: number;
+  /**
+   * Of challenges that expired before this, only the record stays: what the check of the code needed
+   * (hashes of the code and the login, the provider's reference) is taken out (PR-UDF-181).
+   */
+  challengesClearedBefore?: number;
   /** Requests to reset the second factors that ended before this (#363, R1-D-659). */
   resetsEndedBefore?: number;
 }
@@ -688,7 +707,12 @@ export interface CustomerPurgeCounts {
   keys?: number;
   /** Requests to reset the second factors; absent from a store without them. */
   resets?: number;
+  /** Challenges of which only the record was left (PR-UDF-181); absent when there were none. */
+  cleared?: number;
 }
+
+/** What stays of a challenge's `idpRef` in its record: what the code was for. */
+const RECORD_PARTS = ["purpose", "kind"] as const;
 
 /**
  * The keys of browsers that signed out in the ordinary way (`connectors/0024`, PR-OH-40): the
@@ -1405,11 +1429,22 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
         }
       return n;
     };
+    const challenges = take(
+      this.challenges,
+      (_k, x) => x.tenantId === tenantId && x.expiresAt < c.challengesExpiredBefore,
+    );
+    let cleared = 0;
+    for (const [k, x] of this.challenges) {
+      if (cleared === limit) break;
+      if (x.tenantId !== tenantId || x.expiresAt >= (c.challengesClearedBefore ?? 0)) continue;
+      const kept = Object.entries(x.idpRef).filter(([p]) => RECORD_PARTS.includes(p as never));
+      if (kept.length === Object.keys(x.idpRef).length) continue;
+      this.challenges.set(k, { ...x, idpRef: Object.fromEntries(kept) });
+      cleared++;
+    }
     return {
-      challenges: take(
-        this.challenges,
-        (_k, x) => x.tenantId === tenantId && x.expiresAt < c.challengesExpiredBefore,
-      ),
+      challenges,
+      ...(cleared ? { cleared } : {}),
       guards: take(this.guards, (k, g) => k.startsWith(`${tenantId}|`) && guardEnded(g, c)),
       devices: take(
         this.devices,
@@ -1420,7 +1455,9 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
       ),
       keys: take(
         this.keys,
-        (k, at) => k.startsWith(`${tenantId}|`) && at < (c.keysSignedOutBefore ?? 0),
+        (k, at) =>
+          k.startsWith(`${tenantId}|`) &&
+          at < (c.keyRecordsSignedOutBefore ?? c.keysSignedOutBefore ?? 0),
       ),
       resets: take(
         this.resets,
@@ -1433,8 +1470,8 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
 
 export interface PgCustomerAuthStoreOptions {
   /**
-   * Devices, their keys and lost-factor requests that a legal hold keeps (PR-FBX-919): the clean-up
-   * leaves them. The person is the account's id.
+   * Devices, their keys and lost-factor requests that a legal hold keeps (PR-FBX-919), and the records
+   * of codes where a product keeps them longer than 720 hours (PR-UDF-181): the clean-up leaves them. The person is the account's id.
    */
   legalHoldCheck?: LegalHoldCheck;
   kernel: MutationKernel;
@@ -2524,7 +2561,8 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     try {
       return await this.mutate(tenantId, "identity.customer.purge", async (tx) => {
         const check = this.o.legalHoldCheck;
-        // Codes and counters are the state of a lock, and no record: no hold keeps them.
+        // Counters are the state of a lock, and no record: no hold keeps them. A code is one only where
+        // a product keeps its record for longer (PR-UDF-181, #423): then a hold keeps that record.
         const free = async (
           resourceType: LegalHoldResource,
           due: (
@@ -2540,13 +2578,47 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
                   (await due(exclude, n)).map((x) => ({ id: x.id, subjectRefs: [x.user_id] })),
               )
             : null;
+        const freeChallenges =
+          c.challengesClearedBefore === undefined
+            ? null
+            : await free(
+                "connectors.customer_otp_challenge",
+                async (exclude, n) =>
+                  (
+                    await tx.query<{ id: string; user_id: string }>(
+                      `select id, regexp_replace(user_id, '^factor(-hold)?:', '') as user_id
+                         from connectors.customer_otp_challenge
+                        where expires_at < $1 and id <> all($3::text[])
+                        order by expires_at, id limit $2`,
+                      [iso(c.challengesExpiredBefore), n, exclude],
+                    )
+                  ).rows,
+              );
         const challenges = await tx.query<{ id: string }>(
           `delete from connectors.customer_otp_challenge where id in (
              select id from connectors.customer_otp_challenge where expires_at < $1
+                and ($3::text[] is null or id = any($3::text[]))
               order by expires_at, id limit $2)
            returning id`,
-          [iso(c.challengesExpiredBefore), limit],
+          [iso(c.challengesExpiredBefore), limit, freeChallenges],
         );
+        // The condition of the index of connectors/0036, word for word.
+        const cleared =
+          c.challengesClearedBefore === undefined
+            ? 0
+            : (
+                await tx.query(
+                  `update connectors.customer_otp_challenge set idp_ref = jsonb_strip_nulls(
+                     jsonb_build_object('purpose', idp_ref->'purpose', 'kind', idp_ref->'kind'))
+                    where id in (
+                      select id from connectors.customer_otp_challenge
+                       where tenant_id = $3 and expires_at < $1
+                         and (idp_ref - '{purpose,kind}'::text[]) <> '{}'::jsonb
+                       order by expires_at, id limit $2)
+                   returning 1`,
+                  [iso(c.challengesClearedBefore), limit, tenantId],
+                )
+              ).rows.length;
         const guards = await tx.query<{ id: string }>(
           `delete from connectors.customer_otp_guard where account_hash in (
              select account_hash from connectors.customer_otp_guard
@@ -2578,6 +2650,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
            returning id, user_id, jkt`,
           [iso(c.devicesUnusedSince), limit, iso(c.keysSignedOutBefore ?? 0), freeDevices],
         );
+        const keysBefore = iso(c.keyRecordsSignedOutBefore ?? c.keysSignedOutBefore ?? 0);
         const freeKeys = await free(
           "connectors.customer_known_key",
           async (exclude, n) =>
@@ -2586,7 +2659,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
                 `select user_id || '|' || jkt as id, user_id from connectors.customer_known_key
                 where signed_out_at < $1 and user_id || '|' || jkt <> all($3::text[])
                 order by signed_out_at, user_id, jkt limit $2`,
-                [iso(c.keysSignedOutBefore ?? 0), n, exclude],
+                [keysBefore, n, exclude],
               )
             ).rows,
         );
@@ -2596,7 +2669,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
                 and ($3::text[] is null or user_id || '|' || jkt = any($3::text[]))
               order by signed_out_at, user_id, jkt limit $2)
            returning user_id, jkt`,
-          [iso(c.keysSignedOutBefore ?? 0), limit, freeKeys],
+          [keysBefore, limit, freeKeys],
         );
         const freeResets = await free(
           "connectors.customer_factor_reset",
@@ -2626,7 +2699,14 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           ...keys.rows.map((x) => ["identity.customer_known_key", accountHash(x.user_id)] as const),
         ];
         // Nothing due: roll back and ledger nothing.
-        if (!all.length && !guards.rows.length) throw NOTHING_DUE;
+        if (!all.length && !guards.rows.length && !cleared) throw NOTHING_DUE;
+        if (cleared)
+          await this.o.audit.record(tx as never, {
+            action: "identity.customer.purge",
+            resourceType: "identity.customer_otp_challenge",
+            resourceId: "cleared",
+            after: { reason: "record_only", count: cleared },
+          });
         // A guard's key can be the plain hash of an address: the ledger gets their number only.
         if (guards.rows.length)
           await this.o.audit.record(tx as never, {
@@ -2649,6 +2729,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           devices: devices.rows.length,
           keys: keys.rows.length,
           resets: resets.rows.length,
+          ...(cleared ? { cleared } : {}),
         };
       });
     } catch (e) {
@@ -3669,9 +3750,10 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
     const d = (await store.listDevices(c.tid, c.sub)).find((x) => x.id === c.deviceId);
     if (!d) return;
     const { knownKeys } = store;
+    const keepsNone = this.s.signedOutKeyDays === 0 && this.s.signedOutRecordDays === 0;
     // The calling session last, so that its key is kept after the others forgot it.
     await this.endAll([...(await this.sameKey(d)), d], async (x) => {
-      if (x.id !== d.id || !knownKeys || this.s.signedOutKeyDays === 0) return this.unbind(x);
+      if (x.id !== d.id || !knownKeys || keepsNone) return this.unbind(x);
       await this.revoke(x, "sign_out");
       try {
         await knownKeys.keep(c.tid, x.id, this.now);
