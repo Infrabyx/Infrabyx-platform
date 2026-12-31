@@ -470,16 +470,16 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
       const n = await store.knownKeys.forget("tnt_a", sub);
       return n;
     };
-    const signIn = async (d = browser) => {
+    const signIn = async (d = browser, via = p) => {
       now += 61_000;
       const at = () => d.proof(t.htm, t.htu, { iat: Math.floor(now / 1000) });
-      const c = await p.startChallenge({
+      const c = await via.startChallenge({
         tenantId: "tnt_a",
         channel: "sms",
         login,
         dpopProof: at(),
       });
-      const s = await p.verifyChallenge({
+      const s = await via.verifyChallenge({
         tenantId: "tnt_a",
         challengeId: c.challengeId,
         code: mail.inbox.get(login)!,
@@ -567,6 +567,9 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     await make(year).signOutEverywhere("tnt_a", a.sub);
     const removed = await signIn();
     await make(year).revokeDevice("tnt_a", a.sub, removed.deviceId);
+    // #424 (1): the same browser signs in again, and the record of its last sign-out stays too.
+    await make(year).signOut(await signIn());
+    await p.signOutEverywhere("tnt_a", (await signIn(browser, make(year))).sub);
     expect(await kept(a.sub)).toBe(0);
     expect(await store.listDevices("tnt_a", a.sub)).toEqual([]);
     now += H;
@@ -577,7 +580,7 @@ describe("retention of customer sign-in state (owner answer #86, R1-D-23)", () =
     now += 399 * DAY;
     expect(await yearJob.purgeTenant("tnt_a")).not.toHaveProperty("locked");
     now += DAY;
-    expect(await yearJob.purgeTenant("tnt_a")).toMatchObject({ keys: 0, locked: 3 });
+    expect(await yearJob.purgeTenant("tnt_a")).toMatchObject({ keys: 0, locked: 4 });
     // A shorter record never shortens the time of the known key.
     await p.signOut(await signIn());
     now += 29 * DAY;

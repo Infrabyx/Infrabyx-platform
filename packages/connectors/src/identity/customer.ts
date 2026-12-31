@@ -799,7 +799,11 @@ export interface CustomerAuthStore {
     s: CustomerIdentitySettings,
     now: number,
   ): Promise<void>;
-  createDevice(d: DeviceRecord): Promise<void>;
+  /**
+   * A new session. The key that was kept for the same browser goes; `lockRecord` as in
+   * `CustomerKnownKeyStore.forget` (#424 (1)).
+   */
+  createDevice(d: DeviceRecord, o?: { lockRecord?: boolean }): Promise<void>;
   deviceByRefresh(tenantId: string, refreshHash: string): Promise<DeviceRecord | undefined>;
   /** Compare-and-set of the refresh hash; false if another refresh won. */
   rotateRefresh(
@@ -1400,13 +1404,15 @@ export class MemoryCustomerAuthStore implements CustomerAuthStore {
         this.challenges.set(`${tenantId}|${id}`, { ...c, consumedAt: now });
     }
   }
-  async createDevice(d: DeviceRecord) {
+  async createDevice(d: DeviceRecord, o?: { lockRecord?: boolean }) {
     const k = `${d.tenantId}|${d.userId}`;
     const claimedAt = this.unused.get(k)?.claimedAt;
     if (claimedAt !== undefined && claimedAt > d.createdAt - UNUSED_CLAIM_MS)
       throw new Error("the account is being closed");
     this.unused.delete(k);
     this.devices.set(d.id, { ...d });
+    const endedAt = this.keys.get(`${k}|${d.jkt}`);
+    if (o?.lockRecord && endedAt !== undefined) this.locked.push({ tenantId: d.tenantId, endedAt });
     this.keys.delete(`${k}|${d.jkt}`);
   }
   async deviceByRefresh(tenantId: string, refreshHash: string) {
@@ -2275,7 +2281,7 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
     });
   }
 
-  async createDevice(d: DeviceRecord) {
+  async createDevice(d: DeviceRecord, o?: { lockRecord?: boolean }) {
     await this.mutate(d.tenantId, "identity.customer.device.create", async (tx) => {
       await tx.query(
         `insert into connectors.customer_device (id, tenant_id, user_id, jkt, idp_session, refresh_hash, label, created_at, last_used_at)
@@ -2291,9 +2297,13 @@ export class PgCustomerAuthStore implements CustomerAuthStore {
           iso(d.createdAt),
         ],
       );
-      // An active device again: the kept key has done its work.
+      // An active device again: the kept key has done its work. Its record stays where the product keeps it.
+      const forget =
+        "delete from connectors.customer_known_key where tenant_id = $1 and user_id = $2 and jkt = $3";
       await tx.query(
-        "delete from connectors.customer_known_key where tenant_id = $1 and user_id = $2 and jkt = $3",
+        o?.lockRecord
+          ? `with gone as (${forget} returning tenant_id, user_id, jkt, signed_out_at as ended_at) ${LOCK_BROWSERS}`
+          : forget,
         [d.tenantId, d.userId, d.jkt],
       );
       // Only a passkey session needs the column of 0022.
@@ -3673,7 +3683,7 @@ export abstract class CustomerIdentityBase implements CustomerIdentityPort {
       ...(a.signedInWith ? { signedInWith: a.signedInWith } : {}),
     };
     try {
-      await this.base.store.createDevice(device);
+      await this.base.store.createDevice(device, this.lockRecord);
     } catch (e) {
       // Nobody will use this session: the account is closed, or the write failed.
       await this.idpEndSession(a.userId, session).catch(() => undefined);

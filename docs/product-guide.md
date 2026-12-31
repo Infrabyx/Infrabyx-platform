@@ -10945,7 +10945,7 @@ For every product with a customer sign-in: rule 8(3) of the DPDP Rules, 2025 ask
 
 - **Above 720 hours only the record stays:** the account, the channel, the browser's key, the times, the number of tries and what the code was for. The hashes, and the provider's reference, go after 720 hours. The result of `CustomerSignInRetention` then has one number more, `cleared`.
 - **The browser counts as known no longer than before:** `signed_out_key_days`, 30 at most.
-- **A record goes earlier** when the person signs in again with the same browser (its device row takes over). Up to the release with §7rd it also goes when the person signs out everywhere or removes the device, or when the account is erased.
+- **Up to the release with §7rd a record goes earlier** when the person signs in again with the same browser, signs out everywhere or removes the device, or when the account is erased.
 - **A legal hold keeps the record of a code** once you keep it above 720 hours: `legalHoldCheck` of `PgCustomerAuthStore` is asked about `connectors.customer_otp_challenge`, with the account's id. The code of an address check (`ContactVerification`) names the person as `contactPerson(id)` does. The hashes go all the same.
 - **You must, if you have a list of your own of all `LEGAL_HOLD_RESOURCES`:** add the new name.
 - **You must, if you turn it on:** say it in your privacy notice, and take a job of your own that moved these days out again.
@@ -10958,8 +10958,10 @@ For every product with a customer sign-in: rule 8(3) of the DPDP Rules, 2025 ask
 For a product with the longer time, codes above 720 hours or `signed_out_record_days` above 0:
 
 - **"Sign out everywhere" and the removal of a device** end the session and the known browser at once, as before. The record of the browser is locked.
+- **A new sign-in with the same browser** locks the record of its last sign-out; before, it replaced it.
 - **The erasure of an account** locks the records of its codes and browsers instead of deleting them. The report has one place more, `connectors.customer_sign_in_locked`, which "stays", with the number and the reason. The other places count these rows as erased: they are gone from there.
 - **`CustomerSignInRetention`** deletes a locked record when its days are over; its result then has one number more, `locked`. If you turn the longer time off again, they go with the next run.
+- **The erasure of a whole workspace** deletes the locked records with everything else, as before.
 - **You must give the adapter both settings:** build it with `readCustomerIdentitySettings`, which now reads `challenge_hours` too (`codeRecordHours`). An adapter without them deletes, as before.
 
 **To open a locked record,** for a legal hold or an authority's written order and for nothing else:
@@ -10975,7 +10977,7 @@ const { records, next } = await locked.open(ctx, {
 });
 ```
 
-- Only a person can call it; you decide who, and show it on no ordinary page. Each call is a line in the ledger.
+- Only a person can call it, one is enough; you decide who, and show it on no ordinary page. Each call is a line in the ledger.
 - A record names the account by its id. Whose id it was, only your own tables say: after the erasure, the request of the erasure still has the id.
 - A hold is asked about under the names it knows: `connectors.customer_otp_challenge` and `connectors.customer_known_key`.
 - **One sentence for your privacy notice:** "We keep the record of your sign-ins (the time, the channel and the browser's key) for up to 400 days, also after you sign out, remove a device or close your account. After such a step it is locked and used for nothing else, and then it is deleted." Put in your own number of days.

@@ -837,6 +837,27 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
     expect(await st.knownKeys.forget(t, "kc-l-1", undefined, lock)).toBe(1);
     expect(await st.knownKeys.forget(t, "kc-l-1", undefined, lock)).toBe(0);
     await st.deleteDevice(t, await out("kc-l-2", now - 10 * D), "unbound");
+    // The same browser signs in again (#424 (1)): locked with the longer time, gone without it.
+    for (const [userId, o] of [
+      ["kc-l-4", lock],
+      ["kc-l-5", undefined],
+    ] as const) {
+      expect(await st.knownKeys.keep(t, await out(userId, now - 8 * D), now - 8 * D)).toBe(true);
+      await st.createDevice(
+        {
+          id: newId("dev"),
+          tenantId: t,
+          userId,
+          jkt: JKT,
+          idpSession: "s",
+          refreshHash: sha256Hex(userId),
+          createdAt: now,
+          lastUsedAt: now,
+        },
+        o,
+      );
+      expect(await st.knownKeys.forget(t, userId)).toBe(0);
+    }
     await st.deleteDevice(t, await out("kc-l-3", now - 401 * D), "account_closed", lock);
     const locked = async () =>
       (
@@ -845,7 +866,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
           [t],
         )
       ).rows.map((r) => r.user_id);
-    expect(await locked()).toEqual(["kc-l-3", "kc-l-1", "kc-l-1"]);
+    expect(await locked()).toEqual(["kc-l-3", "kc-l-1", "kc-l-1", "kc-l-4"]);
     expect(await st.listDevices(t, "kc-l-1")).toEqual([]);
     const asked = await st.reserveSend(t, "kc-l-1", customerIdentitySettings(), now, { jkt: JKT });
     expect(asked.guard?.ipb_guard).toBe("others");
@@ -867,7 +888,7 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
       "select 1 from information_schema.role_table_grants where table_name = 'customer_sign_in_locked' and grantee = 'app_ro'",
     );
     expect(grants.rows).toEqual([]);
-    expect(await locked()).toHaveLength(3);
+    expect(await locked()).toHaveLength(4);
 
     // A person opens them for a written order, or for a hold that names them.
     let held: string[] = [];
@@ -918,8 +939,9 @@ describe("retention of customer sign-in state (connectors/0005; owner answer #86
         batch: 1,
       }).purgeTenant(t);
     expect((await job(now)).locked).toBe(1);
+    expect(await locked()).toEqual(["kc-l-1", "kc-l-1", "kc-l-4"]);
+    expect((await job(now + 392.5 * D)).locked).toBe(1); // Nobody holds kc-l-4.
     expect(await locked()).toEqual(["kc-l-1", "kc-l-1"]);
-    expect((await job(now + 392 * D)).locked).toBeUndefined();
     held = [];
     expect((await job(now + 390.5 * D)).locked).toBe(1);
     expect((await job(now + 392 * D)).locked).toBe(1);
