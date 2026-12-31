@@ -10982,3 +10982,34 @@ const { records, next } = await locked.open(ctx, {
 - A hold is asked about under the names it knows: `connectors.customer_otp_challenge` and `connectors.customer_known_key`.
 - **One sentence for your privacy notice:** "We keep the record of your sign-ins (the time, the channel and the browser's key) for up to 400 days, also after you sign out, remove a device or close your account. After such a step it is locked and used for nothing else, and then it is deleted." Put in your own number of days.
 - **You can skip it** if you do not keep the longer record.
+
+## 7re. A renewed token for the store of secrets (minor of `connectors`; PR-OH-55; R1-D-819)
+
+No migration and no setting. For Vault or OpenBao without Kubernetes:
+
+```ts
+new VaultSecrets({
+  address,
+  auth: { kind: "token-provider", token: () => readFile("/run/vault/token", "utf8") },
+});
+```
+
+- **It is asked at each call,** so a token that is renewed in its file counts at once. Spaces and line ends around it are cut off. `VaultTransit` had this already.
+- **An empty token, or a provider that throws, is `IPB-PORT-001`;** nothing is sent, and the text of your error is not passed on. Log it yourself, without the token.
+- **You can skip it** in Kubernetes: `kind: "kubernetes"` renews by itself.
+
+## 7rf. A licence that is over without an end date, and a meter that is left out (minors of `contracts`, `crypto`, `tenancy`; PR-OH-57; R1-D-819)
+
+Migration `tenancy/0067`; no table changes. For `HubLicences` (§7py). Nothing changes until the Hub sends the new field or you choose the option.
+
+- **Over, without an end:** the Hub sends a higher version with `state: "OVER"`, no modules and every meter at 0, and signs it with `signEntitlement`. `statusIn` answers `REVOKED`, `limitIn` 0 and `moduleIn` false; `forTenant` shows `over: true`. A higher version without `state` opens the licence again.
+- **Reading and taking the data out go on** after it, as after every end of a licence. `assertWritableIn` stops new writes only. Keep your own export open; no licence closes it.
+- **A meter that a newer version leaves out has no ceiling.** That is the rule of the Specification, and it stays the default. If you want 0 instead for a meter that an earlier version of the same licence named:
+
+```ts
+new HubLicences({ kernel, audit, hubKeys, leftOutMeter: "zero" });
+```
+
+In a policy of your own call `tenancy.entitlement_limit_kept('AI_CREDITS')` in place of `tenancy.entitlement_limit`. A meter that no version ever named has no ceiling in both ways.
+
+- **The products first, then the Hub.** A product with an older version refuses a message with `state`, and its inbox keeps it.
