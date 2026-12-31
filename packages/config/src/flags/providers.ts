@@ -10,6 +10,7 @@ import type {
   FlagValue,
 } from "@infrabyx/contracts/ports";
 import type { Tx } from "@infrabyx/contracts/kernel";
+import { upsertFlag } from "./flag-row.js";
 
 export class FlagProviderUnavailable extends Error {
   constructor(message = "flag provider unreachable") {
@@ -159,19 +160,6 @@ export class PgFlagProvider extends MapProvider {
   async setValueInTx(tx: Tx, key: string, value: FlagValue, actor: string): Promise<void> {
     await upsertFlag(tx, key, value, actor);
   }
-}
-
-async function upsertFlag(
-  db: Queryable,
-  key: string,
-  value: FlagValue,
-  actor: string,
-): Promise<void> {
-  await db.query(
-    `insert into config.flag_value (flag_key, value, updated_by) values ($1, $2::jsonb, $3)
-     on conflict (flag_key) do update set value = excluded.value, updated_by = excluded.updated_by, updated_at = now()`,
-    [key, JSON.stringify(value), actor],
-  );
 }
 
 /** Last-known-good snapshot store (IPB-01: snapshot ≤ 24 h). */

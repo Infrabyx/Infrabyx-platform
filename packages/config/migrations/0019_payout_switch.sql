@@ -1,7 +1,7 @@
 -- @infrabyx/config 0019: two people release `kill.payouts` (owner, 31 Dec 2026, #412; R1-D-803; IPB-02-83).
--- One person still turns it on. Every other flag is as before. For the PostgreSQL flag provider: the row goes
--- from true to anything else only in a change that an approved request carries, decided after the switch was
--- last turned on, so an old approval releases nothing twice. Expand-only.
+-- One person still turns it on. Every other flag is as before. The row goes from true to anything else only
+-- with an approved request that was made and decided after the switch was last turned on, so neither an old
+-- approval nor an old request ends a new stop. `FlagAdmin` keeps this row for every flag provider. Expand-only.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
 
@@ -15,7 +15,8 @@ create function config.flag_release_guard() returns trigger
       end if;
       if old.value = 'true'::jsonb and new.value is distinct from 'true'::jsonb and not exists (
         select 1 from tenancy.approval_request a
-         where a.action = 'flags.flag.change' and a.expired_at is null
+         where a.action = 'flags.flag.release' and a.expired_at is null
+           and a.created_at >= old.updated_at
            and (a.state = 'executed'
                 or (a.state = 'approved' and (a.delay_until is null or a.delay_until <= now())))
            and a.payload ->> 'key' = new.flag_key and a.payload -> 'value' = new.value
@@ -25,7 +26,8 @@ create function config.flag_release_guard() returns trigger
         raise exception 'flag_value: two people release %', old.flag_key using errcode = 'check_violation';
       end if;
     end if;
-    new.updated_at := now();
+    -- The moment of the change, not the start of its transaction: a release that ran in between is older.
+    new.updated_at := clock_timestamp();
     return new;
   end
   $$;

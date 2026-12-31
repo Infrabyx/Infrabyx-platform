@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
-  FLAG_CHANGE_ACTION,
+  FLAG_RELEASE_ACTION,
   FlagAdmin,
   FlagService,
+  MemoryFlagProvider,
   PgFlagProvider,
   PgSnapshotStore,
 } from "@infrabyx/config/flags";
@@ -231,6 +232,19 @@ describe("two people release kill.payouts (R1-D-803)", () => {
       product: "LD",
       approvals: gateway,
     });
+  /** As in the guide. */
+  const register = (gateway: ApprovalsEngine, admin: FlagAdmin) =>
+    gateway.register(FLAG_RELEASE_ACTION, {
+      checkerRoles: ["PLT_SECURITY_OFFICER", "PLT_RELEASE_MANAGER"],
+      peopleOnly: true,
+      autoExecute: true,
+      execute: (tx, payload) => admin.applyApproved(tx, payload as { key: string; value: boolean }),
+    });
+  const ask = async (admin: FlagAdmin, who: string) => {
+    const r = await admin.set(officer(who), "kill.payouts", false);
+    if (r.status !== "pending") throw new Error("released by one person");
+    return r.requestId;
+  };
   /** SQL that goes round `FlagAdmin`. */
   const raw = (sql: string) =>
     db.kernel
@@ -250,11 +264,7 @@ describe("two people release kill.payouts (R1-D-803)", () => {
   it("one turns it on, another approves the release, and an approval counts once", async () => {
     const gateway = approvals();
     const admin = make(gateway);
-    gateway.register(FLAG_CHANGE_ACTION, {
-      checkerRoles: ["PLT_SECURITY_OFFICER"],
-      autoExecute: true,
-      execute: (tx, payload) => admin.applyApproved(tx, payload as { key: string; value: boolean }),
-    });
+    register(gateway, admin);
     expect(await admin.set(officer(ONE), "kill.payouts", true)).toEqual({ status: "applied" });
     const off = "update config.flag_value set value = 'false' where flag_key = 'kill.payouts'";
     expect(await raw(off)).toMatch(/two people release/);
@@ -281,6 +291,72 @@ describe("two people release kill.payouts (R1-D-803)", () => {
     ).toBeNull();
     expect(await raw(off)).toMatch(/two people release/);
     expect(await on()).toBe(true);
+  });
+
+  it("a request made before a stop does not end it", async () => {
+    const gateway = approvals();
+    const admin = make(gateway);
+    register(gateway, admin);
+    await admin.set(officer(ONE), "kill.payouts", true);
+    const [first, left] = [await ask(admin, ONE), await ask(admin, ONE)];
+    await gateway.decide(officer(TWO), first, "approve");
+    expect(await on()).toBe(false);
+    const whileOff = await ask(admin, ONE);
+    await admin.set(officer(TWO), "kill.payouts", true);
+    for (const old of [left, whileOff]) {
+      await gateway.decide(officer(TWO), old, "approve").catch(() => undefined);
+      expect(await on()).toBe(true);
+    }
+    // A new request does.
+    await gateway.decide(officer(TWO), await ask(admin, ONE), "approve");
+    expect(await on()).toBe(false);
+  });
+
+  it("an approval for another flag, another value or a rejected one releases nothing", async () => {
+    const gateway = approvals();
+    const admin = make(gateway);
+    gateway.register(FLAG_RELEASE_ACTION, { checkerRoles: ["PLT_SECURITY_OFFICER"] });
+    await admin.set(officer(ONE), "kill.payouts", true);
+    const off = "update config.flag_value set value = 'false' where flag_key = 'kill.payouts'";
+    for (const [payload, how] of [
+      [{ key: "kill.payments", value: false }, "approve"],
+      [{ key: "kill.payouts", value: true }, "approve"],
+      [{ key: "kill.payouts", value: false }, "reject"],
+    ] as const) {
+      const { id } = await db.kernel.mutate(
+        officer(ONE),
+        (tx) => gateway.request(tx, { action: FLAG_RELEASE_ACTION, riskClass: "R3", payload }),
+        { action: "t.t.t" },
+      );
+      await gateway.decide(officer(TWO), id, how, "a reason for it");
+      expect(await raw(off)).toMatch(/two people release/);
+    }
+    expect(await raw("delete from config.flag_value where flag_key = 'kill.payouts'")).toMatch(
+      /permission denied/,
+    );
+    expect(await on()).toBe(true);
+  });
+
+  it("holds when the flag is kept elsewhere, as with Unleash", async () => {
+    const gateway = approvals();
+    const elsewhere = new MemoryFlagProvider();
+    const admin = new FlagAdmin({
+      kernel: db.kernel,
+      audit: db.audit,
+      writer: elsewhere,
+      product: "LD",
+      approvals: gateway,
+    });
+    register(gateway, admin);
+    const stopped = () => elsewhere.getBooleanValue("kill.payouts", false);
+    await admin.set(officer(ONE), "kill.payouts", true);
+    const old = await ask(admin, ONE);
+    await admin.set(officer(TWO), "kill.payouts", true);
+    await gateway.decide(officer(TWO), old, "approve").catch(() => undefined);
+    expect(await stopped()).toBe(true);
+    await gateway.decide(officer(TWO), await ask(admin, ONE), "approve");
+    expect(await stopped()).toBe(false);
+    expect(await on()).toBe(false);
   });
 });
 

@@ -10831,10 +10831,10 @@ await erasures.request(caller, claims, { kind: "objects", tenantId, targets, per
 
 ## 7qx. Two people release `kill.payouts`; a payout's record is kept 10 years (minors of `config`, `connectors`; R1-D-803)
 
-- **You must**, before you use payouts: run the migrations `config/0019` and `connectors/0035`, give `FlagAdmin` your approvals engine as `approvals`, and register the action:
+- **You must**, before you use payouts: run the migrations `config/0019` and `connectors/0035`, give `FlagAdmin` your approvals engine as `approvals`, and register the action of the release. It is not `FLAG_CHANGE_ACTION`: that one is for `fut.*`, and only `PLT_SECURITY_OFFICER` approves there.
 
 ```ts
-engine.register(FLAG_CHANGE_ACTION, {
+engine.register(FLAG_RELEASE_ACTION, {
   checkerRoles: ["PLT_SECURITY_OFFICER", "PLT_RELEASE_MANAGER"],
   peopleOnly: true,
   autoExecute: true,
@@ -10843,7 +10843,7 @@ engine.register(FLAG_CHANGE_ACTION, {
 ```
 
 - **Turning it on** is as before: one person, at once. **Turning it off** answers `{ status: "pending", requestId }`; it stays on until another person approves. Show that on your screen.
-- **An approval counts once.** It must be given after the switch was last turned on.
-- **With Unleash,** do not let anybody change `kill.payouts` in Unleash's own screen: only `FlagAdmin` asks the second person there.
+- **An approval counts once.** It must be asked for and given after the switch was last turned on. A request from before that does nothing any more; ask again.
+- **With Unleash,** do not let anybody change `kill.payouts` in Unleash's own screen: only `FlagAdmin` asks the second person there. It keeps the stop in `config.flag_value` too, so the rules above hold as well; a stop that somebody makes in Unleash's own screen is not known there.
 - **The other kill switches** are released by one person, as before.
 - **10 years:** an erasure of a workspace leaves the payout tables and says why. Nothing deletes from them.

@@ -4714,9 +4714,9 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 
 ### 3.454 Two people release `kill.payouts` (`config` flags; R1-D-803)
 
-- **E, T (one person lets payouts run again after a stop):** the release is a request that another person approves. `config/0019` refuses the change of the row without a request that was approved after the switch was last turned on, so an old approval, SQL of the application and a changed time of the row do not help.
+- **E, T (one person lets payouts run again after a stop):** the release is a request that another person approves. `config/0019` refuses the change of the row without a request that was made and approved after the switch was last turned on, so an old request, an old approval, a change of the row alone and a changed time do not help. `FlagAdmin` keeps that row also when the flag itself is in Unleash or a file.
 - **D (nobody can release it):** without an approvals engine it stays on. That is the safe side: no payout leaves.
-- **Left:** with Unleash or a file the flag is kept elsewhere. Who may change it in Unleash's own screen is set there. A role that owns the table can switch the trigger off, as with every guard in PostgreSQL.
+- **Left:** the guard trusts the approval tables, as that of the settings does: code of the product that writes invented approvals with SQL of its own can release it. Who may change the flag in Unleash's own screen is set there. A role that owns the table can switch the trigger off, as with every guard in PostgreSQL.
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 

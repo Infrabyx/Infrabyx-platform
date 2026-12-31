@@ -11,13 +11,15 @@ import type {
   Tx,
 } from "@infrabyx/contracts/kernel";
 
-export function fakeTx(ctx: KernelContext): Tx {
+export function fakeTx(ctx: KernelContext, query?: Tx["query"]): Tx {
   let audited = false;
   return {
     ctx,
-    query: async () => {
-      throw new Error("no database in unit tests");
-    },
+    query:
+      query ??
+      (async () => {
+        throw new Error("no database in unit tests");
+      }),
     markAudited: () => {
       audited = true;
     },
@@ -29,19 +31,20 @@ export function fakeTx(ctx: KernelContext): Tx {
 
 export class FakeKernel implements MutationKernel {
   readonly actions: string[] = [];
+  constructor(private readonly query?: Tx["query"]) {}
   async mutate<T>(
     ctx: KernelContext,
     fn: (tx: Tx) => Promise<T>,
     opts?: { action?: string },
   ): Promise<T> {
-    const tx = fakeTx(ctx);
+    const tx = fakeTx(ctx, this.query);
     const r = await fn(tx);
     if (!tx.audited) throw new Error("IPB-MOD-003: mutation without audit");
     if (opts?.action) this.actions.push(opts.action);
     return r;
   }
   async read<T>(ctx: KernelContext, fn: (tx: Tx) => Promise<T>): Promise<T> {
-    return fn(fakeTx(ctx));
+    return fn(fakeTx(ctx, this.query));
   }
 }
 
