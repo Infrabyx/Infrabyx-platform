@@ -71,6 +71,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **The owner's answers** (R1-D-798): #411, #412, #413, #418, #419, PR-LD-74 and PR-LD-75.
 - **PR-LD-73** (R1-D-800; guide §7qu; threat model 3.451): the shared chart has the kind `scanner`, ClamAV with its own network rule. **PR-OH-54** was answered with run 890.
 - **PR-LD-74** (R1-D-801; guide §7qv; threat model 3.452): a product chooses the class of its signed files, `REGULATED` or `CONFIDENTIAL`; no lock.
+- **PR-LD-75** (R1-D-802; guide §7qw; threat model 3.453; migration `tenancy/0065`): two people of the platform's staff ask and approve for deleted files whose period is over. Built off.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 

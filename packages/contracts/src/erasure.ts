@@ -56,6 +56,11 @@ export const ErasureRequestInput = z.strictObject({
     .min(1)
     .max(ERASURE_MAX_TARGETS)
     .refine((t) => new Set(t).size === t.length, "each target once"),
+  /**
+   * PR-LD-75: files that a person deleted already and whose period is over. Two people of the platform's
+   * own staff ask and approve, in place of the workspace's. For `objects` alone, and off by itself.
+   */
+  periodOver: z.literal(true).optional(),
 });
 export type ErasureRequestInput = z.infer<typeof ErasureRequestInput>;
 
@@ -115,6 +120,8 @@ export interface Erasure {
   repeated: boolean;
   /** Once closed, only a cancellation by two people opens it again (PR-UDF-172). */
   staysClosed: boolean;
+  /** Asked for and approved by the platform's staff, for files whose period is over (PR-LD-75). */
+  periodOver: boolean;
   /** 1, and one more each time that an approval grew old while the account stayed closed. */
   round: number;
   /** The first of the two people who open such an account again; it counts for 14 days. */
@@ -200,6 +207,8 @@ export interface ErasureNotice {
   /** The earliest day of the closing and of the purge. Null while nobody has approved. */
   closesAt: Date | null;
   purgesAt: Date | null;
+  /** The platform's staff asked, because the period of these deleted files is over (PR-LD-75). */
+  periodOver?: true;
 }
 
 /** What a handler is told for each step. */
@@ -213,6 +222,8 @@ export interface ErasureWork {
   plan?: readonly ErasurePlace[];
   /** Only for the `close` of a repetition, and always there: what `registerExtra` gave to the register then. */
   extra?: Readonly<Record<string, unknown>>;
+  /** These files were deleted already: `reopen` leaves them deleted (PR-LD-75). */
+  periodOver?: true;
 }
 
 /**

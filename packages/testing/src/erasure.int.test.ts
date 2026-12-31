@@ -1176,6 +1176,198 @@ describe("an account that stays closed (PR-UDF-172)", () => {
   });
 });
 
+describe("files whose period is over (PR-LD-75)", () => {
+  const OVER = "R1-D-905";
+  const way = (over: () => unknown = () => "clear"): Partial<ErasureOptions> => ({
+    periodOver: { decision: OVER, over: async () => over() as "clear" },
+  });
+  const target = async () => {
+    const t = `gone${++n}`;
+    await seed(A, t, 3);
+    return t;
+  };
+  const ask = async (by = DPO, over: object = {}) => {
+    const t = await target();
+    const e = await erasures.request(at(by), claims(by), {
+      kind: "objects",
+      tenantId: A,
+      targets: [t],
+      periodOver: true,
+      ...over,
+    });
+    return { id: e.id, tenantId: A, target: t, e };
+  };
+  const state = async (x: { id: string }) => (await erasures.get(at(OWNER), A, x.id)).state;
+  beforeEach(() => {
+    erasures = build(way());
+    decisions.push(`docs:objects:${OVER}`);
+  });
+
+  it("two of the staff ask, approve and start; the message, 72 hours and 30 days stay", async () => {
+    const x = await ask();
+    expect([x.e.periodOver, x.e.decision, x.e.checkers]).toEqual([true, OVER, 1]);
+    expect(told).toMatchObject([{ notice: "requested", erasureId: x.id, periodOver: true }]);
+    expect(await refusal(erasures.approve(at(ROOT), claims(ROOT, { amr: ["pwd"] }), x))).toBe(
+      "passkey",
+    );
+    // The workspace has checkers of its own, and they are not needed here.
+    const e = await erasures.approve(at(OFFICER), claims(OFFICER), x);
+    expect(e.opensAt!.getTime() - e.approvals[0]!.at.getTime()).toBe(72 * 3_600_000);
+    expect(await refusal(erasures.close(at(OFFICER), claims(OFFICER), x))).toBe("wait");
+    await erasures.run(job(A));
+    expect(told.map((m) => m.notice)).toEqual(["requested", "closing"]);
+    await age(x.id, 72);
+    expect(await refusal(erasures.close(at(ROOT), claims(ROOT), x))).toBe("not_a_checker");
+    await erasures.close(at(OFFICER), claims(OFFICER), x);
+    expect(await refusal(erasures.start(at(OFFICER), claims(OFFICER), x))).toBe("wait");
+    await age(x.id, 28 * 24);
+    await erasures.run(job(A));
+    await age(x.id, 2 * 24);
+    await erasures.start(at(OFFICER), claims(OFFICER), x);
+    await erasures.run(job(A));
+    const done = await erasures.get(at(OWNER), A, x.id);
+    expect([done.state, done.report!.report.decision]).toEqual(["done", OVER]);
+    expect((await files(A)).filter((f) => f.startsWith(`${x.target}-`))).toEqual([]);
+    expect((await register.read(done.report!.report.register))!.evidence).toMatchObject({
+      period_over: true,
+      asked: { by: DPO, via: "platform" },
+      approved: [{ by: OFFICER, via: "platform" }],
+    });
+  });
+
+  it("is off by itself, and asks for a decision of its own", async () => {
+    const objects = `docs:objects:${DECISION}`;
+    decisions = [objects];
+    expect(await refusal(ask())).toBe("switched_off");
+    decisions = [objects, `docs:objects:${OVER}`];
+    erasures = build();
+    expect(await refusal(ask())).toBe("switched_off");
+    expect(() => build({ periodOver: { decision: DECISION, over: async () => "clear" } })).toThrow(
+      /decision of its own/,
+    );
+    expect(() => build({ periodOver: { decision: " ", over: async () => "clear" } })).toThrow(
+      /decision of its own/,
+    );
+    expect(() => build({ periodOver: { decision: OVER } as never })).toThrow(/whose period/);
+    // It does not turn on the ordinary way, and the ordinary way keeps its rule.
+    erasures = build({ ...way(), enabled: {} });
+    expect(await refusal(asked(ADMIN, "objects"))).toBe("switched_off");
+    erasures = build(way());
+    const o = await asked(DPO, "objects");
+    expect(o.e.periodOver).toBe(false);
+    expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), o))).toBe("own_checkers_first");
+    await erasures.cancel(at(OWNER), o);
+    // Switched off in between, it stands still, and can be cancelled.
+    const x = await ask();
+    decisions = [objects];
+    expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe("switched_off");
+    expect((await erasures.cancel(at(OWNER), x)).state).toBe("cancelled");
+  });
+
+  it("nobody of the workspace takes part, nobody twice, and for files alone", async () => {
+    expect(await refusal(ask(OWNER))).toBe("staff_only");
+    expect(await refusal(ask(OFFICER))).toBe("role");
+    for (const kind of ["account", "account_list"])
+      expect(await refusal(ask(DPO, { kind }))).toMatch(/only stored files/);
+    const x = await ask(ROOT);
+    expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe("same_person");
+    expect(await refusal(erasures.approve(at(OWNER), claims(OWNER), x))).toBe("staff_only");
+    expect(await refusal(erasures.approve(at(DPO), claims(DPO), x))).toBe("role_since");
+    authors = [ROOT2];
+    expect(await refusal(erasures.approve(at(ROOT2), claims(ROOT2), x))).toBe("switch_author");
+    authors = [];
+    await erasures.approve(at(ROOT2), claims(ROOT2), x);
+    // Any owner cancels alone, as before.
+    expect((await erasures.cancel(at(OWNER), x)).state).toBe("cancelled");
+  });
+
+  it("a period that is not over, a hold and an unclear answer stop every step", async () => {
+    let over: unknown = "stop";
+    erasures = build(way(() => over));
+    expect(await refusal(ask())).toBe("retention");
+    over = undefined;
+    expect(await refusal(ask())).toBe("unknown");
+    over = "clear";
+    const x = await ask();
+    over = "stop";
+    expect(await refusal(erasures.approve(at(ROOT), claims(ROOT), x))).toBe("retention");
+    over = "clear";
+    await erasures.approve(at(ROOT), claims(ROOT), x);
+    await erasures.run(job(A));
+    await age(x.id, 72);
+    over = "stop";
+    expect(await refusal(erasures.close(at(ROOT), claims(ROOT), x))).toBe("retention");
+    over = "clear";
+    await erasures.close(at(ROOT), claims(ROOT), x);
+    await age(x.id, 28 * 24);
+    await erasures.run(job(A));
+    await age(x.id, 2 * 24);
+    answers.hold = "stop";
+    expect(await refusal(erasures.start(at(ROOT), claims(ROOT), x))).toBe("hold");
+    answers.hold = "clear";
+    await erasures.start(at(ROOT), claims(ROOT), x);
+    over = "stop";
+    await erasures.run(job(A));
+    expect(await erasures.get(at(OWNER), A, x.id)).toMatchObject({
+      state: "held",
+      heldWhy: "retention",
+    });
+    over = "clear";
+    await erasures.run(job(A));
+    expect(await state(x)).toBe("done");
+  });
+
+  it("PostgreSQL holds the same rules", async () => {
+    const x = await ask();
+    const raw = (ctx: KernelContext, action: string, sql: string, values: unknown[] = []) =>
+      kernel
+        .mutate(
+          ctx,
+          async (tx) => {
+            await tx.query(sql, values);
+            await db.audit.record(tx, { action, resourceType: "x", resourceId: "x" });
+          },
+          { action },
+        )
+        .then(
+          () => null,
+          (e: Error) => e.message,
+        );
+    const copy = (id: string, who: string, via: string, kind: string) => [
+      `insert into tenancy.erasure (id, tenant_id, kind, product, decision, targets, requested_by,
+         requested_via, checkers, wait_hours, backup_days, plan, period_over)
+       values ($1, $2, $3, 'docs', 'd', '{x}', $4, $5, 1, 72, 35, '[]', true)`,
+      [id, A, kind, who, via],
+    ];
+    const insert = (...a: [string, string, string]) =>
+      raw(
+        a[1] === "platform" ? { ...at(a[0]), tenantId: A } : at(a[0]),
+        "tenancy.erasure.request",
+        ...(copy(newId("ers"), ...a) as [string, unknown[]]),
+      );
+    expect(await insert(OWNER, "tenant", "objects")).toMatch(/erasure_period_over/);
+    expect(await insert(DPO, "platform", "account")).toMatch(/erasure_period_over/);
+    expect(
+      await raw(
+        at(CHECK),
+        "tenancy.erasure.approve",
+        `insert into tenancy.erasure_approval (erasure_id, tenant_id, person_id, via, role, proof_at)
+         values ($1, $2, $3, 'tenant', 'ORG_CHECKER', now())`,
+        [x.id, A, CHECK],
+      ),
+    ).toMatch(/platform's staff/);
+    expect(
+      await raw(
+        at(OWNER),
+        "tenancy.erasure.tell",
+        "update tenancy.erasure set period_over = false where id = $1",
+        [x.id],
+      ),
+    ).toMatch(/nothing else/);
+    await erasures.cancel(at(OWNER), x);
+  });
+});
+
 describe("PostgreSQL's own rules, for SQL that goes round the service", () => {
   const raw = (ctx: KernelContext, action: string, sql: string, values: unknown[] = []) =>
     refusal(
@@ -1526,6 +1718,7 @@ describe("a restored database", () => {
     const breaks = (step: "close" | "eraseBatch") =>
       build({
         handlers: {
+          objects: handler, // of the files whose period was over, which the register holds as well
           account: {
             ...handler,
             [step]: async (tx: Tx, w: { id: string }) => {
@@ -1577,6 +1770,47 @@ describe("a restored database", () => {
     await erasures.run(job(A));
     expect((await erasures.get(at(OWNER), A, x.id)).state).toBe("done");
     expect(await gate().settle(job)).toBe(true);
+  });
+
+  it("one whose period was over comes back as such, whether it was known or not (PR-LD-75)", async () => {
+    const OVER = "R1-D-905";
+    decisions.push(`docs:objects:${OVER}`);
+    erasures = build({ periodOver: { decision: OVER, over: async () => "clear" } });
+    for (const known of [true, false]) {
+      const target = `gone${++n}`;
+      await seed(A, target, 3);
+      if (!known) await backup();
+      const e = await erasures.request(at(DPO), claims(DPO), {
+        kind: "objects",
+        tenantId: A,
+        targets: [target],
+        periodOver: true,
+      });
+      const x = { id: e.id, tenantId: A, target };
+      await erasures.approve(at(ROOT), claims(ROOT), x);
+      await erasures.run(job(A));
+      await age(x.id, 72);
+      await erasures.close(at(ROOT), claims(ROOT), x);
+      await age(x.id, 28 * 24);
+      await erasures.run(job(A));
+      await age(x.id, 2 * 24);
+      if (known) await backup();
+      await erasures.start(at(ROOT), claims(ROOT), x);
+      await erasures.run(job(A));
+      expect(await left(x)).toEqual([]);
+      await restored();
+      expect((await left(x)).length).toBe(3);
+      await gate().mark();
+      await repeat();
+      await erasures.run(job(A));
+      expect(await gate().settle(job)).toBe(true);
+      expect(await erasures.get(at(OWNER), A, x.id)).toMatchObject({
+        state: "done",
+        periodOver: true,
+        repeated: true,
+      });
+      expect(await left(x)).toEqual([]);
+    }
   });
 
   it("PostgreSQL repeats only what the register holds, to the letter, and only after a restore", async () => {

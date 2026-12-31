@@ -4705,6 +4705,13 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (a signed file in a weaker place):** only `REGULATED` and `CONFIDENTIAL` can be chosen; both have their own key, take a tenant's own key and give no download that a browser keeps.
 - **T, R (a signed file without a lock is changed or removed):** the adapter never set a lock. Every download returns the SHA-256 of the file for the product to keep, and the signatures in it show a change. A product that must keep a file sets the period itself.
 
+### 3.453 Files whose period is over (`tenancy` erasures; PR-LD-75; R1-D-802). Off
+
+- **E, D (staff erase a workspace's files that nobody gave up):** two people of the staff, each with a hardware passkey and a role held before the request; the product's check says for every file that a person deleted it and that its period is over, in the transaction of every step and batch. Every owner is told at the request and two days before each step, and cancels alone during 72 hours and 30 days.
+- **E (turned on by a change in code alone):** the platform setting names the same decision, and that decision is for this way alone; whoever changed the setting takes no part.
+- **T (SQL that goes round the service):** PostgreSQL takes such a request only from the staff and only for files, takes no approval of the workspace's people for it, and never changes the mark. It cannot check that a period is over; whoever writes SQL as the app role still needs two people's sessions, the waits and the messages.
+- **R (a restore forgets which way it was):** the register holds the mark, and a repetition has to match it.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
