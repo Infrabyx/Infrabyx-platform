@@ -4806,6 +4806,16 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
 - **R:** both sides have a line in the ledger with the hash and the counts.
 
+### 3.465 The end of the ledger's oldest part (`audit`; PR-UDF-178; R1-D-826)
+
+- **T, R (somebody removes lines that speak against them):** a cut takes whole days from the oldest side only, never a line younger than eight years, and needs two people of the platform with a hardware passkey, a count, and 72 hours. Every step is a line of the same ledger.
+- **T (the app or a person with the app's rights deletes directly):** only `svc_ledger_cutter` can delete; nobody signs in with it. Its one function takes only the lines of a cut that has begun. The guard of the ledger checks the eight years once more for each line.
+- **T (a false cut hides a deletion):** the row of the cut is signed and holds the anchor's signed file. `verify` checks both signatures and compares them with the row of the anchor, which nobody can change. If one does not fit, the chain is broken and `LedgerChainBroken` is raised. The job checks the same before each batch, a new cut before it is asked for, and the anchors pass a false cut over. So nobody can put an honest cut on top of a false one.
+- **T (a line that a hold keeps is changed during a cut that stopped):** these lines are checked from the first one that is left up to the signed head, in `verify`, in the check with the anchor files and in the restore drill.
+- **R (a break is cut away):** the lines that would go are checked against the anchor before the request and again before the first deletion.
+- **D (evidence that a court or a client needs is gone):** any legal hold in the workspace stops it, also between two batches. The product says from which day on something must stay. No answer means that nothing goes.
+- **Left over (1):** PostgreSQL holds the eight years, the two people and the 72 hours, but it does not know the product's legal holds. Code of the product itself that runs SQL against the rules could pass a hold; `verify` then reports the break, and no later cut hides it. **(2)** A signature is checked with the key that it names, and that name must equal the one in the row of the anchor. Give the app the right to verify with your own keys only. **(3)** The owner of the database can switch every guard off. Then the signed files of the anchors, in the locked bucket, still show what was there. The restore drill has no key: it compares a cut with its anchor, and the weekly check verifies the signatures.
+
 ### 3.466 The short form of a recovery message, and the calls of a facility (`contracts`; PR-130; R1-D-828)
 
 - **I (the lender's side reaches the borrower's product):** the short forms are closed at every level, so the sacrifice, the approver, a reserve price or another party's details are refused. A test tries them on each form.

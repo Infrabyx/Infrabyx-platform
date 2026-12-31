@@ -2,7 +2,15 @@
 // database and the files are set up elsewhere, every table, the ledger's chains and the files are compared,
 // and the times are written down. Two ways: `restoreDrill` copies a running database itself; `checkRestored`
 // looks at one that your provider restored from a backup, which is the real test of the backup.
-import { laneHeadMismatch, verifyChain, type LaneHead, type LedgerEntry } from "@infrabyx/audit";
+import {
+  chainStart,
+  cutMatchesAnchor,
+  laneHeadMismatch,
+  lastCut,
+  verifyChain,
+  type LaneHead,
+  type LedgerEntry,
+} from "@infrabyx/audit";
 import type { StoragePort } from "@infrabyx/contracts/ports";
 import { sha256Hex as hash } from "@infrabyx/crypto";
 import pg from "pg";
@@ -120,11 +128,22 @@ export async function checkLedger(c: pg.ClientBase): Promise<LedgerCheck | null>
       broken: [],
       newestEntryAt: newest.rows[0]?.at?.toISOString() ?? null,
     };
+    const cuts = await c.query<{ ok: boolean }>(
+      "select to_regclass('audit.ledger_cut') is not null as ok",
+    );
     for (const t of tenants.rows) {
       let lanes: LaneHead[] = [];
+      let through: LaneHead[] = [];
       let after = "-1";
       let reason: string | undefined;
-      for (;;) {
+      // A ledger whose oldest part has ended begins at its last cut (PR-UDF-178). The drill has no key:
+      // it compares the cut with its anchor, and `AuditService.verify` checks the two signatures.
+      const cut = cuts.rows[0]?.ok ? await lastCut(c, t.id) : null;
+      if (cut) {
+        ({ lanes, through } = await chainStart(c, cut, t.id));
+        if (!cutMatchesAnchor(cut)) reason = "cut-mismatch";
+      }
+      while (!reason) {
         const page = await c.query<
           Omit<LedgerEntry, "seq" | "occurred_at"> & { seq: string; occurred_at: Date }
         >("select * from audit.ledger where tenant_id = $1 and seq > $2 order by seq limit $3", [
@@ -141,7 +160,7 @@ export async function checkLedger(c: pg.ClientBase): Promise<LedgerCheck | null>
             lane_seq: e.lane_seq === null || e.lane_seq === undefined ? null : Number(e.lane_seq),
             occurred_at: e.occurred_at.toISOString(),
           })),
-          { lanes },
+          { lanes, through },
         );
         out.entries += r.checked;
         lanes = r.lanes;
