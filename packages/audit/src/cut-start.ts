@@ -1,0 +1,157 @@
+// Where a ledger begins whose oldest part has ended (PR-UDF-178; audit/0018; R1-D-826): at the signed
+// anchor of its last cut. A cut without a good anchor is a broken chain.
+import type { Tx } from "@infrabyx/contracts/kernel";
+import type { KmsPort } from "@infrabyx/contracts/ports";
+import { canonicalize, fromBase64Url, toBytes, type SignatureRecord } from "@infrabyx/crypto";
+import { lanesRoot, type LaneHead } from "./chain.js";
+import type { AnchorFile } from "./service.js";
+
+export const LEDGER_CUT_FORMAT = "infrabyx-ledger-cut/1";
+
+/** A cut that has begun, with what `audit.anchor` holds about its anchor. */
+export interface LedgerCutStart {
+  id: string;
+  tenant_id: string;
+  decision: string;
+  keep_years: number;
+  /** `YYYY-MM-DD`, UTC. */
+  through_day: string;
+  anchor_id: string;
+  anchor_seq: number;
+  anchor_hash: string;
+  anchor_file: AnchorFile;
+  lanes: LaneHead[];
+  entries: number;
+  /** ISO 8601, UTC: the time of the youngest line that goes. */
+  last_at: string;
+  requested_by: string;
+  requested_at: string;
+  approved_by: string;
+  approved_at: string;
+  signature: SignatureRecord;
+  /** The anchor's own row, which nobody can change. */
+  anchor: { head_hash: string; signature: string; anchor_date: string };
+}
+
+/** The columns of a cut, times as text, for `LedgerCutStart` and the list. */
+export const CUT_COLUMNS = `c.id, c.tenant_id, c.decision, c.keep_years, c.through_day::text as through_day,
+  c.anchor_id, c.anchor_seq::int8::text as anchor_seq, c.anchor_hash, c.anchor_file, c.lanes,
+  c.entries::text as entries, c.last_at, c.requested_by, c.requested_at, c.approved_by, c.approved_at,
+  c.cancelled_by, c.cancelled_at, c.begun_at, c.done_at, c.signature`;
+
+const iso = (v: unknown): string | null =>
+  v === null || v === undefined ? null : new Date(v as string | Date).toISOString();
+
+/** One row of `CUT_COLUMNS` with numbers and ISO times. */
+export function toCut<T extends Record<string, unknown>>(r: T) {
+  return {
+    ...r,
+    anchor_seq: Number(r.anchor_seq),
+    entries: Number(r.entries),
+    last_at: iso(r.last_at),
+    requested_at: iso(r.requested_at),
+    approved_at: iso(r.approved_at),
+    cancelled_at: iso(r.cancelled_at),
+    begun_at: iso(r.begun_at),
+    done_at: iso(r.done_at),
+  };
+}
+
+/**
+ * The last cut that has begun in the context's workspace, or null: its ledger begins at its first line.
+ * `tenantId`: for a check of a restored database, past row-level security.
+ */
+export async function lastCut(
+  tx: Pick<Tx, "query">,
+  tenantId: string | null = null,
+): Promise<LedgerCutStart | null> {
+  const r = await tx.query<Record<string, unknown>>(
+    `select ${CUT_COLUMNS}, a.head_hash as a_hash, a.signature as a_signature, a.anchor_date::text as a_date
+       from audit.ledger_cut c join audit.anchor a on a.id = c.anchor_id and a.tenant_id = c.tenant_id
+      where c.tenant_id = coalesce($1, current_setting('app.tenant_id', true)) and c.begun_at is not null
+      order by c.anchor_seq desc limit 1`,
+    [tenantId],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  const { a_hash, a_signature, a_date, ...c } = row;
+  return {
+    ...toCut(c),
+    anchor: { head_hash: a_hash, signature: a_signature, anchor_date: a_date },
+  } as unknown as LedgerCutStart;
+}
+
+/** Every lane's head that an anchor signed; before the lanes there was one chain, lane 0. */
+export function anchorLanes(file: AnchorFile): LaneHead[] {
+  if (file.lanes) return file.lanes.map(({ lane, seq, hash }) => ({ lane, seq, hash }));
+  return file.seq > 0 ? [{ lane: 0, seq: file.seq, hash: file.head_hash }] : [];
+}
+
+/** What the signature of a cut covers. */
+export function cutBody(c: Omit<LedgerCutStart, "signature" | "anchor">): Record<string, unknown> {
+  return {
+    format: LEDGER_CUT_FORMAT,
+    id: c.id,
+    tenant_id: c.tenant_id,
+    decision: c.decision,
+    keep_years: c.keep_years,
+    through_day: c.through_day,
+    anchor_id: c.anchor_id,
+    anchor_seq: c.anchor_seq,
+    anchor_hash: c.anchor_hash,
+    lanes: c.lanes.map(({ lane, seq, hash }) => ({ lane, seq, hash })),
+    entries: c.entries,
+    last_at: c.last_at,
+    requested_by: c.requested_by,
+    requested_at: c.requested_at,
+    approved_by: c.approved_by,
+    approved_at: c.approved_at,
+  };
+}
+
+/**
+ * Whether the cut, its file and the row of the anchor say the same. Without a key it cannot tell whether
+ * the signatures are good: `cutHolds` does.
+ */
+export function cutMatchesAnchor(c: LedgerCutStart): boolean {
+  const f = c.anchor_file;
+  const lanes = anchorLanes(f);
+  const signed = f.lanes ? lanesRoot(lanes) : f.head_hash;
+  return (
+    f.tenant_id === c.tenant_id &&
+    f.anchor_date === c.through_day &&
+    f.seq === c.anchor_seq &&
+    f.head_hash === c.anchor_hash &&
+    signed === c.anchor_hash &&
+    canonicalize(lanes) === canonicalize(cutBody(c).lanes) &&
+    c.anchor.head_hash === c.anchor_hash &&
+    c.anchor.anchor_date === c.through_day &&
+    c.anchor.signature === f.signature.value
+  );
+}
+
+export async function signatureHolds(
+  kms: KmsPort,
+  signature: SignatureRecord,
+  body: unknown,
+): Promise<boolean> {
+  return (
+    signature.alg === "ecdsa-p256-sha256" &&
+    (await kms.verify(
+      signature.key_id,
+      toBytes(canonicalize(body)),
+      fromBase64Url(signature.value),
+      signature.alg,
+    ))
+  );
+}
+
+/** The anchor is good and the cut is signed as it stands. A KMS that does not answer throws. */
+export async function cutHolds(kms: KmsPort, c: LedgerCutStart): Promise<boolean> {
+  if (!cutMatchesAnchor(c)) return false;
+  const { signature, ...body } = c.anchor_file;
+  return (
+    (await signatureHolds(kms, signature, body)) &&
+    (await signatureHolds(kms, c.signature, cutBody(c)))
+  );
+}

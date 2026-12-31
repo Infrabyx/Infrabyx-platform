@@ -29,10 +29,10 @@
   "dependencies": {
     "@infrabyx/contracts": "workspace:*",
     "@infrabyx/crypto": "workspace:*",
-    "@infrabyx/config": "workspace:*"
+    "@infrabyx/config": "workspace:*",
+    "@infrabyx/tenancy": "workspace:*"
   },
   "devDependencies": {
-    "@infrabyx/tenancy": "workspace:*",
     "@types/pg": "8.23.1",
     "pg": "8.23.1"
   },

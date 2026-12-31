@@ -35,6 +35,7 @@ import {
   type CaptureEntry,
   type CaptureVerifyResult,
 } from "./capture.js";
+import { anchorLanes, cutHolds, lastCut, type LedgerCutStart } from "./cut-start.js";
 import type { PgAuditSink } from "./sink.js";
 import { BUSINESS_ID_PATTERN, inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 
@@ -169,12 +170,13 @@ export interface AuditServiceOptions {
   retentionDays?: number;
 }
 
-interface Row extends Omit<LedgerEntry, "seq" | "occurred_at" | "lane_seq"> {
+/** A row of `audit.ledger` as the driver gives it. */
+export interface LedgerRow extends Omit<LedgerEntry, "seq" | "occurred_at" | "lane_seq"> {
   seq: string | number;
   lane_seq?: string | number | null;
   occurred_at: Date;
 }
-const toEntry = (r: Row): LedgerEntry => ({
+export const toEntry = (r: LedgerRow): LedgerEntry => ({
   ...r,
   seq: Number(r.seq),
   lane: r.lane ?? null,
@@ -368,12 +370,26 @@ export class AuditService {
     return this.o.sink.record(tx, { ...entry, correctsId });
   }
 
-  /** Recompute the tenant's chain; on a break, emit LedgerChainBroken (weekly verifier job). */
+  /**
+   * The first day whose lines are all here, or null: the ledger is whole. An older line that a
+   * correction names is "older than the ledger" (PR-UDF-178).
+   */
+  async beginsAfter(ctx: KernelContext): Promise<{ day: string; at: string } | null> {
+    const cut = await this.checks.read(ctx, (tx) => lastCut(tx));
+    return cut && { day: cut.through_day, at: cut.last_at };
+  }
+
+  /**
+   * Recompute the tenant's chain; on a break, emit LedgerChainBroken (weekly verifier job). A ledger
+   * whose oldest part has ended begins at the signed anchor of its last cut; that needs the KMS.
+   */
   async verify(ctx: KernelContext): Promise<VerifyResult> {
-    const result = await this.checks.read(
+    let cut: LedgerCutStart | null = null;
+    let result = await this.checks.read(
       ctx,
       async (tx) => {
-        const r = verifyChain(await this.select(tx, {}));
+        cut = await lastCut(tx);
+        const r = verifyChain(await this.select(tx, {}), cut ? { lanes: cut.lanes } : undefined);
         if (!r.ok) return r;
         // A deleted tail leaves its lane head ahead of the entries (PR-FBX-32).
         const off = laneHeadMismatch(r.lanes, await ledgerLanes(tx));
@@ -393,6 +409,16 @@ export class AuditService {
       },
       { snapshot: true },
     );
+    const began = cut as LedgerCutStart | null;
+    if (began) {
+      if (!this.o.kms) throw new Error("the ledger has a cut: its verification needs the KMS");
+      if (!(await cutHolds(this.o.kms, began)))
+        result = {
+          ...result,
+          ok: false,
+          break: { seq: began.anchor_seq, id: began.id, reason: "cut-mismatch" },
+        };
+    }
     if (!result.ok && result.break) {
       const brk = result.break;
       await this.checks.mutate(
@@ -469,6 +495,18 @@ export class AuditService {
           (await captureLanes(tx)).map((l) => l.lane),
           date,
         );
+        // A lane whose lines all went keeps its head: the one that the cut's anchor signed.
+        const cut = await lastCut(tx);
+        if (cut && date <= cut.through_day)
+          throw new Error(`the ledger begins after ${cut.through_day}: no anchor for ${date}`);
+        for (const l of cut?.lanes ?? [])
+          if (!ledger.some((h) => h.lane === l.lane))
+            ledger.push({
+              ...l,
+              entrySeq: cut!.anchor_seq,
+              ...(cut!.anchor_file.head_entry_id ? { id: cut!.anchor_file.head_entry_id } : {}),
+            });
+        ledger.sort((a, b) => a.lane - b.lane);
         const last = [...ledger].sort((a, b) => b.entrySeq - a.entrySeq)[0];
         const body: AnchorBody = {
           format: ANCHOR_FORMAT_LANES,
@@ -554,7 +592,7 @@ export class AuditService {
     if (f.afterSeq !== undefined) add("seq > ?", f.afterSeq);
     if (f.businessId !== undefined) add("business_ids @> array[?]::text[]", f.businessId);
     const limit = f.limit ? ` limit ${Math.max(1, Math.min(10_000, Math.floor(f.limit)))}` : "";
-    const r = await tx.query<Row>(
+    const r = await tx.query<LedgerRow>(
       `select * from audit.ledger${where.length ? ` where ${where.join(" and ")}` : ""} order by seq${limit}`,
       p,
     );
@@ -585,13 +623,26 @@ export function verifyAnchorFile(file: AnchorFile, publicKeySpkiDer: Uint8Array)
   return verifyRecord(signature, canonicalize(body), publicKeySpkiDer);
 }
 
-/** A tenant verifies its exported ledger slice up to a signed anchor. */
+/**
+ * A tenant verifies its exported ledger slice up to a signed anchor. `from`: the anchor of the last cut,
+ * when the oldest part of the ledger has ended (PR-UDF-178): the chain begins there. When that anchor was
+ * signed with an older key, give its public key as `fromPublicKey`.
+ */
 export function verifyAgainstAnchor(
   entries: readonly LedgerEntry[],
   file: AnchorFile,
   publicKeySpkiDer: Uint8Array,
+  from?: AnchorFile,
+  fromPublicKey: Uint8Array = publicKeySpkiDer,
 ): VerifyResult & { signatureValid: boolean } {
-  const signatureValid = verifyAnchorFile(file, publicKeySpkiDer);
+  const signatureValid =
+    verifyAnchorFile(file, publicKeySpkiDer) &&
+    (!from ||
+      (verifyAnchorFile(from, fromPublicKey) &&
+        from.tenant_id === file.tenant_id &&
+        from.anchor_date <= file.anchor_date &&
+        (!from.lanes || lanesRoot(from.lanes) === from.head_hash)));
+  const start = from ? { lanes: anchorLanes(from) } : undefined;
   if (file.format === ANCHOR_FORMAT_LANES) {
     const heads = file.lanes ?? [];
     const upTo = new Map(heads.map((l) => [l.lane, l.seq]));
@@ -600,6 +651,7 @@ export function verifyAgainstAnchor(
         const { lane, pos } = lanePosition(e);
         return pos <= (upTo.get(lane) ?? 0);
       }),
+      start,
     );
     const off = r.ok
       ? (laneHeadMismatch(r.lanes, heads) ??
@@ -620,10 +672,13 @@ export function verifyAgainstAnchor(
       };
     return { ...r, signatureValid };
   }
-  const r = verifyChain(entries.filter((e) => e.seq <= file.seq));
+  const r = verifyChain(
+    entries.filter((e) => e.seq <= file.seq),
+    start,
+  );
   if (
     r.ok &&
-    (r.head.seq !== file.seq ||
+    ((r.checked ? r.head.seq : (from?.seq ?? 0)) !== file.seq ||
       (r.lanes.find((l) => l.lane === 0)?.hash ?? GENESIS_HASH) !== file.head_hash)
   ) {
     return {

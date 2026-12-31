@@ -2265,7 +2265,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     ],
     "mc": "R4",
     "source": "R1-D-806; IPB-02-24, IPB-02-80",
-    "note": "product:what:days:decision, such as udofin:messages:1095:UDF-D-900; what is messages or outbox; empty: nothing is cleaned up"
+    "note": "product:what:days:decision, such as udofin:messages:1095:UDF-D-900; what is messages or outbox; for the oldest part of the audit ledger product:ledger:years:decision, such as udofin:ledger:8:UDF-D-901; empty: nothing is cleaned up"
   },
   {
     "key": "connectors.intake.decisions",

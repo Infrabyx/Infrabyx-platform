@@ -96,6 +96,9 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   "tenancy.workspace_closed",
   "tenancy.erasure_count",
   "tenancy.erasure_rows",
+  // The end of the ledger's oldest part (audit/0018; R1-D-826): lines that are older than eight years, only
+  // of the transaction's own tenant, in a cut that two people decided and that has begun.
+  "audit.ledger_cut_rows",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 

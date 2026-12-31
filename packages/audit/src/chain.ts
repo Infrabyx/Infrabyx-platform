@@ -84,7 +84,9 @@ export interface ChainBreak {
   id: string;
   lane?: number;
   laneSeq?: number;
-  reason: "hash-mismatch" | "prev-hash-mismatch" | "sequence-gap" | "head-mismatch";
+  /** `cut-mismatch`: the chain begins at a cut of its oldest part, and that cut has no good anchor. */
+  reason:
+    "hash-mismatch" | "prev-hash-mismatch" | "sequence-gap" | "head-mismatch" | "cut-mismatch";
 }
 
 /** A lane's last entry: its position in the lane and its hash (genesis: 0 and 64 zeros). */

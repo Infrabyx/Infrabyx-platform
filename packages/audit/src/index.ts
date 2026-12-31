@@ -5,6 +5,8 @@ export * from "./chain.js";
 export * from "./sink.js";
 export * from "./service.js";
 export * from "./sweep.js";
+export { anchorLanes, cutMatchesAnchor, lastCut, type LedgerCutStart } from "./cut-start.js";
+export * from "./ledger-cut.js";
 export * from "./capture.js";
 export * from "./security-events.js";
 export * from "./retrieval-host.js";

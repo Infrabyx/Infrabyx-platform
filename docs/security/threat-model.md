@@ -4800,6 +4800,15 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
 - **R:** both sides have a line in the ledger with the hash and the counts.
 
+### 3.465 The end of the ledger's oldest part (`audit`; PR-UDF-178; R1-D-826)
+
+- **T, R (somebody removes lines that speak against them):** a cut takes whole days from the oldest side only, never a line younger than eight years, and needs two people of the platform with a hardware passkey, a count, and 72 hours. Every step is a line of the same ledger.
+- **T (the app or a person with the app's rights deletes directly):** only `svc_ledger_cutter` can delete; nobody signs in with it. Its one function takes only the lines of a cut that has begun. The guard of the ledger checks the eight years once more for each line.
+- **T (a false cut hides a deletion):** the row of the cut is signed and holds the anchor's signed file. `verify` checks both signatures and compares them with the row of the anchor, which nobody can change. If one does not fit, the chain is broken and `LedgerChainBroken` is raised.
+- **R (a break is cut away):** the lines that would go are checked against the anchor before the request and again before the first deletion.
+- **D (evidence that a court or a client needs is gone):** any legal hold in the workspace stops it, also between two batches. The product says from which day on something must stay. No answer means that nothing goes.
+- **Left over:** the owner of the database can switch every guard off. Then the signed files of the anchors, in the locked bucket, still show what was there. The restore drill has no key: it compares a cut with its anchor, and the weekly check verifies the signatures.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
