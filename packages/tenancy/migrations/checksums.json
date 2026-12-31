@@ -61,5 +61,6 @@
   "0061_outbox_waiting.sql": "4006dcb840d814908abd4a09c1456cdbe221bced00e26eea4d561accc2d80605",
   "0062_hub_licence.sql": "6385bf5d34e9a3aca0a5f8ab7ed0fdac89830097731455952aa550b735dc6346",
   "0063_erasure_stays_closed.sql": "5a958ee2d81da415cdf45b215b77946a748641143a7707f2a6f81e690e32ccfd",
-  "0064_licence_withdrawal_day.sql": "94b10faafbbc77f6d0066088aa87044d8280f242077557f34bdb909e2ed6bbf3"
+  "0064_licence_withdrawal_day.sql": "94b10faafbbc77f6d0066088aa87044d8280f242077557f34bdb909e2ed6bbf3",
+  "0065_erasure_period_over.sql": "c666baf29950361eef7441116387f4c5cf279f4c76df78c17a039f384b1a2cfd"
 }

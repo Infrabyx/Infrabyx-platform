@@ -10804,3 +10804,27 @@ new FakeEsign({ storage, signedFileClass: "CONFIDENTIAL" }); // in your tests
 - **No lock.** The adapter sets no lock and no period. If your bucket has a default period of its own, that one counts.
 - **Files that are there already stay where they are.** Your storage adapter must have the bucket of the class you choose.
 - **`DocumentIssuer` (§7fl) is not affected:** it keeps an issued document in `REGULATED` for the period you name.
+
+## 7qw. Files whose period is over (minors of `contracts`, `tenancy`; PR-LD-75; R1-D-802). Off: do not turn it on before the owner's yes
+
+Migration `tenancy/0065`. **There is nothing to do now but run the migration.** Read §7nf and §7ni first.
+
+```ts
+new Erasures({
+  // … as in §7nf and §7ni
+  periodOver: {
+    decision: "…", // the owner's decision for this way alone
+    over: async (tx, w) => ((await allDeletedAndOver(tx, w.targets)) ? "clear" : "stop"),
+  },
+});
+await erasures.request(caller, claims, { kind: "objects", tenantId, targets, periodOver: true });
+```
+
+- **What it is for:** files that a person of the workspace deleted already and whose period is over. Two people of your own staff do it, so the owner of the workspace need not approve each one.
+- **Who:** `PLT_SUPER_ADMIN` or `PLT_DPO` asks. Another person, `PLT_SUPER_ADMIN` or `PLT_SECURITY_OFFICER`, approves, closes and starts. Each step needs the hardware passkey. Nobody of the workspace takes part (`staff_only`), and who changed the setting does not either.
+- **What stays as it is:** the message to the owner at the request and two days before each step, 72 hours, 30 days, your three checks, the register and the report. Any owner cancels alone until the start. The message has `periodOver: true`, so you can say why your staff asked.
+- **`over` answers `clear` only when both are true for every file:** a person deleted it, and its period is over. A file that is gone already counts as over. It is asked at every step and before every batch; anything but `clear` stops it.
+- **Where your product takes a deletion back or makes a period longer, take `lockErasures(tx)` first in the same transaction,** as for a legal hold. Otherwise a batch can pass it and the file is gone.
+- **After a restore, `close` puts your mark of the deletion back.** A backup can be older than the day on which the person deleted the file. Without the mark `over` answers no, and the repeated erasure stays held.
+- **`reopen` leaves the files deleted.** After a cancellation or a lapse they are what they were before: deleted by their person. `ErasureWork.periodOver` tells your handler.
+- **To turn it on, later:** the owner's yes for your product, `periodOver` in your code, and `<product>:objects:<decision>` in `trust.erasure.decisions`. The decision is another one than that of `enabled.objects`; the same one is refused when `Erasures` is made.

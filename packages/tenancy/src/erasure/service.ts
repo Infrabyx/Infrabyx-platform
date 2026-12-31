@@ -13,6 +13,8 @@
 // With the option `staysClosed` (PR-UDF-172) a closed account never opens again by the passing of time:
 // the product gives the first day of the purge, an open check moves it to a later one, an approval that
 // has grown old is asked for again, and two people cancel. The rules are in tenancy/0063 too.
+// With the option `periodOver` (PR-LD-75) two people of the platform's staff ask and approve for files that
+// were deleted already and whose period is over. All else is as above, and any owner still cancels.
 // What is refused is in the ledger too. Off unless the platform setting and the product's own option both name the same decision.
 import {
   ERASURE_CLOSED_DAYS,
@@ -24,6 +26,7 @@ import {
   ERASURE_RULES,
   ErasureRequestInput,
   type Erasure,
+  type ErasureCheck,
   type ErasureChecks,
   type ErasureEndState,
   type ErasureHandler,
@@ -109,6 +112,21 @@ export interface ErasureOptions {
      */
     firstDay(tx: Tx, w: ErasureWork): Promise<Date | null>;
   };
+  /**
+   * For files whose period is over (PR-LD-75). Left out: nobody can ask in this way.
+   */
+  periodOver?: {
+    /** The owner's decision for this way alone; the platform setting names it too, for `objects`. */
+    decision: string;
+    /**
+     * `clear` only when a person of the workspace deleted every target already and the period of each is
+     * over. What is gone already counts as over. Asked at every step and before every batch, also when
+     * an erasure is repeated after a restore: a backup can be older than the deletion, so the `close` of
+     * a repetition puts the product's mark of the deletion back. Whatever takes a deletion back or makes
+     * a period longer takes `lockErasures(tx)` first, or a batch can pass it.
+     */
+    over: ErasureCheck;
+  };
   now?: () => number;
 }
 
@@ -145,6 +163,7 @@ interface Row {
   report: SignedErasureReport | null;
   repeated: boolean;
   stays_closed: boolean;
+  period_over: boolean;
   round: number;
   round_at: Date | null;
   renewed_at: Date | null;
@@ -212,6 +231,14 @@ const refuse = (
   refusal: string,
 ) => new IpbError(code, { detail, meta: { refusal } });
 
+const switchedOff = () => refuse("IPB-SEC-005", "this erasure is switched off", "switched_off");
+const staffOnly = () =>
+  refuse(
+    "IPB-SEC-005",
+    "two people of the platform's staff ask and approve because a period is over",
+    "staff_only",
+  );
+
 /**
  * The lock that placing a legal hold and erasing a batch share: take it in the transaction that places
  * the hold, before the hold is written. It ends with the transaction.
@@ -272,6 +299,7 @@ const view = (r: Row, approvals: readonly Approval[]): Erasure => ({
   report: r.report,
   repeated: r.repeated,
   staysClosed: r.stays_closed,
+  periodOver: r.period_over,
   round: r.round,
   cancelAsked: r.cancel_at ? { by: r.cancel_by!, at: new Date(r.cancel_at) } : null,
 });
@@ -298,6 +326,13 @@ export class Erasures {
       if (typeof o.checks?.[k] !== "function") throw new TypeError(`the check ${k} is missing`);
     if (o.staysClosed && typeof o.staysClosed.firstDay !== "function")
       throw new TypeError("staysClosed: the product gives the first day");
+    if (o.periodOver) {
+      const { decision, over } = o.periodOver;
+      if (typeof over !== "function")
+        throw new TypeError("periodOver: the product says whose period is over");
+      if (typeof decision !== "string" || !decision.trim() || decision === o.enabled.objects)
+        throw new TypeError("periodOver: it needs a decision of its own");
+    }
     if (typeof o.notify !== "function") throw new TypeError("the people concerned have to be told");
   }
 
@@ -383,7 +418,10 @@ export class Erasures {
       throw new RangeError("a workspace is asked for by its own id alone");
     if (i.kind === "account" && i.targets.length !== 1)
       throw new RangeError("one account is asked for at a time");
-    const decision = await this.on(i.kind);
+    const periodOver = i.periodOver === true;
+    if (periodOver && i.kind !== "objects")
+      throw new RangeError("only stored files are asked for because their period is over");
+    const decision = await this.on(i.kind, { periodOver });
     const handler = this.handler(i.kind);
     await this.o.register.assertQuiet();
     const me = await this.listed(ctx);
@@ -394,10 +432,17 @@ export class Erasures {
       new Date(this.now()),
     );
     if (!role) throw refuse("IPB-SEC-005", "you may not ask for this erasure", "role");
+    if (periodOver && via !== "platform") throw staffOnly();
     const id = newId("ers");
     const rule = ERASURE_RULES[i.kind];
     const wait = rule.waitFixed ? rule.waitHours : Math.max(rule.waitHours, this.o.waitHours ?? 0);
-    const work: ErasureWork = { id, tenantId: i.tenantId, targets: i.targets, cutoff: null };
+    const work: ErasureWork = {
+      id,
+      tenantId: i.tenantId,
+      targets: i.targets,
+      cutoff: null,
+      ...(periodOver ? { periodOver } : {}),
+    };
     const made = await this.kernel.mutate(
       ctx,
       async (tx) => {
@@ -413,8 +458,8 @@ export class Erasures {
           await tx.query<Row>(
             `insert into tenancy.erasure
                (id, tenant_id, kind, product, decision, targets, requested_by, requested_subject,
-                requested_via, checkers, wait_hours, backup_days, plan, stays_closed)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14) returning *`,
+                requested_via, checkers, wait_hours, backup_days, plan, stays_closed, period_over)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15) returning *`,
             [
               id,
               i.tenantId,
@@ -430,6 +475,7 @@ export class Erasures {
               this.o.backupDays,
               JSON.stringify(plan),
               i.kind === "account" && !!this.o.staysClosed,
+              periodOver,
             ],
           )
         ).rows[0]!;
@@ -439,6 +485,7 @@ export class Erasures {
           targets: i.targets.length,
           role: role.role,
           places: plan.map(({ place, does, count }) => ({ place, does, count })),
+          ...(periodOver ? { period_over: true } : {}),
         });
         return row;
       },
@@ -465,6 +512,7 @@ export class Erasures {
     const before = await this.peek(ctx, at.id);
     await this.still(before);
     const via = viaOf(ctx);
+    if (before.row.period_over && via !== "platform") throw staffOnly();
     const me = await this.listed(ctx);
     const authors = await this.notAuthor(me);
     const asker: PersonRef = { id: before.row.requested_by, subject: before.row.requested_subject };
@@ -494,7 +542,7 @@ export class Erasures {
         if (+roundAt(row) + ERASURE_LAPSE_DAYS * DAY <= this.now())
           throw new ConflictError("the request has lapsed");
         await this.clear(tx, row.kind, this.work(row));
-        if (via === "platform") {
+        if (via === "platform" && !row.period_over) {
           const free = await this.platformPlaces(ctx, tx, row, asker, authors);
           if (approvals.filter((a) => a.via === "platform").length >= free)
             throw refuse(
@@ -854,7 +902,7 @@ export class Erasures {
     const now = this.now();
     if (now < +r.purge_at! - ERASURE_MOVE_DAYS * DAY) return "waiting";
     // Switched off: it stays as it is. A later decision of the owner counts from the next round on.
-    const decision = await this.on(r.kind).catch(() => null);
+    const decision = await this.on(r.kind, { periodOver: false }).catch(() => null);
     if (decision === null) return "waiting";
     const later = await this.kernel.read(ctx, async (tx) => {
       const day = await this.firstDay(tx, r, new Date(r.closed_at!));
@@ -983,7 +1031,7 @@ export class Erasures {
   }
 
   private switchedOn(r: Row): Promise<boolean> {
-    return this.on(r.kind, r.decision).then(
+    return this.stillOn(r).then(
       () => true,
       () => false,
     );
@@ -1212,6 +1260,7 @@ export class Erasures {
       backup_days: number;
       plan: ErasurePlace[];
       stays_closed?: boolean;
+      period_over?: boolean;
       round?: number;
       round_at?: string | null;
       renewed_at?: string | null;
@@ -1272,9 +1321,9 @@ export class Erasures {
                (id, opens_at, told_request_at, told_close_at, told_purge_at, closed_at, closed_by, purge_at,
                 started_by, register_no, cutoff, stays_closed, round, round_at, renewed_at, started_at, repeated, tenant_id, kind, product, decision,
                 targets, requested_by, requested_subject, requested_via, requested_at, checkers, wait_hours,
-                backup_days, plan)
+                backup_days, plan, period_over)
              values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, clock_timestamp(), true,
-                $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::jsonb)`,
+                $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28::jsonb, $29)`,
             [
               ...values,
               e.tenant_id,
@@ -1290,6 +1339,7 @@ export class Erasures {
               ev.wait_hours,
               ev.backup_days,
               JSON.stringify(ev.plan),
+              ev.period_over ?? false,
             ],
           );
         for (const a of ev.approved)
@@ -1312,6 +1362,7 @@ export class Erasures {
           cutoff: new Date(e.cutoff!),
           plan: ev.plan,
           extra: e.extra ?? {},
+          ...(ev.period_over ? { periodOver: true as const } : {}),
         });
         return note("repeated");
       },
@@ -1398,24 +1449,31 @@ export class Erasures {
     return h;
   }
 
-  /** Both switches, read now. `decision`: the one an open erasure was asked for under. */
-  private async on(kind: ErasureKind, decision?: string): Promise<string> {
+  /** Both switches, read now. A period that is over has a decision of its own. */
+  private async on(kind: ErasureKind, way: { periodOver: boolean }): Promise<string> {
     if (!ERASURE_KINDS.includes(kind)) throw new RangeError("no kind of erasure");
     const d = erasureDecision(
       await this.o.switch.decisions(),
       this.o.product,
-      this.o.enabled,
+      way.periodOver
+        ? this.o.periodOver
+          ? { [kind]: this.o.periodOver.decision }
+          : {}
+        : this.o.enabled,
       kind,
     );
-    if (d === null || (decision !== undefined && d !== decision))
-      throw refuse("IPB-SEC-005", "this erasure is switched off", "switched_off");
+    if (d === null) throw switchedOff();
     return d;
+  }
+  /** Still under the decision that an open erasure was asked for under. */
+  private async stillOn(r: Row): Promise<void> {
+    if ((await this.on(r.kind, { periodOver: r.period_over })) !== r.decision) throw switchedOff();
   }
 
   private async still(e: { row: Row }): Promise<void> {
     if (e.row.ended_at) throw new ConflictError("the erasure has ended");
     if (e.row.product !== this.o.product) throw new NotFoundError("the erasure");
-    await this.on(e.row.kind, e.row.decision);
+    await this.stillOn(e.row);
     await this.o.register.assertQuiet();
   }
 
@@ -1456,17 +1514,25 @@ export class Erasures {
       targets: r.targets,
       cutoff: date(r.cutoff),
       plan: r.plan,
+      ...(r.period_over ? { periodOver: true as const } : {}),
     };
   }
 
   private async obstacle(tx: Tx, kind: ErasureKind, w: ErasureWork): Promise<ErasureStop | null> {
-    for (const [check, why] of [
-      ["hold", "hold"],
-      ["openRequest", "open_request"],
-      ["retention", "retention"],
-    ] as const) {
+    const { checks, periodOver } = this.o;
+    // Each through its object: a product may write its checks as a class.
+    const all: Array<[ErasureCheck, ErasureStop]> = [
+      [(t, x) => checks.hold(t, x), "hold"],
+      [(t, x) => checks.openRequest(t, x), "open_request"],
+      [(t, x) => checks.retention(t, x), "retention"],
+    ];
+    if (w.periodOver) {
+      if (!periodOver) return "switched_off";
+      all.push([(t, x) => periodOver.over(t, x), "retention"]);
+    }
+    for (const [check, why] of all) {
       // A check that fails may have broken the transaction, so its error goes up and nothing is erased.
-      const a: unknown = await this.o.checks[check](tx, { ...w, kind });
+      const a: unknown = await check(tx, { ...w, kind });
       if (a === "stop") return why;
       if (a !== "clear") return "unknown";
     }
@@ -1579,6 +1645,7 @@ export class Erasures {
             renewed_at: time(row.renewed_at),
           }
         : {}),
+      ...(row.period_over ? { period_over: true } : {}),
     };
   }
 
@@ -1657,6 +1724,7 @@ export class Erasures {
       closesAt: closes,
       purgesAt:
         (r.purge_at && purgeFrom(r)) ?? (closes && new Date(+closes + ERASURE_CLOSED_DAYS * DAY)),
+      ...(r.period_over ? { periodOver: true as const } : {}),
     };
   }
 
