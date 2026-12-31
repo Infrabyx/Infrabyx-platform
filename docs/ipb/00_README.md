@@ -110,6 +110,7 @@ A minor version, authorised by the owner's answers of 31 December 2026.
 | PR-115 | IPB-01 IPB-01-28; IPB-02 §02.4.3.1 | The lock is for what has to be kept, not for every file of the class REGULATED |
 | PR-118 | IPB-10 §10.4.9.2, Outbox | Sent envelopes are deleted by a ledgered clean-up and not archived |
 | PR-119 | IPB-02 IPB-02-52 | How the oldest whole days of the audit ledger may end |
+| PR-121 | IPB-10 §10.4.9.2, Event log | The event log is deleted after its window and not archived |
 
 ### v1.2 (29 December 2026)
 

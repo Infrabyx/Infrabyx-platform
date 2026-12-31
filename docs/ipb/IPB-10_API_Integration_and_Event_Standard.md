@@ -316,7 +316,7 @@ Alignment with Ecosystem Spec §3: the envelope attributes and the `in.infrabyx.
 |---|---|---|---|
 | Outbox | `<module>.outbox` | `id`, `type`, `envelope jsonb`, `created_at`, `published_at`, `attempts` | Written in the mutation transaction; dispatcher publishes in `id` order per aggregate; rows retained for the replay window, and for one year and 30 days at least, then deleted by a ledgered clean-up; a row under a legal hold stays; the signed copy of a regulated message is kept as long as the record that it proves; a product that has to keep an event writes it to its own records *(v1.3, PR-118)* |
 | Inbox | `<module>.inbox` | `consumer`, `event_id`, `processed_at` | Unique (`consumer`, `event_id`); consumer processes inside a transaction that inserts the inbox row |
-| Event log | `events.log` (read model) | all published envelopes, indexed by `tenantid`, `type`, `time`, `id` | Serves `GET /v1/events` and webhook replay; retention = replay window (30/90 days), then archived |
+| Event log | `events.log` (read model) | all published envelopes, indexed by `tenantid`, `type`, `time`, `id` | Serves `GET /v1/events` and webhook replay; retention = replay window (30/90 days), then deleted by a ledgered clean-up, never archived to STORAGE; a row under a legal hold stays *(v1.3, PR-121)* |
 | Replay | `POST /v1/events/replay` / `POST /v1/webhooks/endpoints/{id}/replay` | range or IDs | Re-delivers from `events.log` with `replayed: true` extension; rate-limited |
 
 Catch-up cursor is the event `id` (ULID, time-ordered). Consumers that need strict per-aggregate ordering use `sequence` and buffer gaps for ≤ 60 s before requesting catch-up.
