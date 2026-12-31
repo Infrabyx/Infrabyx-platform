@@ -73,6 +73,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-LD-74** (R1-D-801; guide §7qv; threat model 3.452): a product chooses the class of its signed files, `REGULATED` or `CONFIDENTIAL`; no lock.
 - **PR-LD-75** (R1-D-802; guide §7qw; threat model 3.453; migration `tenancy/0065`): two people of the platform's staff ask and approve for deleted files whose period is over. Built off.
 - **Payout answers** (R1-D-803; guide §7qx; threat model 3.454; migrations `config/0019`, `connectors/0035`): two people release `kill.payouts`; a payout's record is kept 10 years. Ceilings stay zero.
+- **The spec points** (R1-D-805; PR-114 to PR-117): one proposal with old and new words, `docs/phases/R1-spec-points-proposal.md`. Text only; the first three points wait for the owner's yes. The name of the sample is approved (R1-D-811).
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
