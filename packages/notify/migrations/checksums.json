@@ -14,5 +14,5 @@
   "0013_mailbox.sql": "251ef33ac004357eea61e91e21597eeda03751e360b3ad58f041977a4dd95dad",
   "0014_workspace_erasure.sql": "c2ba88c4664cd280ba51e6d8a945b0a088f35073bf5f3ebcf7f6f058c1c4e78f",
   "0015_template_review_and_registration.sql": "56bcbac53cb48d1252bc97f3125bedfd3bbb4e9c6e2427c771b51fe9df0a947c",
-  "0016_waiting_secret.sql": "ce8161363940a77cdbfba8311120f8ca3a591a7a56ce1477c09a177afb641961"
+  "0016_waiting_letter.sql": "ce8161363940a77cdbfba8311120f8ca3a591a7a56ce1477c09a177afb641961"
 }
