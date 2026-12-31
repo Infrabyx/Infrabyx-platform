@@ -9,9 +9,11 @@
 // written under; the write fails closed (a reference that cannot be used fails the download).
 // PR-UDF-086 (R1-D-287): an optional `returnUrl` on `createEnvelope`'s signer, `aadhaarEsign` and
 // `dscSign`, where the ESP's hosted signing page sends the signer back to (`returnUrlProblem`).
+// PR-LD-74 (R1-D-801): the product chooses the STORAGE class of its signed files (`SignedFileClass`).
 import { z } from "zod";
 import type { Port, PortCall, WebhookRequestMeta } from "./common.js";
 import { classed, recipient } from "./payload-class.js";
+import type { BucketClass } from "./storage.js";
 
 const internal = <T extends z.ZodType>(s: T): T => classed(s, "INTERNAL");
 
@@ -242,8 +244,8 @@ export interface SignedEnvelopeDocument {
 /**
  * Options of `downloadSigned` and `downloadSignedDocuments` (Udofin PR-UDF-074, R1-D-260).
  * `keyRef` names one of the document's tenant's STORAGE keys (PR-UDF-058: a reference such as
- * `lender:lnd_01…`, never a key id) for the signed file, which is written to `REGULATED` under it
- * as `storage.put(key, pdf, { bucketClass: "REGULATED", keyRef })`. Fail closed: a reference the
+ * `lender:lnd_01…`, never a key id) for the signed file, which is written under it to the class of
+ * the product's signed files (`SignedFileClass`), as `storage.put(key, pdf, { bucketClass, keyRef })`. Fail closed: a reference the
  * STORAGE adapter refuses (`key_ref_invalid`, `key_ref_unknown`, `key_ref_prefix_conflict`, …) or a
  * key that cannot be used (`IPB-KMS-001` `storage_key_unavailable`) fails the download with that
  * STORAGE error, nothing is written, and the file is never written under the class key instead. A
@@ -253,6 +255,26 @@ export interface SignedEnvelopeDocument {
  */
 export interface EsignDownloadOptions {
   keyRef?: string;
+}
+
+/**
+ * The STORAGE classes a product may keep its signed files and their certificates in (LawDocs
+ * PR-LD-74, R1-D-801): the adapters' option `signedFileClass`, `REGULATED` when it is not given.
+ * Both take a named key. An adapter never sets a lock or a period on the file; whoever must keep it
+ * does that with STORAGE.
+ */
+export const SIGNED_FILE_CLASSES = [
+  "REGULATED",
+  "CONFIDENTIAL",
+] as const satisfies readonly BucketClass[];
+export type SignedFileClass = (typeof SIGNED_FILE_CLASSES)[number];
+
+/** The class an adapter was given, or `REGULATED`; anything else throws when the adapter is made. */
+export function signedFileClass(given: unknown): SignedFileClass {
+  if (given === undefined) return "REGULATED";
+  const cls = SIGNED_FILE_CLASSES.find((c) => c === given);
+  if (!cls) throw new Error(`signedFileClass must be one of ${SIGNED_FILE_CLASSES.join(", ")}`);
+  return cls;
 }
 
 export interface EsignPort extends Port {

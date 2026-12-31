@@ -10790,3 +10790,17 @@ No package and no migration: this is the chart `infra/helm/infrabyx-app` 0.2.0. 
 Then give the adapter of §7bl its address, `<release>-scanner`, port 3310, and let the pods that ask reach it in their own `egressTo`. **`int.av.clamav.enabled` stays off until you turn it on.** Watch `health()`: `degraded` means that the signatures are too old, and then every scan is an error and no file passes. All values: `infra/helm/README.md`.
 
 **2. `openpgp` is there and you do not use it?** Put the `packageExtensions` lines of §7mi ("Keep the packages out") into `pnpm-workspace.yaml` and take an override of your own such as `"@infrabyx/connectors>openpgp": "-"` out; both keep it away, one is enough. Your licence check stays as it is.
+
+## 7qv. The class of your signed files (minors of `contracts`, `connectors`, `fakes`; PR-LD-74; R1-D-801)
+
+No migration and no setting. Nothing changes if you do nothing: signed files go to `REGULATED`.
+
+```ts
+new LeegalityEsign({ store, storage, signedFileClass: "CONFIDENTIAL" /* , … */ }); // DigioEsign the same
+new FakeEsign({ storage, signedFileClass: "CONFIDENTIAL" }); // in your tests
+```
+
+- **`REGULATED` or `CONFIDENTIAL`,** for all files of that adapter, the certificates too. Another class is refused when the adapter is made. A `keyRef` (§7ek) works in both.
+- **No lock.** The adapter sets no lock and no period. If your bucket has a default period of its own, that one counts.
+- **Files that are there already stay where they are.** Your storage adapter must have the bucket of the class you choose.
+- **`DocumentIssuer` (§7fl) is not affected:** it keeps an issued document in `REGULATED` for the period you name.

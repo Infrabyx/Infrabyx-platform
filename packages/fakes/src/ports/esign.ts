@@ -9,7 +9,8 @@
 // the document from STORAGE at creation (refusing a SHA-256 mismatch or a non-PDF, as the vendor
 // adapters do), signs it as a real PAdES incremental update for each signer as they sign, and on
 // the first download of a completed envelope writes the signed PDF and, per signer, the
-// certificate chain (PEM: signer, issuing CA, root) to STORAGE: REGULATED, IPB-01-27 keys under
+// certificate chain (PEM: signer, issuing CA, root) to STORAGE: REGULATED or the class given as
+// `signedFileClass` (PR-LD-74, R1-D-801), IPB-01-27 keys under
 // the document's tenant (`esign` module), each with the SHA-256 of its bytes. `trustStore()`
 // verifies its PDFs with `verifyPadesSignatures`. Without `storage` nothing is written and the
 // download is the earlier reference (`<key>.signed.pdf`), as before.
@@ -50,6 +51,8 @@ import {
   type Signer,
   type SignerCertificateSummary,
   type StoragePort,
+  signedFileClass,
+  type SignedFileClass,
 } from "@infrabyx/contracts/ports";
 import { sha256Hex, signerCertificateSummary, type PadesTrustStore } from "@infrabyx/crypto";
 import {
@@ -92,6 +95,8 @@ export interface FakeEsignOptions {
   now?: () => Date;
   /** PR-UDF-070: STORAGE for the documents, the signed PDFs and the certificate chains. */
   storage?: StoragePort;
+  /** PR-LD-74: STORAGE class of the signed PDFs and the chains (default `REGULATED`). */
+  signedFileClass?: SignedFileClass;
 }
 
 /** One signed document the fake wrote to STORAGE (PR-UDF-070 test hook). */
@@ -160,11 +165,13 @@ export class FakeEsign implements EsignPort {
   private n = 0;
   private readonly now: () => Date;
   private readonly storage: StoragePort | undefined;
+  private readonly signedClass: SignedFileClass;
 
   constructor(o: (() => Date) | FakeEsignOptions = {}) {
     const opts = typeof o === "function" ? { now: o } : o;
     this.now = opts.now ?? (() => new Date());
     this.storage = opts.storage;
+    this.signedClass = signedFileClass(opts.signedFileClass);
   }
 
   // ------------------------------------------------------------------ test hooks
@@ -324,7 +331,7 @@ export class FakeEsign implements EsignPort {
       );
       sha256 = sha256Hex(d.bytes);
       await this.storage.put(key, d.bytes, {
-        bucketClass: "REGULATED",
+        bucketClass: this.signedClass,
         contentType: "application/pdf",
         sha256,
         ...(keyRef !== undefined ? { keyRef } : {}),
@@ -597,7 +604,7 @@ export class FakeEsign implements EsignPort {
     const sha256 = sha256Hex(pdf);
     const named = keyRef !== undefined ? { keyRef } : {};
     await storage.put(key, pdf, {
-      bucketClass: "REGULATED",
+      bucketClass: this.signedClass,
       contentType: "application/pdf",
       sha256,
       ...named,
@@ -610,7 +617,7 @@ export class FakeEsign implements EsignPort {
       const chainKey = this.chainKey(e, d, signerRef);
       const chainSha = sha256Hex(body);
       await storage.put(chainKey, body, {
-        bucketClass: "REGULATED",
+        bucketClass: this.signedClass,
         contentType: "application/pem-certificate-chain",
         sha256: chainSha,
         ...named,
