@@ -35,6 +35,7 @@ import {
   validateFooter,
   wordList,
   findPhrases,
+  HINDI_WORDS,
   type ClaimInfo,
   type FooterInput,
 } from "./index.js";
@@ -386,6 +387,50 @@ describe("@IPB-04-AT-06 Claims Register lint and the word list (IPB-04-07, O-5)"
     expect(w.banned).toContain("pre-approved");
     expect(w.banned).toContain("unhackable");
     expect(findPhrases("No. 1 in India", w.category)).toEqual(["No. 1"]);
+  });
+
+  it("reads Hindi: word borders, the danda, quotation marks and negations (PR-EQ-1013)", () => {
+    const g = ["गारंटी"];
+    for (const said of [
+      "हम गारंटी देते हैं।",
+      "यह है गारंटी।",
+      "“गारंटी” के साथ",
+      "गारंटी",
+      "देर नहीं, गारंटी है।",
+      "गारंटी है, नहीं तो पैसा वापस।",
+      "गारंटी नहीं तो पैसा वापस।",
+      "यह गारंटी से कम नहीं।",
+      "गार\u200dंटी है",
+    ])
+      expect(findPhrases(said, g), said).toEqual(g);
+    for (const said of [
+      "कोई गारंटी नहीं।",
+      "हम कोई गारंटी नहीं देते।",
+      "बिना किसी गारंटी के",
+      "न देरी, न गारंटी",
+      "We give no गारंटी",
+      "गारंटीशुदा",
+      "बेगारंटी",
+    ])
+      expect(findPhrases(said, g), said).toEqual([]);
+    // A letter with a dot below has two spellings in Unicode.
+    expect(findPhrases("RBI से मंजूर".replace("ज", "\u095b"), ["RBI से मंज़ूर"])).toHaveLength(1);
+  });
+
+  it("finds an English phrase in quotation marks, and nothing inside another word", () => {
+    expect(findPhrases("Our “#1” product", ["#1"])).toEqual(["#1"]);
+    expect(findPhrases("It is guaranteed।", ["guaranteed"])).toEqual(["guaranteed"]);
+    expect(findPhrases("unguaranteed, guaranteedly", ["guaranteed"])).toEqual([]);
+    expect(findPhrases("This is not guaranteed.", ["guaranteed"])).toEqual([]);
+  });
+
+  it("has the Hindi list apart, for a product to add", () => {
+    expect(wordList().banned).not.toContain("गारंटी");
+    const w = wordList(HINDI_WORDS);
+    expect(w.banned).toEqual(expect.arrayContaining(["guarantee", "गारंटी"]));
+    // No phrase of the list takes itself back, and each is found where it stands alone.
+    for (const list of ["banned", "category", "certification", "dark_patterns"] as const)
+      for (const p of HINDI_WORDS[list]) expect(findPhrases(`${p}।`, [p]), p).toEqual([p]);
   });
 });
 

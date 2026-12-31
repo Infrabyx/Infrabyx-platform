@@ -35,6 +35,15 @@ export function wordList(extra: Partial<WordList> = {}): WordList {
   };
 }
 
+/**
+ * Hindi phrases for the same four lists (PR-EQ-1013). Not in the platform's own list: a product
+ * with Hindi pages gives them, `wordList(HINDI_WORDS)`, together with its own. A person who reads
+ * Hindi checks the list before the first Hindi page is published.
+ */
+export const HINDI_WORDS: WordList = JSON.parse(
+  readFileSync(new URL("../claims/words.hi.json", import.meta.url), "utf8"),
+) as WordList;
+
 export const EVIDENCE_CLASSES = ["E0", "E1", "E2", "E3", "E4"] as const;
 export type EvidenceClass = (typeof EVIDENCE_CLASSES)[number];
 const rank = (c: string) => EVIDENCE_CLASSES.indexOf(c as EvidenceClass);
@@ -81,22 +90,54 @@ export interface LintResult {
   legalFlags: string[];
 }
 
+// A combining mark (a vowel sign of Devanagari) belongs to its word, so JavaScript's `\b`, which
+// knows only A to Z, does not do for Hindi (Equator PR-EQ-1013).
+const WORD = "[\\p{L}\\p{M}\\p{N}_]";
+const STARTS_WITH_WORD = new RegExp(`^${WORD}`, "u");
+const ENDS_WITH_WORD = new RegExp(`${WORD}$`, "u");
+const QUOTES = "\"'‘’“”«»";
 const NEGATION = /\b(not|no|never|cannot|can't|doesn't|don't|won't|without|nor)\b/i;
+// Hindi says "not" after the noun ("कोई गारंटी नहीं") and "without" before it ("बिना गारंटी").
+// "नहीं तो" is "or else" and "कम नहीं" is "no less": neither takes the claim back.
+const HINDI_BEFORE = new Set(["बिना", "न"]);
+const HINDI_AFTER = new Set(["नहीं", "नही", "न"]);
+const CLAUSE_END = /[.,;:!?।॥\n]/;
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** One spelling for what looks the same: composed letters, and no invisible joiners. */
+const plain = (s: string) => s.normalize("NFC").replace(/[\u200b-\u200d\ufeff]/g, "");
+const wordsOf = (s: string) => s.match(new RegExp(`${WORD}+`, "gu")) ?? [];
 
-/** Phrases found in `text`, skipping those negated within the three words before them. */
+/** Whether Hindi takes the phrase back: "without" just before it, or "not" within two words after. */
+function negatedInHindi(before: string, after: string): boolean {
+  if (
+    wordsOf(before.split(CLAUSE_END).at(-1)!)
+      .slice(-3)
+      .some((w) => HINDI_BEFORE.has(w))
+  )
+    return true;
+  const next = wordsOf(after.split(CLAUSE_END)[0]!);
+  const at = next.slice(0, 2).findIndex((w) => HINDI_AFTER.has(w));
+  return at >= 0 && next[at + 1] !== "तो" && next[at - 1] !== "कम";
+}
+
+/**
+ * Phrases found in `text`, in any script, without those that are taken back: in English by a
+ * negation within the three words before, in Hindi see `negatedInHindi`.
+ */
 export function findPhrases(text: string, phrases: readonly string[]): string[] {
   const hits: string[] = [];
+  const t = plain(text);
   for (const p of phrases) {
-    const lead = /^\w/.test(p) ? "\\b" : "(?:^|\\s)";
-    const tail = /\w$/.test(p) ? "\\b" : "(?=\\s|$|[.,;:!?)])";
-    const re = new RegExp(`${lead}${escapeRe(p)}${tail}`, "gi");
-    for (const m of text.matchAll(re)) {
-      const before = text.slice(0, m.index).split(/\s+/).slice(-4).join(" ");
-      if (!NEGATION.test(before)) {
-        hits.push(p);
-        break;
-      }
+    const q = plain(p);
+    const lead = STARTS_WITH_WORD.test(q) ? `(?<!${WORD})` : `(?<=^|[\\s([${QUOTES}])`;
+    const tail = ENDS_WITH_WORD.test(q) ? `(?!${WORD})` : `(?=\\s|$|[.,;:!?)\\]।॥${QUOTES}])`;
+    const re = new RegExp(`${lead}${escapeRe(q)}${tail}`, "giu");
+    for (const m of t.matchAll(re)) {
+      const before = t.slice(0, m.index);
+      if (NEGATION.test(before.split(/\s+/).slice(-4).join(" "))) continue;
+      if (negatedInHindi(before, t.slice(m.index + m[0].length))) continue;
+      hits.push(p);
+      break;
     }
   }
   return hits;

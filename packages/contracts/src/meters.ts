@@ -7,12 +7,13 @@
 // platform lists them; `isPlanCode` checks their form only (question #404).
 export interface Meter {
   /** What one of its quantity is. */
-  unit: "count" | "gigabyte_month" | "token" | "seat";
+  unit: "count" | "gigabyte_month" | "token" | "seat" | "band";
   /** The products §6.27 names it for; `ALL`: group-wide. */
   products: readonly string[];
 }
 
 const ld = (unit: Meter["unit"]): Meter => ({ unit, products: ["LD"] });
+const fbx = (unit: Meter["unit"]): Meter => ({ unit, products: ["FBX"] });
 const all = (unit: Meter["unit"]): Meter => ({ unit, products: ["ALL"] });
 
 export const METERS = Object.freeze({
@@ -29,6 +30,12 @@ export const METERS = Object.freeze({
   AI_CREDITS: all("count"),
   AI_TOKENS_IN: all("token"),
   AI_TOKENS_OUT: all("token"),
+  // Finbyx (PR-FBX-2012; R1-D-820). Not in §6.27 yet: PR-123 proposes them.
+  LEGAL_ENTITIES: fbx("count"),
+  NAMED_USERS: fbx("count"),
+  ACTIVE_LOANS: fbx("count"),
+  /** The number of the band that the average size of the book falls in, never the size. */
+  AUM_BAND: fbx("band"),
 }) satisfies Readonly<Record<string, Meter>>;
 
 export type MeterCode = keyof typeof METERS;

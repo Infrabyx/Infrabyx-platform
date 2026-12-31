@@ -11013,3 +11013,42 @@ new HubLicences({ kernel, audit, hubKeys, leftOutMeter: "zero" });
 In a policy of your own call `tenancy.entitlement_limit_kept('AI_CREDITS')` in place of `tenancy.entitlement_limit`. A meter that no version ever named has no ceiling in both ways.
 
 - **The products first, then the Hub.** A product with an older version refuses a message with `state`, and its inbox keeps it.
+
+## 7rg. The messages of Specification 1.8 (minor of `contracts`; PR-FBX-2001, 2003, 2007, 2009, 2012; R1-D-820)
+
+No migration, no setting. Nothing is sent by the platform; the schemas are ready for the product that sends and the one that reads.
+
+```ts
+import { V18_EVENTS, v18IdempotencyKey } from "@infrabyx/contracts/events";
+
+const { type, schema, regulated } = V18_EVENTS.PaymentReversed;
+const data = schema.parse(message);
+```
+
+| Message                                                                             | From → to                                | Signed |
+| ----------------------------------------------------------------------------------- | ---------------------------------------- | ------ |
+| `PaymentReversed`: a receipt is taken back                                          | Finbyx → Udofin                          | yes    |
+| `LoanReopened`: a closed loan is open again                                         | Finbyx → Udofin                          | yes    |
+| `CollateralSaleNoticeGiven`: notice that the pledge will be sold, or its withdrawal | Finbyx → Udofin                          | yes    |
+| `RecoveryFeedItemSent`, `RecoveryFeedItemAnswered`                                  | Udofin → a lender's own system, and back | no     |
+| `InvoiceMonthTotalled`                                                              | Equator → Operations Hub                 | no     |
+| `AuditEngagementOpened`, `AuditFindingRaised`, `AuditFindingClosed`                 | Finbyx, Udofin → LawDocsComply           | no     |
+
+- **The reader first, then the sender.** A product with an older version refuses these messages as unknown.
+- **`LoanReopened` and `PaymentReversed`:** show the lender's wording and position. Ask for no payment of your own.
+- **The feed:** `basis` and `basis_ref` say why an item may go; without them it is refused. `RECOVERY_FEED_PAYLOADS` lists what each kind may hold. Never give a lender on Finbyx both the feed and the messages themselves.
+- **The daily file:** `DailyReconciliationRow` for each line, `DailyReconciliationManifest` for its manifest. Check the signature and the SHA-256 of the bytes first, then `dailyReconciliationProblems(manifest, rows)`; an empty list means that the file agrees with itself. Comparing two files stays with you.
+- **Who may receive what:** an entry of `consent_purposes` takes `recipient` and `valid_until`; the codes are in `SHARING_PURPOSES`. A lender tells an LSP only what an entry covers whose recipient is that LSP.
+- **`METERS`** has `LEGAL_ENTITIES`, `NAMED_USERS`, `ACTIVE_LOANS` and `AUM_BAND` for Finbyx. `AUM_BAND` is the number of the band, never the size of the book.
+
+## 7rh. The check for forbidden words in Hindi (minor of `cms`; PR-EQ-1013; R1-D-821)
+
+`findPhrases` and the check in the Studio read every script now. For Hindi pages turn the list on:
+
+```ts
+new CmsStudio({ ...options, words: HINDI_WORDS });
+```
+
+- **Let a person who reads Hindi check `HINDI_WORDS` first.** It is a proposal of the platform. Your own phrases go beside it: `words: { ...HINDI_WORDS, banned: [...HINDI_WORDS.banned, "…"] }`.
+- **"कोई गारंटी नहीं" passes, "गारंटी है, नहीं तो पैसा वापस" does not.** The negation counts within two words after the phrase, and only in the same clause. Where the check is not sure, it refuses.
+- **Your own test for Hindi can go** once it says the same.
