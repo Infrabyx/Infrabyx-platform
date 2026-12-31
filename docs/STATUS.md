@@ -75,6 +75,8 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-EQ-1007 (2)** (R1-D-804; guide §7qy; threat model 3.455): a message when a bank asks a payment back, from Cashfree and Razorpay. A person answers on the provider's page. No migration.
 - **The spec points** (R1-D-805; PR-114 to PR-117): one proposal with old and new words, `docs/phases/R1-spec-points-proposal.md`. Text only; the first three points wait for the owner's yes. The name of the sample is approved (R1-D-811).
 - **The three waivers of 15 January** (R1-D-808; #421): `dpkg` is over, Keycloak's finding is fixed in substance but still reported, glibc has no fix for Debian 12. The last two need the owner's yes before 15 January, or the check `containers` turns red.
+- **PR-UDF-179** (R1-D-806; guide §7qz; threat model 3.456; migrations `tenancy/0066`, `notify/0017`): a daily job deletes old messages and sent envelopes. Built off. **Every product needs it on before its first real borrower,** with the owner's yes (#420).
+- **PR-UDF-178 and PR-UDF-180** (R1-D-807): planned in `docs/phases/R1-udofin-clean-up-plan.md`; 180 is built after this release, 178 later.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 

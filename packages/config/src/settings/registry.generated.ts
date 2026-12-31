@@ -2237,6 +2237,21 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "product:kind:decision, such as lawdocs:account:R1-D-700; empty: nothing can be erased; whoever changed or approved it takes no part in an erasure"
   },
   {
+    "key": "trust.cleanup.decisions",
+    "tier": "PLATFORM",
+    "type": "string[]",
+    "default": [],
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN",
+      "PLT_SECURITY_OFFICER"
+    ],
+    "mc": "R4",
+    "source": "R1-D-806; IPB-02-24, IPB-02-80",
+    "note": "product:what:days:decision, such as udofin:messages:1095:UDF-D-900; what is messages or outbox; empty: nothing is cleaned up"
+  },
+  {
     "key": "connectors.intake.decisions",
     "tier": "PLATFORM",
     "type": "string[]",
@@ -8320,6 +8335,7 @@ export type SettingValueMap = {
   "trust.approvals.r4_delay_minutes": number;
   "trust.approvals.r5_delay_hours": number;
   "trust.erasure.decisions": string[];
+  "trust.cleanup.decisions": string[];
   "connectors.intake.decisions": string[];
   "connectors.transient.decisions": string[];
   "trust.ai.allowed_providers": string[] | null;

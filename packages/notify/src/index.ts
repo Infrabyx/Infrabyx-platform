@@ -29,4 +29,5 @@ export {
 export * from "./template-registration.js";
 export * from "./reply.js";
 export * from "./mailbox.js";
+export * from "./cleanup.js";
 export * from "./staff.js";

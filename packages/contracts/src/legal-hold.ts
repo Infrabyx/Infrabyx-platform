@@ -28,6 +28,9 @@ export const LEGAL_HOLD_RESOURCES = [
   "connectors.customer_known_key",
   "connectors.customer_factor_reset",
   "tenancy.idempotency_key",
+  "notify.notification",
+  /** A sent envelope of any `<schema>.outbox`, by the id of its event. */
+  "outbox",
 ] as const;
 export type LegalHoldResource = (typeof LEGAL_HOLD_RESOURCES)[number];
 
