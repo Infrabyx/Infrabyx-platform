@@ -10909,3 +10909,25 @@ No package, no migration, no setting.
 - **You must before 15 January:** copy `infra/docker/trivyignore.yaml` into your image scan, or move the date in your own list. CVE-2026-91403 (Java in the Keycloak base) and CVE-2026-146838 (glibc in Debian 12) end on **31 March 2027** now. Otherwise your scan turns red on 15 January. A waiver of your own with another end needs the owner's word.
 - **Why they stay:** nobody has published a fix that the scanner accepts. The part of glibc that is meant is not in the images, and Keycloak's image has Red Hat's list of trusted certificates with the fix.
 - **You can skip:** looking for the fix. The platform looks every week and tells you when a waiver can go.
+
+## 7rb. An exit request names its payment (minors of `contracts`, `fakes`, `testing`; PR-FBX-2011; R1-D-813)
+
+No migration and no setting. For Finbyx (lender) and Udofin (LSP).
+
+After a payout that came back and a new payment under the same `loan_id`, the borrower has a new cooling-off period. The second exit request had the key of the first and was refused as a changed repeat.
+
+```ts
+// Udofin: name the payment that the borrower exits from
+const data = { loan_id, disbursement_utr: disbursed.utr, requested_at, evidence };
+originationIdempotencyKey("CoolingOffExitRequested", data); // "loan_id=…|disbursement_utr=…"
+
+// Finbyx: repeat it in the answer, so that Udofin can match the two
+const answer = { loan_id, disbursement_utr: request.disbursement_utr, exit_ref /* … */ };
+```
+
+- **You must, if you are the lender and run `lenderContractCases` with a `returnDisbursement`:** answer such a request once for each payment, and repeat `disbursement_utr`. A new case checks it, and it is red until you do.
+- **You must, on both sides:** take the key from `originationIdempotencyKey`, not from `ORIGINATION_EVENTS[…].idempotency` alone. The new field is in `idempotencyWhenGiven`.
+- **The lender first.** A lender that does not know the field still keys by `loan_id` and refuses the second request as before. So Udofin sends the field to a lender once that lender has this version.
+- **Without the field nothing changes.** Messages of today keep their key.
+- **A request for a payment that came back** has no money to return. `FakeLender` refuses it with `payment_returned`, and an unknown payment with `payment_unknown`.
+- **Never show the UTR in full,** as for `returned_utr`.
