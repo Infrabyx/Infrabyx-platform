@@ -10302,7 +10302,7 @@ identity.accountErasure({
 - **`accountCheck`** is your KYC adapter with `bankAccountVerify`. Compare `holderName` with the receiver before you ask for the approval.
 - **Paid is `settled`,** and nothing else. `processing` can last for days. `reversed` can follow `settled`: reopen the case.
 - **`IPB-PORT-002` is not "failed".** A person must look (`meta.reason` says why: `answer_lost`, `answer_unclear`, `seen_before`, `pending_unresolved`, `status_unknown`, `payout_mismatch`). Ask `getStatus`; never pay again under another key.
-- **`killed`** reads `kill.payouts`: it stops new payouts, while the state of the old ones is still asked for.
+- **`killed`** reads `kill.payouts`: it stops new payouts, while the state of the old ones is still asked for. Two people release it (§7qx).
 - **Call `payout` outside of any `kernel.ambient`.** Inside one it is refused: a rollback would take back the record of a payment that has left.
 - **Notices:** answer 401 to `IPB-API-018` and 200 to everything else that was signed, also to `ignored_event` and `not_found`. Cashfree switches an address off that does not.
 - **`balance` is refused** (`capabilities.balance: "unsupported"`).
@@ -10828,3 +10828,22 @@ await erasures.request(caller, claims, { kind: "objects", tenantId, targets, per
 - **After a restore, `close` puts your mark of the deletion back.** A backup can be older than the day on which the person deleted the file. Without the mark `over` answers no, and the repeated erasure stays held.
 - **`reopen` leaves the files deleted.** After a cancellation or a lapse they are what they were before: deleted by their person. `ErasureWork.periodOver` tells your handler.
 - **To turn it on, later:** the owner's yes for your product, `periodOver` in your code, and `<product>:objects:<decision>` in `trust.erasure.decisions`. The decision is another one than that of `enabled.objects`; the same one is refused when `Erasures` is made.
+
+## 7qx. Two people release `kill.payouts`; a payout's record is kept 10 years (minors of `config`, `connectors`; R1-D-803)
+
+- **You must**, before you use payouts: run the migrations `config/0019` and `connectors/0035`, give `FlagAdmin` your approvals engine as `approvals`, and register the action of the release. It is not `FLAG_CHANGE_ACTION`: that one is for `fut.*`, and only `PLT_SECURITY_OFFICER` approves there.
+
+```ts
+engine.register(FLAG_RELEASE_ACTION, {
+  checkerRoles: ["PLT_SECURITY_OFFICER", "PLT_RELEASE_MANAGER"],
+  peopleOnly: true,
+  autoExecute: true,
+  execute: (tx, payload) => flagAdmin.applyApproved(tx, payload as { key: string; value: boolean }),
+});
+```
+
+- **Turning it on** is as before: one person, at once. **Turning it off** answers `{ status: "pending", requestId }`; it stays on until another person approves. Show that on your screen.
+- **An approval counts once.** It must be asked for and given after the switch was last turned on. A request from before that does nothing any more; ask again.
+- **With Unleash,** do not let anybody change `kill.payouts` in Unleash's own screen: only `FlagAdmin` asks the second person there. It keeps the stop in `config.flag_value` too, so the rules above hold as well; a stop that somebody makes in Unleash's own screen is not known there.
+- **The other kill switches** are released by one person, as before.
+- **10 years:** an erasure of a workspace leaves the payout tables and says why. Nothing deletes from them.

@@ -16,5 +16,6 @@
   "0015_setting_guard_approval_actions.sql": "1098ab06ec3477bf3e1a66d48f3abe4b3b4b81d593543bde13360c260df85263",
   "0016_workspace_erasure.sql": "045d30e8623de8caf89c7a039a3ecd356dca5f161c1700a2d6e359e005190a6a",
   "0017_client_tier.sql": "cc48be6bcd1420579124574bb953aa90b85a2a82ace2396ebed70119c82c99cc",
-  "0018_two_people.sql": "50a008ee14b7d6a37ecd36ecaeb13b6ec159157d6eb0d2cf51f0f83427190e66"
+  "0018_two_people.sql": "50a008ee14b7d6a37ecd36ecaeb13b6ec159157d6eb0d2cf51f0f83427190e66",
+  "0019_payout_switch.sql": "44c284e6ecb027cd4e80b61c69e43c11ecc7c00f04137e1f4ec70ad04c2b50b5"
 }

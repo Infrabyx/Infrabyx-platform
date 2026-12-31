@@ -19,6 +19,8 @@ export interface FlagDef {
   state: FlagState;
   /** Not switchable (fut.ai-provenance-label). */
   locked?: boolean;
+  /** `kill.*` only: one person turns it on, two release it (`kill.payouts`; R1-D-803). */
+  twoRelease?: true;
   /** Product-qualified defaults keyed by product code, e.g. "ON (UDF)" → { UDF: true }. */
   productDefaults?: Readonly<Record<string, boolean>>;
   /** Templated keys such as kill.ai.{provider}. */
@@ -60,7 +62,7 @@ export const KILL_SWITCHES = [
   kill("kill.msg.push", "Disable push notifications"),
   kill("kill.msg.inapp", "Disable in-app notifications"),
   kill("kill.payments", "Disable checkout and payment collection"),
-  kill("kill.payouts", "Disable payouts"),
+  { ...kill("kill.payouts", "Disable payouts"), twoRelease: true },
   kill("kill.signup", "Disable public sign-up"),
   kill("kill.webhooks", "Pause outbound webhooks"),
   kill("kill.mcp", "Disable the MCP server"),

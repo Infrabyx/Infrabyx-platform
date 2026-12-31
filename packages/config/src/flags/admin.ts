@@ -1,5 +1,7 @@
 // Kill-switch changes (IPB-09-26, IPB-02-83): PLT_RELEASE_MANAGER or PLT_SECURITY_OFFICER only,
-// ledgered and announced (KillSwitchChanged) in the same transaction. `fut.*` defaults change by
+// ledgered and announced (KillSwitchChanged) in the same transaction. One person turns on any of them;
+// two release `kill.payouts` (owner, 31 Dec 2026; R1-D-803), an action of its own, because its checkers are
+// not those of `fut.*`. `fut.*` defaults change by
 // ADR (IPB-12-03); runtime `fut.*` changes go through maker-checker.
 import { IpbError } from "@infrabyx/contracts/errors";
 import type {
@@ -13,11 +15,14 @@ import type {
 import type { FlagValue } from "@infrabyx/contracts/ports";
 import type { SecretKey } from "@infrabyx/crypto";
 import { internalEvent } from "../events.js";
+import { upsertFlag } from "./flag-row.js";
 import { defaultFlagRegistry, type FlagKey, type FlagRegistry } from "./registry.js";
 
 export const KILL_SWITCH_ROLES = ["PLT_RELEASE_MANAGER", "PLT_SECURITY_OFFICER"] as const;
 export const FUT_FLAG_CHANGE_ROLE = "PLT_RELEASE_MANAGER";
 export const FLAG_CHANGE_ACTION = "flags.flag.change";
+/** The release of `kill.payouts`. config/0019 names it. */
+export const FLAG_RELEASE_ACTION = "flags.flag.release";
 
 /** Where a flag value is written; PgFlagProvider joins the kernel transaction. */
 export interface FlagWriter {
@@ -57,6 +62,14 @@ export class FlagAdmin {
           meta: { key },
         });
       }
+      if (def.twoRelease && !on)
+        return this.ask(
+          ctx,
+          key,
+          on,
+          FLAG_RELEASE_ACTION,
+          `Release ${key} (checker: another ${KILL_SWITCH_ROLES.join(" or ")})`,
+        );
       return this.o.kernel.mutate(
         ctx,
         async (tx) => {
@@ -72,6 +85,22 @@ export class FlagAdmin {
         meta: { key },
       });
     }
+    return this.ask(
+      ctx,
+      key,
+      on,
+      FLAG_CHANGE_ACTION,
+      `Set ${key} ${on ? "ON" : "OFF"} (checker: PLT_SECURITY_OFFICER)`,
+    );
+  }
+
+  private ask(
+    ctx: KernelContext,
+    key: string,
+    value: boolean,
+    action: string,
+    summary: string,
+  ): Promise<FlagChangeResult> {
     if (!this.o.approvals)
       throw new Error(`${key} requires maker-checker but no ApprovalGateway is configured`);
     const approvals = this.o.approvals;
@@ -79,18 +108,18 @@ export class FlagAdmin {
       ctx,
       async (tx) => {
         const req = await approvals.request(tx, {
-          action: FLAG_CHANGE_ACTION,
+          action,
           riskClass: "R3",
-          payload: { key, value: on },
-          summary: `Set ${key} ${on ? "ON" : "OFF"} (checker: PLT_SECURITY_OFFICER)`,
+          payload: { key, value },
+          summary,
         });
         return { status: "pending", requestId: req.id } as const;
       },
-      { action: FLAG_CHANGE_ACTION },
+      { action },
     );
   }
 
-  /** Executor for an approved `fut.*` change. */
+  /** Executor for an approved change: a `fut.*` flag, or the release of `kill.payouts`. */
   async applyApproved(tx: Tx, payload: { key: string; value: boolean }): Promise<void> {
     await this.apply(tx, payload.key, payload.value);
   }
@@ -105,7 +134,12 @@ export class FlagAdmin {
       after: { value: on },
     });
     if (this.o.writer.setValueInTx) await this.o.writer.setValueInTx(tx, key, on, actor);
-    else await this.o.writer.setValue(key, on, actor);
+    else {
+      // Kept elsewhere (Unleash, a file): our own row holds the stop too, so PostgreSQL asks for the second
+      // person before the release leaves (config/0019).
+      if (def.twoRelease) await upsertFlag(tx, key, on, actor);
+      await this.o.writer.setValue(key, on, actor);
+    }
     if (def.kind === "kill" && this.o.outbox) {
       const envelope = internalEvent({
         product: this.o.product,

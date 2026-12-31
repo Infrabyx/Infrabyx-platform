@@ -54,7 +54,7 @@ export const env = await loadAndValidate(envSchema, {
 
 - Registry with owner, created date, expiry, default and description, plus taxonomy and expiry lint (IPB-09-24/25). `kill.*` switches per IPB-02-83; the 39 `fut.*` flags of IPB-12 §12.5 (PL1-D-10). `flags.defaults.json` mirrors the defaults.
 - `FlagService.isOn(key)` is typed by key (unregistered → typecheck error, `IPB-ENG-008`). When the provider fails it serves the last snapshot if it is at most 24 h old; otherwise `kill.*` evaluates **on** (safe state) and other flags take their default.
-- `FlagAdmin.set()` — `kill.*` by PLT_RELEASE_MANAGER or PLT_SECURITY_OFFICER only (`IPB-ENG-016`), ledgered with `KillSwitchChanged`; `fut.*` through maker-checker (PL1-D-11).
+- `FlagAdmin.set()` — `kill.*` by PLT_RELEASE_MANAGER or PLT_SECURITY_OFFICER only (`IPB-ENG-016`), ledgered with `KillSwitchChanged`. Another person approves the release of `kill.payouts` (`FLAG_RELEASE_ACTION`). `fut.*` through maker-checker (PL1-D-11).
 - Providers: `MemoryFlagProvider`, `FileFlagProvider`, `PgFlagProvider` (`config.flag_value`); snapshot stores `MemorySnapshotStore`, `PgSnapshotStore` (`config.flag_snapshot`). Unleash arrives in PL2.
 
 ## Provider routing (`@infrabyx/config/routing`)
