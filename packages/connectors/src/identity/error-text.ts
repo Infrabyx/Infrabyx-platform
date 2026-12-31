@@ -21,7 +21,8 @@ export function zitadelErrorId(r: Pick<EgressResponse, "text">): string {
 
 /**
  * The admin API's validation hint on a 4xx: its `field` and `errorMessage` (user profile), or its
- * `error_description` (password policy); never the body itself.
+ * `error_description` (password policy); never the body itself, nor a sentence with an address or a
+ * long number in it.
  */
 export function keycloakHint(r: Pick<EgressResponse, "status" | "body" | "json">): string {
   if (r.status < 400 || r.status >= 500 || !r.body.byteLength) return "";
@@ -33,7 +34,7 @@ export function keycloakHint(r: Pick<EgressResponse, "status" | "body" | "json">
         : typeof b.error_description === "string"
           ? b.error_description
           : "";
-    if (!msg) return "";
+    if (!msg || /@|\d{5}/.test(msg)) return "";
     return typeof b.field === "string" ? ` (${b.field}: ${msg})` : ` (${msg})`;
   } catch {
     return "";

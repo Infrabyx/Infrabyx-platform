@@ -2059,6 +2059,8 @@ export class NotifyService implements NotifyPort {
     o: number | DispatchDueOptions = {},
   ): Promise<{ delivered: number; digests: number }> {
     const { limit = 200, channels, refPrefixes } = typeof o === "number" ? { limit: o } : o;
+    // First, so that a delivery that stops this run never keeps a secret past its day.
+    await this.forgetExpired(limit);
     const due = await this.dispatcher.read<{
       id: string;
       tenant_id: string;
@@ -2096,11 +2098,13 @@ export class NotifyService implements NotifyPort {
       digests.set(k, g);
     }
     for (const g of digests.values()) await this.sendDigest(g);
-    await this.forgetExpired(limit);
     return { delivered, digests: digests.size };
   }
 
-  /** Secrets that ran out while their letter waited or was held: removed, and the letter ends. */
+  /**
+   * Secrets that ran out: removed, and a letter that still waited or was held ends. One whose letter
+   * was settled without it (by a worker of an older version) is removed too.
+   */
   private async forgetExpired(limit: number): Promise<void> {
     const old = await this.dispatcher.read<{ tenant_id: string; delivery_id: string }>(
       "notify.waiting_secret",
@@ -2116,13 +2120,30 @@ export class NotifyService implements NotifyPort {
           (
             await tx.query<DeliveryRow>(
               // One that a worker has right now is that worker's to settle.
-              `select * from notify.delivery where id = $1 and state in ('queued', 'held')
-                 and (claimed_until is null or claimed_until <= now())`,
+              `select * from notify.delivery where id = $1
+                 and (state not in ('queued', 'held') or claimed_until is null or claimed_until <= now())`,
               [delivery_id],
             )
           ).rows[0],
       );
-      if (d) await this.settle(ctx, d, "failed", { error: "secret_expired" });
+      if (!d) continue;
+      if (d.state === "queued" || d.state === "held") {
+        await this.settle(ctx, d, "failed", { error: "secret_expired" });
+        continue;
+      }
+      await this.o.kernel.mutate(
+        ctx,
+        async (tx) => {
+          await tx.query("delete from notify.waiting_secret where delivery_id = $1", [delivery_id]);
+          await this.o.audit.record(tx, {
+            action: "notify.secret.forget",
+            resourceType: "delivery",
+            resourceId: delivery_id,
+            after: { state: d.state },
+          });
+        },
+        { action: "notify.secret.forget" },
+      );
     }
   }
 

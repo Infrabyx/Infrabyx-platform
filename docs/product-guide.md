@@ -10769,6 +10769,7 @@ await kernel.mutate(
 ```
 
 - **`dispatchDue` sends it,** tries again, and holds it when the class says `resend: hold`. **Give `fieldCrypto` to the worker too.** Without it, or while the key service is down, the letter waits.
+- **Start every worker with the new version first,** then call `enqueueSecretTo`. A worker of the version before does not know the sealed secret and would end the letter as `failed` without sending it.
 - **The secret waits sealed** in `notify.waiting_secret`, and `notify.notification` holds `[redacted]`. It is removed when the letter is sent, refused or given up.
 - **After `expiresAt` nothing is sent:** the delivery is `failed` with `secret_expired`.
 - **It goes at once:** quiet hours and digests do not apply. `mayDeliver` is asked, with `[redacted]` in place of the secret.

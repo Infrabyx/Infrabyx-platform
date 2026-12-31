@@ -1083,17 +1083,18 @@ export class ZitadelIdentity implements IdentityPort {
     serviceUserId: string;
   }> {
     const base = o.baseUrl.replace(/\/$/, "");
-    // Bootstrap only: keep the body of a 5xx so a failed setup says why (egress hides it).
+    // Bootstrap only: keep Zitadel's id of a 5xx so a failed setup says why (egress hides it).
     let lastError = "";
     const egress = zitadelEgress(base, o.allowLoopbackHttp, async (input, init) => {
       const r = await fetch(input, init);
-      if (r.status >= 500)
-        lastError = (
-          await r
-            .clone()
-            .text()
-            .catch(() => "")
-        ).slice(0, 300);
+      const text =
+        r.status >= 500
+          ? await r
+              .clone()
+              .text()
+              .catch(() => "")
+          : "";
+      lastError = zitadelErrorId({ text: () => text });
       return r;
     });
     const call = async <T>(method: string, path: string, body?: unknown): Promise<T | null> => {
@@ -1114,7 +1115,7 @@ export class ZitadelIdentity implements IdentityPort {
           }
           throw new PortError("IPB-PORT-002", "IDENTITY", {
             adapter: "zitadel",
-            detail: `${callName(method, path, 6)} failed: ${(e as Error).message} ${lastError}`,
+            detail: `${callName(method, path, 6)} failed: ${(e as Error).message}${lastError}`,
           });
         }
         if (r.status >= 300)

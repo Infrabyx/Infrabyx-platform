@@ -51,6 +51,11 @@ describe("the words of an identity error (LDC-97)", () => {
     );
     expect(keycloakHint(answer(400, { value: ADDRESS }))).toBe("");
     expect(keycloakHint(answer(503, { errorMessage: ADDRESS }))).toBe("");
+    expect(keycloakHint(answer(400, { error_description: "minimum length 12." }))).toBe(
+      " (minimum length 12.)",
+    );
+    for (const errorMessage of [`${ADDRESS} is taken`, "9198765432 is taken"])
+      expect(keycloakHint(answer(400, { errorMessage }))).toBe("");
   });
 
   it.each([400, 403, 404])("hold no address when Keycloak answers %i", async (status) => {

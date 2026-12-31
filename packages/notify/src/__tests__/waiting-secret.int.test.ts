@@ -237,6 +237,34 @@ describe("a letter with a secret that waits (LDC-97)", () => {
     expect(await waiting()).toBe(0);
   });
 
+  it("goes on its day though the letter was settled without it, or another letter stops the run", async () => {
+    const svc = service();
+    const left = await enqueue(svc);
+    // A worker of the version before settles a letter and knows nothing of the secret.
+    await db.admin.query("update notify.delivery set state = 'failed' where id = $1", [
+      left.deliveryId,
+    ]);
+    failures = [down()];
+    const h = await enqueue(svc, letter({ class: held.id }));
+    await svc.dispatchDue();
+    expect(await waiting()).toBe(2);
+    await enqueue(svc, letter({ expiresAt: new Date(clock + 20 * DAY) }));
+    clock += 3 * DAY;
+    const { contacts } = (svc as unknown as { o: NotifyServiceOptions }).o;
+    const stops = service({
+      contacts: {
+        ...contacts,
+        resolve: async () => {
+          throw new Error("directory down");
+        },
+      } as never,
+    });
+    await stops.dispatchDue().catch(() => undefined);
+    expect(await waiting()).toBe(1);
+    expect(await state(h.deliveryId)).toMatchObject({ state: "failed", e: "secret_expired" });
+    expect((await state(left.deliveryId)).e).not.toBe("secret_expired");
+  });
+
   it("waits when the key cannot be reached, or the worker was given none", async () => {
     const svc = service();
     const r = await enqueue(svc);
