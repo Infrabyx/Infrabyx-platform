@@ -11058,7 +11058,7 @@ new CmsStudio({ ...options, words: HINDI_WORDS });
 
 ## 7ri. A workspace that has left (minor of `tenancy` and `contracts`; PR-UDF-180; R1-D-822). Off: do not turn it on before the owner's yes
 
-**One migration:** `tenancy/0068`. Read §7nj first; everything there counts here too.
+**Two migrations:** `tenancy/0068` and `tenancy/0069`. Read §7nj first; everything there counts here too.
 
 **(a) Your own staff erase the workspace**
 

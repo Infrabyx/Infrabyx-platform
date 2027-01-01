@@ -56,10 +56,7 @@ alter table tenancy.erasure
   add column left_on     date,
   -- The staff could never ask for a workspace before, so no row of today is one.
   add constraint erasure_left check (num_nulls(left_key, left_sha256, left_on)
-    = case when kind = 'workspace' and requested_via = 'platform' then 0 else 3 end),
-  drop constraint erasure_held_why_check,
-  add constraint erasure_held_why_check
-    check (held_why is null or held_why in ('hold', 'open_request', 'retention', 'exit', 'switched_off', 'unknown'));
+    = case when kind = 'workspace' and requested_via = 'platform' then 0 else 3 end);
 comment on column tenancy.erasure.left_key is 'dataclass:CONFIDENTIAL';
 comment on column tenancy.erasure.left_sha256 is 'dataclass:INTERNAL';
 comment on column tenancy.erasure.left_on is 'dataclass:INTERNAL';
