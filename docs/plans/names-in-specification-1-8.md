@@ -32,6 +32,6 @@ The purposes of a consent (§6.2), the recovery feed and its answer (§6.8), who
 
 ## What the package has
 
-- **Has the new names already:** rows 1 to 4 and 8. The name of row 1 is marked as proposed in the code.
-- **Open until the yes:** the parts of row 9 pass as open objects today (only `sacrifice_paise` has its name). The forms of row 10 and the three calls of rows 5 to 7 have no schema. They are built, additive, after the yes.
+- **Has the new names already:** rows 1 to 4 and 8.
+- **Built after the yes (R1-D-828):** the parts of row 9, the forms of row 10 and the three calls of rows 5 to 7.
 - The text would go into version 1.9, with PR-122 to PR-129 if the owner says yes to those too.

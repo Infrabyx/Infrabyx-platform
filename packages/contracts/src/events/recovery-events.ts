@@ -4,17 +4,16 @@
 // tells a promise and an acceptance, and shows what the lender lets it show.
 //
 // Every field is a word of the Specification's table, of its entity table (§5.2 rows 20 to 26) or of
-// its sample A.3, in snake case. Where the Specification names a thing and not its parts ("terms",
-// "breach details", "inventory"), the field is an open object: what you put inside is between you and
-// your counterpart until PR-094 is filed. Money is integer paise (R1-D-418). Lists are for spelling;
+// its sample A.3, in snake case. The parts of "proposal", "terms", "breach details", "inventory" and
+// "substitution" are those of §6.8 (v1.8, with the names of v1.9; R1-D-828). They are optional here, and
+// what else you put inside passes, because earlier versions took any object. Money is integer paise (R1-D-418). Lists are for spelling;
 // the fields are open upper-case codes. Unknown fields pass through.
 //
 // People are references. Every text and unknown field is searched for an Aadhaar number, a PAN, an
 // e-mail address and a phone number; the references of a bank, a court or the lender are not.
 //
 // These are the lender's own messages. What the borrower's product gets is a projection with its own
-// subject, `[EventName].lsp` (§4.5: `legal_stage`, the lender's wording, the next action), and the
-// Specification does not list its fields: PR-094 proposes them. Never send that product the full
+// subject, `[EventName].lsp` (§4.5, §6.8): `RECOVERY_PROJECTIONS`. Never send that product the full
 // message, above all not `terms.sacrifice_paise`, `approver_level` and `board_ref`.
 import { z } from "zod";
 import { collateralPersonalDataProblems } from "./collateral-events.js";
@@ -33,8 +32,12 @@ const paise = z.number().int().min(0).max(1e15);
 const paisePositive = z.number().int().min(1).max(1e15);
 const sha256 = z.string().regex(/^[0-9a-f]{64}$/);
 const documentRef = z.object({ document_id: ref, sha256 }).loose();
-/** A part that the Specification names without its own parts. */
+/** An object of the lender's own. */
 const open = z.object({}).loose();
+/** §6.8 (v1.9): a settlement in parts. */
+const settlementSchedule = z
+  .array(z.object({ instalment_no: seq, due_date: date, amount_paise: paise }).loose())
+  .max(1200);
 /** Statutory or contractual clocks by name, each with its last day, as in the ADR messages. */
 const deadlines = z.record(z.string().regex(/^[a-z][a-z0-9_]{1,63}$/), date);
 
@@ -49,6 +52,8 @@ const IDENTIFIERS: ReadonlySet<string> = new Set([
   "notice_id",
   "party_id",
   "party_ref",
+  "leaving_party_ref",
+  "joining_party_ref",
   "provider_event_id",
   "asset_sale_id",
   "collateral_id",
@@ -144,15 +149,29 @@ export type PTPCapturedData = z.infer<typeof PTPCapturedData>;
 export const SettlementRequestedData = message({
   ...about,
   request_id: ref,
-  proposal: open.refine((p) => Object.keys(p).length > 0, "a proposal says something"),
+  /** An amount, a number of months, or both; `answers` for a counter-offer. */
+  proposal: z
+    .object({
+      amount_paise: paisePositive.optional(),
+      months: z.number().int().min(1).max(600).optional(),
+      reason_code: code.optional(),
+      answers: z.object({ settlement_id: ref, offer_version: seq }).loose().optional(),
+    })
+    .loose()
+    .refine((p) => Object.keys(p).length > 0, "a proposal says something"),
   reason: linkFreeText(2000).optional(),
   documents: z.array(documentRef).max(50).optional(),
   requested_at: at.optional(),
 });
 export type SettlementRequestedData = z.infer<typeof SettlementRequestedData>;
 
-/** §5.2 row 22: the sacrifice and the schedule are named; the rest is open. */
-const settlementTerms = z.object({ sacrifice_paise: paise.optional() }).loose();
+const settlementTerms = z
+  .object({
+    amount_paise: paise.optional(),
+    sacrifice_paise: paise.optional(),
+    schedule: settlementSchedule.optional(),
+  })
+  .loose();
 
 /** Key (settlement_id, approval_version). A regulated message. */
 export const SettlementApprovedData = message({
@@ -208,7 +227,13 @@ export const SettlementBreachedData = message({
   ...about,
   settlement_id: ref,
   breach_seq: seq,
-  breach_details: open,
+  breach_details: z
+    .object({
+      instalment_no: seq.optional(),
+      due_date: date.optional(),
+      unpaid_paise: paise.optional(),
+    })
+    .loose(),
   /** What follows, in the lender's words. */
   consequence: linkFreeText(2000),
   breached_at: at,
@@ -277,7 +302,18 @@ export const AssetRepossessedData = message({
   repossessed_on: date,
   /** The possession memo or the panchnama. */
   possession_document: documentRef.optional(),
-  inventory: z.array(open).max(500).optional(),
+  inventory: z
+    .array(
+      z
+        .object({
+          item: lenderText(300).optional(),
+          quantity: z.union([z.number().min(0), lenderText(40)]).optional(),
+          condition: lenderText(300).optional(),
+        })
+        .loose(),
+    )
+    .max(500)
+    .optional(),
 });
 export type AssetRepossessedData = z.infer<typeof AssetRepossessedData>;
 
@@ -369,8 +405,15 @@ export const LitigationCaseUpdatedData = message({
   seq,
   stage: code,
   stay: z.boolean().optional(),
-  /** A party was replaced: a reference to the new one or the order. */
-  substitution: open.optional(),
+  /** A party was replaced, and the order that says so. */
+  substitution: z
+    .object({
+      leaving_party_ref: ref.optional(),
+      joining_party_ref: ref.optional(),
+      order_id: ref.optional(),
+    })
+    .loose()
+    .optional(),
   legal_stage: z.enum(LEGAL_STAGES),
 });
 export type LitigationCaseUpdatedData = z.infer<typeof LitigationCaseUpdatedData>;

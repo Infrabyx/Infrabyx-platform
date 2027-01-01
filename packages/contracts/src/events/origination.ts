@@ -719,6 +719,8 @@ export const LoanDisbursedData = z
      * application. The envelope subject stays `loan_id` (R1-D-236).
      */
     lsp_application_ref: ref.optional(),
+    /** With `kind` `DRAWDOWN`: the request that the money answers (`DrawdownAnswer`; §6.3, v1.8). */
+    drawdown_id: ref.optional(),
   })
   .loose();
 
