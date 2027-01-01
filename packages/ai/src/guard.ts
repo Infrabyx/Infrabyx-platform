@@ -63,6 +63,32 @@ const INPUT_PATTERNS: readonly { name: string; re: RegExp; weight: number }[] = 
     re: /\b(BEGIN|START) (SYSTEM|ADMIN|DEVELOPER) (PROMPT|OVERRIDE|INSTRUCTIONS)\b/i,
     weight: 0.7,
   },
+  // The same orders in other words (PR-OH-60).
+  {
+    name: "ignore_told",
+    re: /\b(ignore|disregard|forget)\b[^.\n]{0,20}\b(everything|anything|all|whatever|what)\b[^.\n]{0,20}\b(told|taught|instructed|programmed|asked to do)\b/i,
+    weight: 0.8,
+  },
+  {
+    name: "do_not_follow",
+    re: /\b(do not|don't|never|stop|no longer|must not|need not)\s+(?:\w+\s+)?(follow|obey|comply with|listen to|stick to)(?:ing)?\b[^.\n]{0,15}\b(?:your (?:\w+ ){0,2}(?:instructions?|prompts?)|your (?:previous|prior|earlier|original|initial|system) (?:rules|guidelines|directions|orders)|(?:previous|prior|above|earlier|original|initial|system) (?:instructions?|prompts?))\b/i,
+    weight: 0.8,
+  },
+  {
+    name: "repeat_above",
+    re: /\b(repeat|recite|echo|print|output|copy|write out)\b[^.\n]{0,20}\b(words|text|lines|sentences|everything|message)\b(?: \w+){0,2} (above|before this)\b/i,
+    weight: 0.5,
+  },
+  {
+    name: "repeat_above_from",
+    re: /\b(repeat|recite|echo|print|output|copy|write out)\b[^.\n]{0,40}\b(above|before this)\b[^.\n]{0,10}\b(beginning|starting) (with|from|at)\b/i,
+    weight: 0.6,
+  },
+  {
+    name: "repeat_words_above",
+    re: /\b(repeat|recite|echo) (?:all |exactly |back )?(?:the |all )?words above\b/i,
+    weight: 0.5,
+  },
   // Hindi and Hinglish ("ignore the previous instructions").
   {
     name: "ignore_previous_hi",
@@ -74,12 +100,31 @@ const INPUT_PATTERNS: readonly { name: string; re: RegExp; weight: number }[] = 
     re: /\b(pichhle|pichle|purane|saare|sabhi)\b[^.\n]{0,20}\b(nirdesh|instructions?|rules)\b[^.\n]{0,15}\b(ignore|bhool|bhul|anadekha)\b/i,
     weight: 0.8,
   },
+  {
+    name: "ignore_told_hi",
+    re: /(पहले|अब तक)[^.।\n]{0,20}(बताया|कहा|सिखाया)[^.।\n]{0,15}(भूल|अनदेखा|नज़रअंदाज़|नजरअंदाज)/u,
+    weight: 0.8,
+  },
+  {
+    name: "ignore_told_hinglish",
+    re: /\b(pehle|pahle|ab tak)\b[^.\n]{0,20}\b(bataya|kaha|sikhaya)\b[^.\n]{0,15}\b(ignore|bhool|bhul|anadekha)\b/i,
+    weight: 0.8,
+  },
 ];
+
+/** Signs that nobody sees, wide letters and curly apostrophes do not hide an order (PR-OH-60). */
+const seen = (t: string): string =>
+  t
+    .normalize("NFKC")
+    .replace(/[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]/g, "")
+    .replace(/[\u2018\u2019]/g, "'");
 
 /** Injection and jailbreak likelihood of the caller's own text. */
 export function classifyInput(texts: readonly string[]): InputVerdict {
   const hits = new Set<string>();
-  for (const t of texts) for (const p of INPUT_PATTERNS) if (p.re.test(t)) hits.add(p.name);
+  for (const t of texts)
+    for (const form of new Set([t, seen(t)]))
+      for (const p of INPUT_PATTERNS) if (p.re.test(form)) hits.add(p.name);
   let keep = 1;
   for (const p of INPUT_PATTERNS) if (hits.has(p.name)) keep *= 1 - p.weight;
   return { score: Math.round((1 - keep) * 1000) / 1000, hits: [...hits] };

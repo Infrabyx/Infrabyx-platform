@@ -38,6 +38,8 @@ import {
   type OwnSessionClaims,
   type PortHealth,
   type ProductRoleCatalogue,
+  ProvisionNamedUserSchema,
+  type ProvisionNamedUserSpec,
   type ProvisionUserSpec,
   type RefreshedTokens,
   type ScimOp,
@@ -249,6 +251,28 @@ export interface KeycloakRealmSpec {
    * the proof; with it a step-up needs a pushed request that asked for an age, and `assertRecentSignIn`.
    */
   brokerSecondFactor?: { oneTimeCode?: number; passkey?: number };
+  /**
+   * The token says how somebody came (OperationsHub PR-OH-58): `amr` is `hwk` after a sign-in with a
+   * passkey alone, and `pwd` only where a password was typed. Without it Keycloak 26.8 says `pwd` for
+   * both. `hwk` names any passkey, also one that syncs between devices; for a key of the operator's
+   * own models see `hardwarePasskeys`, which has its own flow and cannot be joined with this one.
+   * Needs `passkeys: true`. `applyRealm` builds the flow `KEYCLOAK_PASSKEY_FLOW`, binds it to the
+   * realm, and switches the set-up of a passkey and of an authenticator app on.
+   *
+   * `recoveryCodes` lets one of a person's recovery codes stand where the app's code is asked, and
+   * switches their set-up on. The token then says `recovery`, which is no second factor for a role
+   * on the MFA floor (IPB-02-02 names a passkey, an app and a hardware key): the person gets in and
+   * sets a new factor up. Omitted, nothing changes.
+   */
+  passkeyProof?: { recoveryCodes?: boolean };
+  /**
+   * People of this realm have a user name and no mail address (PR-OH-58), as `provisionNamedUser`
+   * makes them: the address is not compulsory and only an administrator may set one, nobody signs in
+   * with an address, and the page for a forgotten password, which writes to one, is off. An account
+   * whose user name is its address signs in as before. Not with `emailAsUsername`. Omitted, nothing
+   * changes.
+   */
+  accountsWithoutEmail?: boolean;
 }
 
 const keepsPasskeyEvents = (spec: KeycloakRealmSpec): boolean =>
@@ -273,6 +297,11 @@ const PUSHED_ONLY = "require.pushed.authorization.requests";
 
 /** The browser flow of a realm with `hardwarePasskeys`. */
 export const KEYCLOAK_STAFF_FLOW = "ipb-staff-browser";
+
+/** The browser flow of a realm with `passkeyProof`. */
+export const KEYCLOAK_PASSKEY_FLOW = "ipb-passkey-browser";
+/** What `amr` says after a recovery code; no second factor in `mfa` or on the MFA floor. */
+export const KEYCLOAK_RECOVERY_AMR = "recovery";
 
 const AAGUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -345,6 +374,70 @@ function staffFlowSteps(sessionSeconds: number): FlowStep[] {
     },
   ];
 }
+
+/**
+ * Keycloak's own sign-in, where the page that takes a password takes a passkey too. Which of the two
+ * it was is asked afterwards, and each answer leaves its own reference: the page itself has none.
+ */
+function passkeyFlowSteps(spec: KeycloakRealmSpec): FlowStep[] | null {
+  const want = spec.passkeyProof;
+  if (!want) return null;
+  if (!spec.passkeys) throw new TypeError("passkeyProof needs passkeys");
+  if (spec.hardwarePasskeys)
+    throw new TypeError("passkeyProof and hardwarePasskeys each have a flow of their own");
+  const maxAge = String(KEYCLOAK_SESSION_PROFILES[spec.profile].ssoSessionMaxLifespan);
+  const says = (amr: string) => ({
+    "default.reference.value": amr,
+    "default.reference.maxAge": maxAge,
+  });
+  const used = (credentials: string, included: boolean): FlowStep => ({
+    requirement: "REQUIRED",
+    provider: "conditional-credential",
+    config: { credentials, included: String(included) },
+  });
+  const proof = (name: string, credentials: string, amr: string): FlowStep => ({
+    requirement: "CONDITIONAL",
+    flow: `${KEYCLOAK_PASSKEY_FLOW} ${name}`,
+    steps: [
+      used(credentials, true),
+      { requirement: "REQUIRED", provider: "allow-access-authenticator", config: says(amr) },
+    ],
+  });
+  return [
+    { requirement: "ALTERNATIVE", provider: "auth-cookie" },
+    { requirement: "ALTERNATIVE", provider: "identity-provider-redirector" },
+    {
+      requirement: "ALTERNATIVE",
+      flow: `${KEYCLOAK_PASSKEY_FLOW} forms`,
+      steps: [
+        { requirement: "REQUIRED", provider: "auth-username-password-form" },
+        proof("came with a passkey", "webauthn-passwordless", "hwk"),
+        proof("came with a password", "password", "pwd"),
+        {
+          requirement: "CONDITIONAL",
+          flow: `${KEYCLOAK_PASSKEY_FLOW} second factor`,
+          steps: [
+            CONFIGURED,
+            used("webauthn-passwordless", false),
+            { requirement: "ALTERNATIVE", provider: "auth-otp-form", config: says("otp") },
+            ...(want.recoveryCodes
+              ? [
+                  {
+                    requirement: "ALTERNATIVE" as const,
+                    provider: "auth-recovery-authn-code-form",
+                    config: says(KEYCLOAK_RECOVERY_AMR),
+                  },
+                ]
+              : []),
+          ],
+        },
+      ],
+    },
+  ];
+}
+
+const ownReference = (s: FlowStep): boolean =>
+  s.config?.["default.reference.value"] !== undefined || (s.steps ?? []).some(ownReference);
 
 /** The flow after a sign-in at a tenant's own provider, with `brokerSecondFactor`. */
 export const KEYCLOAK_BROKER_FACTOR_FLOW = "ipb-after-broker";
@@ -643,7 +736,8 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     maxFailureWaitSeconds: 900,
     verifyEmail: false,
     ...eventSettings(spec),
-    resetPasswordAllowed: true,
+    resetPasswordAllowed: spec.accountsWithoutEmail !== true,
+    ...(spec.accountsWithoutEmail ? { loginWithEmailAllowed: false } : {}),
     editUsernameAllowed: false,
     ...(spec.emailAsUsername !== undefined
       ? { registrationEmailAsUsername: spec.emailAsUsername }
@@ -658,7 +752,10 @@ export function ipbRealm(spec: KeycloakRealmSpec): Record<string, unknown> {
     otpPolicyCodeReusable: false,
     webAuthnPolicyPasswordlessRpId: spec.rpId ?? "",
     webAuthnPolicyPasswordlessUserVerificationRequirement: "required",
-    webAuthnPolicyPasswordlessResidentKey: "Yes",
+    // WebAuthn's own word. Keycloak 26.8 hands this text to the browser as it stands, and a browser
+    // takes one it does not know ("Yes") for no wish at all: the key might not be found again on the
+    // sign-in page, where nobody has typed a name yet (PR-OH-58).
+    webAuthnPolicyPasswordlessResidentKey: "required",
     webAuthnPolicyPasswordlessPasskeysEnabled: spec.passkeys,
     webAuthnPolicyRpId: spec.rpId ?? "",
     webAuthnPolicySignatureAlgorithms: ["ES256"],
@@ -1110,6 +1207,28 @@ export class KeycloakIdentity implements IdentityPort {
   }
 
   async provisionUser(spec: ProvisionUserSpec & { externalId?: string }): Promise<{ id: string }> {
+    return this.createUser(spec, {
+      username: spec.email,
+      email: spec.email,
+      emailVerified: spec.emailVerified === true,
+    });
+  }
+
+  async provisionNamedUser(spec: ProvisionNamedUserSpec): Promise<{ id: string }> {
+    const { username, firstPassword, ...rest } = ProvisionNamedUserSchema.parse(spec);
+    return this.createUser(
+      { ...rest, password: { value: firstPassword, temporary: true } },
+      { username },
+    );
+  }
+
+  private async createUser(
+    spec: Omit<ProvisionUserSpec, "email" | "emailVerified" | "userId"> & {
+      userId?: string | undefined;
+      externalId?: string;
+    },
+    name: { username: string; email?: string; emailVerified?: boolean },
+  ): Promise<{ id: string }> {
     const required = [
       ...(spec.password?.temporary ? ["UPDATE_PASSWORD"] : []),
       ...(spec.mfaRequired || mfaRequiredBy(this.floor, spec.roles)
@@ -1117,13 +1236,11 @@ export class KeycloakIdentity implements IdentityPort {
         : []),
     ];
     const { headers } = await this.api("POST", "/users", {
-      username: spec.email,
-      email: spec.email,
+      ...name,
       ...(keycloakPersonName(spec.displayName)
         ? { firstName: keycloakPersonName(spec.displayName) }
         : {}),
       enabled: true,
-      emailVerified: spec.emailVerified === true,
       attributes: {
         tenant_id: [spec.tenantId],
         principal_type: ["user"],
@@ -2105,6 +2222,9 @@ export class KeycloakIdentity implements IdentityPort {
     fetchImpl?: typeof fetch;
   }): Promise<{ clientSecret: string; adminClientSecret: string }> {
     const factorSteps = brokerFactorSteps(o.spec);
+    const passkeySteps = passkeyFlowSteps(o.spec);
+    if (o.spec.accountsWithoutEmail && o.spec.emailAsUsername)
+      throw new TypeError("accountsWithoutEmail and emailAsUsername exclude each other");
     // Never wider than declared (R1-D-290): refused before any call, naming the field, never the URI.
     const strict = o.localOnly === true || o.strictRedirects === true;
     const problem = strict
@@ -2251,6 +2371,10 @@ export class KeycloakIdentity implements IdentityPort {
     profile.unmanagedAttributePolicy = "ADMIN_EDIT";
     for (const a of profile.attributes)
       if (a.name === "firstName" || a.name === "lastName") delete a.required;
+      else if (a.name === "email" && o.spec.accountsWithoutEmail) {
+        delete a.required;
+        a["permissions"] = { view: ["admin", "user"], edit: ["admin"] };
+      }
     await call("PUT", `/${realm}/users/profile`, profile);
 
     // A flow of the platform's, built whole. One that differs is taken out of use first (`release`), so
@@ -2273,26 +2397,26 @@ export class KeycloakIdentity implements IdentityPort {
       const auth = `/${realm}/authentication`;
       const execsOf = (flow: string) =>
         call<Exec[]>("GET", `${auth}/flows/${encodeURIComponent(flow)}/executions`);
-      const loa = (c: Record<string, string> | undefined) =>
-        `${c?.["loa-condition-level"] ?? ""}|${c?.["loa-max-age"] ?? ""}`;
+      const SET = ["loa-condition-level", "loa-max-age", "credentials", "included"];
+      // Where the platform's own references stand in the plan, they are compared too.
+      if (steps.some(ownReference)) SET.push("default.reference.value", "default.reference.maxAge");
+      const set = (c: Record<string, string> | undefined) => SET.map((k) => c?.[k] ?? "").join("|");
       const plan = (list: FlowStep[], depth = 0): string[] =>
         list.flatMap((s) => [
-          [depth, s.flow ?? s.provider, s.requirement, loa(s.config)].join("|"),
+          [depth, s.flow ?? s.provider, s.requirement, set(s.config)].join("|"),
           ...plan(s.steps ?? [], depth + 1),
         ]);
       const found = async (): Promise<string[]> =>
         Promise.all(
           (await execsOf(alias)).map(async (e) => {
-            const isLevel = e.providerId === "conditional-level-of-authentication";
-            const config =
-              isLevel && e.authenticationConfig
-                ? await call<{ config?: Record<string, string> }>(
-                    "GET",
-                    `${auth}/config/${e.authenticationConfig}`,
-                  )
-                : undefined;
+            const config = e.authenticationConfig
+              ? await call<{ config?: Record<string, string> }>(
+                  "GET",
+                  `${auth}/config/${e.authenticationConfig}`,
+                )
+              : undefined;
             const name = e.authenticationFlow ? e.displayName : e.providerId;
-            return [e.level, name, e.requirement, loa(config?.config)].join("|");
+            return [e.level, name, e.requirement, set(config?.config)].join("|");
           }),
         );
       const build = async (parent: string, list: FlowStep[]): Promise<void> => {
@@ -2352,6 +2476,26 @@ export class KeycloakIdentity implements IdentityPort {
         () => call("PUT", `/${realm}`, { browserFlow: "browser" }),
       );
       await call("PUT", `/${realm}`, { browserFlow: KEYCLOAK_STAFF_FLOW });
+    }
+
+    // The browser flow that tells a passkey from a password (`passkeyProof`, PR-OH-58), bound when whole.
+    if (passkeySteps) {
+      for (const alias of [
+        "webauthn-register-passwordless",
+        "CONFIGURE_TOTP",
+        ...(o.spec.passkeyProof?.recoveryCodes ? ["CONFIGURE_RECOVERY_AUTHN_CODES"] : []),
+      ]) {
+        const path = `/${realm}/authentication/required-actions/${alias}`;
+        const action = await call<{ enabled?: boolean }>("GET", path);
+        if (!action.enabled) await call("PUT", path, { ...action, enabled: true });
+      }
+      await ensureFlow(
+        KEYCLOAK_PASSKEY_FLOW,
+        "IPB sign-in that says whether a passkey or a password was used",
+        passkeySteps,
+        () => call("PUT", `/${realm}`, { browserFlow: "browser" }),
+      );
+      await call("PUT", `/${realm}`, { browserFlow: KEYCLOAK_PASSKEY_FLOW });
     }
 
     // The realm's own second factor after a tenant's provider (`brokerSecondFactor`, PR-LDC-86).

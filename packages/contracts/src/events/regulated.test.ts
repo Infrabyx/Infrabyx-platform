@@ -1,16 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { REGULATED_MESSAGE_EVENTS, isRegulatedMessage } from "./regulated.js";
 
-/** As it was before v1.8 added its three at the end. */
-const UNTIL_V17 = REGULATED_MESSAGE_EVENTS.slice(0, -3);
+/** As it was before PR-131 proposed its two at the end, and before v1.8 added its three. */
+const UNTIL_V18 = REGULATED_MESSAGE_EVENTS.slice(0, -2);
+const UNTIL_V17 = UNTIL_V18.slice(0, -3);
 
 describe("regulated messages (Ecosystem Spec §3.6; G5)", () => {
-  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 + 4 + 3 + 3 names once each", () => {
-    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(71);
-    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(71);
+  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 + 4 + 3 + 3 + 2 names once each", () => {
+    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(73);
+    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(73);
+  });
+  it("R1-D-831 adds the question before a lender pays somebody else, and its answer (PR-131)", () => {
+    expect(REGULATED_MESSAGE_EVENTS.slice(-2)).toEqual([
+      "PayeeConfirmationRequested",
+      "PayeeConfirmationAnswered",
+    ]);
   });
   it("R1-D-820 adds the three of v1.8: a receipt taken back, a loan open again, a notice of sale", () => {
-    expect(REGULATED_MESSAGE_EVENTS.slice(-3)).toEqual([
+    expect(UNTIL_V18.slice(-3)).toEqual([
       "PaymentReversed",
       "LoanReopened",
       "CollateralSaleNoticeGiven",

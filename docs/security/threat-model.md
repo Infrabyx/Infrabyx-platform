@@ -4806,6 +4806,18 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
 - **R:** both sides have a line in the ledger with the hash and the counts.
 
+### 3.465 The end of the ledger's oldest part (`audit`; PR-UDF-178; R1-D-826)
+
+- **T, R (somebody removes lines that speak against them):** a cut takes whole days from the oldest side only, never a line younger than eight years, and needs two people of the platform with a hardware passkey, a count, and 72 hours. Every step is a line of the same ledger, and the cut begins only when the ledger names both people with what they decided on.
+- **T (the app or a person with the app's rights deletes directly):** only `svc_ledger_cutter` can delete; nobody signs in with it. Its one function takes only the lines of a cut that has begun, never under an open legal hold, only in a transaction that sees a hold committed just before, and counts them. PostgreSQL compares the lanes of a cut with the anchor and with the lines that are there, and counts what would go. The guard of the ledger checks the eight years once more for each line.
+- **T (a false cut hides a deletion):** the row of the cut is signed and holds the anchor's signed file. `verify` checks both signatures and compares them with the row of the anchor, which nobody can change. If one does not fit, the chain is broken and `LedgerChainBroken` is raised. The job checks the same before each batch, a new cut before it is asked for, and the anchors pass a false cut over. So nobody can put an honest cut on top of a false one. A row in a form that no cut has is a break too, not an error, in `verify`, in the anchors and in the restore drill.
+- **T (a line that a hold keeps is changed or goes missing during a cut that stopped):** these lines are checked from the first one that is left up to the signed head, in `verify`, in the check with the anchor files and in the restore drill. Before the job goes on they are checked again, so a changed line does not go. The number of lines here, the count in the row and the last line of the ledger about the cut must agree, so a missing line at the front and a deletion that nobody wrote down show too.
+- **T (half a day goes):** refused when the anchor was signed before its day was over, or when a line of that day lies behind it or a later day's line before it.
+- **S (an anchor signed with another key of the same KMS):** only the anchor key of today and the named retired ones count.
+- **R (a break is cut away):** the lines that would go are checked against the anchor before the request and again before the first deletion.
+- **D (evidence that a court or a client needs is gone):** any legal hold in the workspace stops it, also between two batches: those of the platform's packages (`LegalHolds`, `consent`, `trust`) in the code and in PostgreSQL, the product's own through `stays`. Each package answers for its own holds with a function; if that is missing, the job fails and nothing goes. The product says from which day on something must stay. No answer means that nothing goes.
+- **Left over (1):** PostgreSQL does not know the holds that a product keeps in tables of its own, and it cannot check a signature or tell who a person is: for that it relies on the app. What the app does wrongly here shows in `verify` and in the lines of the ledger. Products place a hold with `LegalHolds`, so that PostgreSQL knows it. **(2)** A false cut stays as a break for good, and no later cut is possible in that workspace until the platform offers a way to set it aside. Lines then stay longer than planned; nothing is lost. **(3)** The owner of the database can switch every guard off. Then the signed files of the anchors still show what was there. Their lock in the bucket ends after eight years; the row of the cut keeps the file of its own anchor. **(4)** A restore can bring back an open cut that was cancelled, or lose a hold. The guide says what to do before the switch goes on again.
+
 ### 3.466 The short form of a recovery message, and the calls of a facility (`contracts`; PR-130; R1-D-828)
 
 - **I (the lender's side reaches the borrower's product):** the short forms are closed at every level, so the sacrifice, the approver, a reserve price or another party's details are refused. A test tries them on each form.
@@ -4813,6 +4825,16 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (a drawdown to another account):** the request has no field for an account, and one that brings such a field is refused.
 - **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
 - **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
+
+### 3.468 Staff without an address, and a passkey that can be proved (`contracts`, `connectors`; PR-OH-58; R1-D-830)
+
+- **S (a password passes for a passkey):** the word `hwk` is given by a step that Keycloak runs only after a passkey, and a later sign-in with a password in the same browser takes it away. Both are tried on a real server. `applyRealm` compares the conditions of the flow and builds it anew when somebody changed one.
+- **E (the flow is half built):** it is bound to the realm only when it is whole, and the realm goes back to Keycloak's own flow while it is built anew. Without the step `amr` says less, never more.
+- **E (a recovery code opens a protected role):** the token says `recovery`, which is on no list of second factors, so the role is refused.
+- **S (somebody gives themselves the address of another person):** in a realm of accounts without an address only an administrator can set one, and nobody signs in with one. A user name has no `@`.
+- **I (a first password that stays in use):** it always works once only; the adapter leaves no other choice.
+- **D (a passkey is not found at the next sign-in):** Keycloak now gives the browser the word it knows, so that the key is kept with its account.
+- **Left over:** `hwk` does not tell a hardware key from a passkey that syncs; `hardwarePasskeys` does.
 
 ### 3.467 A loss guarantee, and what no licence takes away (`contracts`, `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
 
@@ -4828,6 +4850,21 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S, T (a made-up answer to a dispute):** the message is not signed for evidence. It changes no licence, no count and no invoice: a count changes only by a new statement of the product.
 - **I (one client reads the licences of another):** the question names one client, and the door is the product's own, for the Hub's machine alone; the guide gives the shape and no door.
 - **D (a dispute without an end):** a refused dispute has an answer now, and it says why.
+
+### 3.470 Texts that give the AI orders, and the class of a waiting call (`ai`, `vidhi`; PR-OH-60; R1-D-832)
+
+- **E (a text of somebody else steers the AI):** the guard knows more wordings and looks through signs that nobody sees. It stays a first filter: texts of others are data blocks, a tool outside the manifest stops the task, and a locked action waits for a person.
+- **D (an ordinary question is blocked):** sentences of daily work with the same words are in the test texts and must pass.
+- **I (a text stays open in an approval because its tool was marked too low):** each call is checked. Anything else than ids, codes, numbers, dates and hashes, and everything that looks like a person's number or address, brings back the class of the skill, sealed. A single name without a blank cannot be recognised; the guide says so.
+
+### 3.469 The messages for the later loans (`contracts`; PR-UDF-1007; R1-D-831)
+
+- **S, T (somebody makes up a yes, or another payee):** the question and the answer are regulated messages, with a signature that is kept. The answer repeats the role and the amount that the borrower saw, and the guide says to compare them.
+- **T (the question is changed after the yes):** another payee or amount needs a new number. A schema cannot see the earlier message; the product refuses a changed repeat of the same key, as for every message.
+- **E (silence becomes a yes):** no answer in time is a no, and a yes is no order to pay.
+- **R (two messages about one fact differ):** a step that a message of §6.5 tells is refused, so a release is told by the signed message alone.
+- **I (personal data in a text):** texts take no link; an Aadhaar number, a PAN, an e-mail address and a telephone number are refused everywhere outside the references, and any long number in the name of a payee. A name cannot be recognised. The answers of the household are personal data: they go with the borrower's consent for one lender.
+- **T (a wrong price of gold):** it feeds an indicative figure only; the lender decides by its own test of the metal.
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
