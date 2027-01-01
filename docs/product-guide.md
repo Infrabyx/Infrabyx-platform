@@ -11147,6 +11147,52 @@ await carry.read(ctx, text, { sha256, packId, parts: ["policies"], policiesEffec
 - **`policyParams: true`** in `write` also takes the parameters: names of officers, addresses, law. They differ between environments. Look at them before you approve the proposal.
 - **Not in the file:** drafts, redirects, templates of the template library, tenants' own texts, and the pictures themselves.
 
+## 7rl. The end of the audit ledger's oldest part (minors of `audit`, `consent` and `trust`; PR-UDF-178; R1-D-826). Off: do not turn it on before the owner's yes
+
+Migrations `audit/0018`, `consent/0011` and `trust/0006`, in any order. The first line is due in 2034 at the earliest. You need nothing now but the migrations.
+
+```ts
+const cuts = new LedgerCuts({
+  kernel,
+  audit,
+  settings,
+  storage,
+  kms,
+  anchorKeyId,
+  product: "UDF",
+  keepYears: 10, // 8 at least; longer when a law or your contracts ask for it
+  decision: "UDF-D-901", // the owner's decision; the setting names the same one
+  // the holds of the platform's packages are asked for you; answer for what only you know
+  stays: async (tx, { throughDay }) => ({
+    hold: (await ownHoldIsOpen(tx)) ? "held" : "none",
+    keepFrom: await firstDayThatMustStay(tx),
+  }),
+});
+const { entries } = await cuts.count(caller, tenantId, "2026-12-31");
+const { id } = await cuts.request(caller, claims, { tenantId, day: "2026-12-31", entries });
+await cuts.approve(otherCaller, otherClaims, { tenantId, id });
+// every day, from one worker:
+await tenants.withClosed().run((ctx) => cuts.run(ctx));
+```
+
+- **Turn it on** with `UDF:ledger:10:UDF-D-901` in `trust.cleanup.decisions`. Two people change that setting. The years are never fewer than `ipb.sec.ledger_retention_years`.
+- **`stays` is asked before every step.** `hold` is `none` only when nobody in the workspace is under a legal hold. `keepFrom` is the first day of which one line must stay: the oldest loan that still runs, open proceedings, your own policy. If you cannot say it, throw: nothing goes. Where you place a hold, take `lockErasures(tx)` first.
+- **Place every legal hold with `LegalHolds`** (`place`, or `placeByStaff` for a workspace whose people are gone). PostgreSQL then refuses each batch by itself. It does the same for the holds of `ConsentSubjects.legalHold` and `TrustSweep.legalHold`. A hold in a table of your own stops the job only through `stays`.
+- **What the AI runs keep** (`ai.run_hold`) is no legal hold: it ties a run to its decision. If the lines of that decision must stay as long, say so with `keepFrom`.
+- **If you install `consent` or `trust`, run their migrations too.** Without them the job fails and nothing goes.
+- **All days here are UTC days,** as the anchors are. A loan that began on 1 April in India, before 05:30, lies in the UTC day of 31 March: give that day as `keepFrom`, or simply the day before.
+- **A day goes as a whole or not at all,** and only a day with a signed anchor that was written after the day was over. `day_split` means: take another day.
+- **Two people of the platform's staff** ask and approve, each with a hardware passkey. The job begins 72 hours after the approval and at most 30 days after it. One person alone cancels before that.
+- **When a cut has begun,** one person alone can `stop` it, for good: the lines that are left stay and are still checked. The same day cannot be asked for again; a cut up to a later day that has lines of its own takes the rest. In a workspace that has left, such a day can be far away, so if the hold will end, rather wait than stop. `run` answers `blocked` when a cut began under other years or another decision: stop it and ask anew.
+- **`AuditService` needs `kms` and `anchorKeyId`** in the worker that calls `verify`, and on the page that calls `beginsAfter`, once a ledger has a cut. Without them it throws. After a change of the anchor key, name the old ones in `retiredAnchorKeyIds`, here and in `LedgerCuts`, and keep them for checking.
+- **After a restore** leave the switch off. A restored database can hold an open cut that was cancelled since, and can lack a hold. Place the holds again, cancel or stop every open cut, run `verify`, and only then switch it on.
+- **Keep the files of the anchors** for as long as the ledger, also after their lock has ended.
+- **A chain break has a new reason,** `cut-mismatch`. If your code lists the reasons one by one, add it.
+- **On your page of the audit trail:** `beginsAfter(ctx)` says up to which day the lines are gone. A correction that names such a line keeps its reference; show it as "older than the ledger".
+- **For an auditor** who has the lines and the anchor files: `verifyAgainstAnchor(entries, file, publicKey, from)`. `from` is the anchor file of the last cut.
+- **Not part of it:** the edit log that the law asks for (`audit.capture`) and the security events. Nothing deletes them.
+- **Your installation:** `@infrabyx/audit` now needs `@infrabyx/tenancy`. Every product has it already.
+
 ## 7rm. The names of Specification 1.9 (minor of `contracts`; PR-130; R1-D-828)
 
 No migration. Nothing is sent and no lender is called: these are schemas, for the two sides to build on.

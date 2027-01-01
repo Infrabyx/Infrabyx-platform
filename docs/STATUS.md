@@ -100,6 +100,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-FBX-2004** (R1-D-823; guide §7rj; threat model 3.463; migrations `tenancy/0070`, `tenancy/0071`, `audit/0017`): an outside reader, such as the auditor of a co-lender, sees only the branches of its grant. The audit ledger stays closed to it until a grant opens it.
 - **PR-UDF-1006 and PR-OH-59** (R1-D-829; guide §7rn; threat model 3.467): the schemas of the six messages about a loss guarantee; `HubLicences.mayIn`, which always says yes to reading, an export and the export of an exit. No migration, nothing is sent.
 - **PR-EQ-1012** (R1-D-824; guide §7rk; threat model 3.464): published texts go to another environment in one file with hashes and become drafts there. Nothing is approved by the file. No migration.
+- **PR-UDF-178** (R1-D-826; #427; guide §7rl; threat model 3.465; migrations `audit/0018`, `consent/0011`, `trust/0006`): the oldest part of the audit ledger can end after at least eight years, in whole days up to a signed anchor, by two people, never under a hold. Off. What is left stays provable.
 
 ## Eightieth session (28 Dec 2026, owner chat)
 
