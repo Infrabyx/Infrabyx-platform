@@ -238,6 +238,69 @@ describe("@IPB-02-12 external read access (R1-D-29)", () => {
     ).rejects.toMatchObject({ code: "IPB-SEC-005" });
   });
 
+  it("the grant's branches are the reader's branch context, whatever the caller's says (PR-FBX-2004)", async () => {
+    await db.admin.query(`
+      create table fbx.voucher (tenant_id text not null, id text primary key, entity_id text not null,
+        branch_id text not null, booked_on date not null);
+      alter table fbx.voucher enable row level security;
+      alter table fbx.voucher force row level security;
+      create policy voucher_tenant on fbx.voucher for all
+        using (tenant_id = current_setting('app.tenant_id', true) and tenancy.branch_allowed(branch_id));
+      create policy voucher_external on fbx.voucher as restrictive for select to app_external
+        using (tenancy.external_allows(entity_id, booked_on) or tenancy.external_allows(entity_id, branch_id, booked_on));
+      grant select on fbx.voucher to app_external;
+      insert into fbx.voucher values ('tnt_a', 'v1', '${ENT_1}', 'br_1', '2026-05-01'),
+        ('tnt_a', 'v2', '${ENT_1}', 'br_2', '2026-05-01'), ('tnt_a', 'v3', '${ENT_2}', 'br_1', '2026-05-01')`);
+    const q = async (g: ExternalGrant, more: Partial<KernelContext> = {}) =>
+      (
+        await reads().read<{ id: string }>(
+          { ...externalContext("tnt_a", "ext_auditor_1", g.id), ...more },
+          "fbx.voucher",
+          "select id from fbx.voucher order by id",
+        )
+      ).map((r) => r.id);
+    expect(await q(await activeGrant(["br_1"]))).toEqual(["v1"]);
+    expect(await q(await activeGrant())).toEqual(["v1", "v2"]);
+    // One id that looks like a list is no list.
+    expect(await q(await activeGrant(["br_1,br_2"]))).toEqual([]);
+    const wide = await q(await activeGrant(["br_1"]), { allBranches: true }).catch(() => [
+      "refused",
+    ]);
+    expect([["v1"], ["refused"]]).toContainEqual(wide);
+    await db.admin.query("drop table fbx.voucher");
+  });
+
+  it("a grant stays as it was asked for, and an empty list of branches is not all of them", async () => {
+    const g = await activeGrant(["br_1"]);
+    const change = (set: string, id = g.id) =>
+      kernel
+        .mutate(
+          user("usr_owner"),
+          (tx) => tx.query(`update tenancy.external_grant set ${set} where id = $1`, [id]),
+          { action: "test.change" },
+        )
+        .then(
+          () => "changed",
+          (e: unknown) => String(e),
+        );
+    for (const set of [
+      "audit_trail = true",
+      "branch_ids = null",
+      `entity_ids = array_append(entity_ids, '${ENT_2}')`,
+      "period_from = '2000-01-01'",
+      "period_to = '2099-01-01'",
+      "grantee_id = 'ext_other'",
+      "approved_at = now() + interval '9 days', expires_at = now() + interval '99 days'",
+      "state = 'requested'",
+    ])
+      expect(await change(set), set).toMatch(/stays as it was asked for/);
+    await grants().revoke(user("usr_owner"), g.id);
+    expect(await change("state = 'active', revoked_at = null, revoked_by = null")).toMatch(
+      /stays as it was asked for/,
+    );
+    await expect(activeGrant([])).rejects.toThrow(/branchIds is empty/);
+  });
+
   it("a revoked, expired, foreign or other tenant's grant is refused", async () => {
     const g = await activeGrant();
     const q = (ctx: KernelContext) =>

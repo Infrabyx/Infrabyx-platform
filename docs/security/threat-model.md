@@ -4790,6 +4790,30 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (what the checks read is erased in the middle):** the erasure is held and says `exit`; nothing more goes.
 - **E (the visit becomes a way into the workspace):** it names one erasure and at most two steps, and every rule of the step is checked again. It gives no context and no read. A product that makes an ordinary session of it would still be refused by the kernel, because the workspace is closed.
 
+### 3.463 An outside reader: branches and the audit ledger (`tenancy`, `audit`; PR-FBX-2004; R1-D-823)
+
+- **I (the reader sees another branch):** the kernel takes the branches from the approved grant in the same transaction and overwrites the caller's. The restrictive policy of the table counts as well.
+- **I (the ledger shows more than the grant covers):** closed unless the grant says `audit_trail`. A line names no legal entity, so a grant that leaves one out sees nothing without branches. A legal entity that is added later closes it by itself.
+- **I (an address, a browser or a short content is guessed from its hash; old values):** no right on any hash, and none on the edit log.
+- **E (a grant becomes wider after its approval):** the database refuses a change of what a grant covers, of its person and of its days. An empty list of branches no longer means all.
+- **T, R:** the role only reads, and every read is a line in the ledger.
+
+### 3.464 Texts carried to another environment (`cms`; PR-EQ-1012; R1-D-824)
+
+- **T (the file is changed on the way):** a hash for each text and one over all, and the reader must give the approved hash from another source. A file with new hashes is another file and is refused.
+- **T (script or a strange link in the file):** every text goes through the same schema and the same sanitiser as one that is typed, and the file has a strict shape with limits.
+- **E (the file goes round the second person):** it makes drafts and proposals only, by the Studio's own methods, with the roles of the reader. A service or an agent is refused.
+- **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
+- **R:** both sides have a line in the ledger with the hash and the counts.
+
+### 3.466 The short form of a recovery message, and the calls of a facility (`contracts`; PR-130; R1-D-828)
+
+- **I (the lender's side reaches the borrower's product):** the short forms are closed at every level, so the sacrifice, the approver, a reserve price or another party's details are refused. A test tries them on each form.
+- **I (personal data in a free field):** every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number.
+- **T (a drawdown to another account):** the request has no field for an account, and one that brings such a field is refused.
+- **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
+- **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

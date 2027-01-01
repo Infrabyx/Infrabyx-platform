@@ -120,6 +120,8 @@ describe("@IPB-02-12 external grantee kinds of PR-LDC-07 (R1-D-75)", () => {
       "tax_auditor",
       "concurrent_auditor",
       "cooperative_auditor",
+      "co_lender_or_investor_auditor",
+      "provider_assurance",
     ]);
     const grants = new ExternalGrants({ kernel, audit });
     for (const kind of added) {
