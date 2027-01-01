@@ -11083,6 +11083,10 @@ leftWorkspace: {
 
 - **`agreed`** opens the stored file, compares its hash and its class (`REGULATED`), and knows that it is this client's yes. **Keep the file in the platform's own workspace,** so that it outlives the client's.
 - **`exitComplete`** says that the client has its export and nothing of the exit is open. Both are asked again before every batch, also after a restore. So keep what they read outside the workspace, or name it `stay`. If not, the erasure stops in the middle, as `held` with `exit`.
+- **What opens an exit again, or takes the yes back, takes the client's lock first:** `await lockErasures(tx, clientTenantId)` in the same transaction of the platform's workspace. Otherwise a batch that runs at that moment does not see it. `tx` of the two checks is in the client's workspace, so read your own records in a transaction of your own.
+- **A court's order after the client has left:** `new LegalHolds({ kernel, audit }).placeByStaff(ctx, tenantId, { holds: "all" }, why)`, by a person with `PLT_SECURITY_OFFICER` or `PLT_DPO`; `listByStaff` shows the holds. Any open hold in that list stops this erasure, also when your own `hold` check says `clear`. **Nobody lifts such a hold yet,** so place it only for a real order.
+- **A yes counts once:** when somebody other than the person who asked cancels, the client gives a new one (`yes_used`).
+- **The names of the roles count for the whole database.** Two products in one database would share them.
 - **What stays:** seven days before the closing, 30 days before the purge, every message, a legal hold, an open request. An owner of the workspace or a security officer cancels it alone until the start.
 - **Show `exit` and `checker_signed_in`** if your screens list every reason and every notice.
 
@@ -11094,5 +11098,6 @@ await erasures.visit(visit, freshClaims, "start"); // or "cancel", when `visit.m
 ```
 
 - Call `letIn` in the place where your sign-in answers "this workspace is closed" (`workspace_closed`). Whoever is refused stays out as today.
+- **The owners are told before anybody comes in.** When your `notify` cannot reach them, the answer is `not_told`.
 - **Keep the visit on your server,** by a cookie of its own, for 15 minutes. Make no ordinary session from it. The page shows `erasure` and one button.
 - `start` wants a sign-in of the last five minutes, so ask for it again when the person waited.

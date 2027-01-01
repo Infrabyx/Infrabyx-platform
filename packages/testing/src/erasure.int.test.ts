@@ -13,6 +13,7 @@ import {
   ErasureRegister,
   ErasureRestore,
   Erasures,
+  LegalHolds,
   PgKernel,
   erasureSwitch,
   lockErasures,
@@ -1430,7 +1431,16 @@ describe("files whose period is over (PR-LD-75)", () => {
 
 describe("a workspace that has left (PR-UDF-180)", () => {
   const LEFT = "R1-D-906";
-  const yes = { key: "exit/2026/yes.pdf", sha256: "a".repeat(64), on: "2026-12-01" };
+  const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+  let no = 0;
+  /** One written yes for each test. */
+  let yes: { key: string; sha256: string; on: string };
+  let holds: LegalHolds;
+  /** Only PostgreSQL's superuser ends a hold that the staff placed. */
+  const unhold = () =>
+    db.admin.query(`alter table tenancy.legal_hold disable trigger user;
+      delete from tenancy.legal_hold where tenant_id = '${GONE}';
+      alter table tenancy.legal_hold enable trigger user`);
   let agreed: unknown;
   let exit: unknown;
   const names = (role: string, asks: boolean, approves: boolean) =>
@@ -1467,6 +1477,8 @@ describe("a workspace that has left (PR-UDF-180)", () => {
   };
   beforeEach(async () => {
     [agreed, exit] = ["clear", "clear"];
+    yes = { key: "exit/2026/yes.pdf", sha256: String(++no).padStart(64, "a"), on: today };
+    holds = new LegalHolds({ kernel, audit: db.audit });
     erasures = build({
       leftWorkspace: {
         decision: LEFT,
@@ -1482,6 +1494,7 @@ describe("a workspace that has left (PR-UDF-180)", () => {
     for (const e of await erasures.list(at(OFFICER), GONE))
       if (!e.endedAt && !e.startedAt) await erasures.cancel(at(OFFICER), e, claims(OFFICER));
     await db.admin.query("delete from tenancy.erasure_left_role");
+    await unhold();
   });
 
   it("one of the staff asks, two others approve; seven days, 30 days and the messages stay", async () => {
@@ -1607,8 +1620,29 @@ describe("a workspace that has left (PR-UDF-180)", () => {
     await erasures.cancel(at(DESK), x);
 
     await seed(GONE, "stays", 2);
-    const y = await shut();
+    // What begins after the request stops the approval, the closing, the start and the purge as well.
+    const later = async (step: () => Promise<unknown>) => {
+      for (const k of ["hold", "openRequest", "retention"] as const) {
+        answers[k] = "stop";
+        expect(await refusal(step())).toBe(k === "openRequest" ? "open_request" : k);
+        answers[k] = "clear";
+      }
+      exit = "stop";
+      expect(await refusal(step())).toBe("exit");
+      exit = "clear";
+      agreed = "stop";
+      expect(await refusal(step())).toBe("exit");
+      agreed = "clear";
+    };
+    const y = await ask();
+    await later(() => yesOf(HEAD, y));
+    await yesOf(HEAD, y);
+    await yesOf(HEAD2, y);
+    await week(y.id);
+    await later(() => erasures.close(at(HEAD), claims(HEAD), y));
+    await erasures.close(at(HEAD), claims(HEAD), y);
     await due(y);
+    await later(() => erasures.start(at(HEAD), claims(HEAD), y));
     exit = "stop";
     expect(await refusal(erasures.start(at(HEAD), claims(HEAD), y))).toBe("exit");
     exit = "clear";
@@ -1635,7 +1669,117 @@ describe("a workspace that has left (PR-UDF-180)", () => {
     expect(await refusal(erasures.cancel(at(HEAD), x, claims(HEAD)))).toBe("role");
     expect((await erasures.cancel(at(OFFICER2), x, claims(OFFICER2))).state).toBe("cancelled");
     expect(await files(GONE)).toHaveLength(1);
+    // An owner of the client does it alone, within the 30 days after the closing.
+    yes.sha256 = "c".repeat(64);
+    const y = await shut();
+    await age(y.id, 10 * 24);
+    const back = await erasures.cancel(at(GONE_OWNER), y, claims(GONE_OWNER));
+    expect([back.state, back.startedAt]).toEqual(["cancelled", null]);
+    expect(
+      (await db.admin.query("select closed from docs.file where owner = 'back'")).rows,
+    ).toEqual([{ closed: false }]);
     await db.admin.query("delete from docs.file where owner = 'back'");
+  });
+
+  it("a yes that somebody else cancelled does not work again, and none is older than the workspace", async () => {
+    const x = await ask();
+    await erasures.cancel(at(DESK), x);
+    const y = await ask();
+    await erasures.cancel(at(GONE_OWNER), y);
+    expect(await refusal(ask())).toBe("yes_used");
+    yes.key = "exit/2026/the-same-file.pdf";
+    expect(await refusal(ask())).toBe("yes_used");
+    yes.sha256 = "d".repeat(64);
+    expect(await refusal(ask(DESK, { left: { ...yes, on: "1999-01-01" } }))).toBe("yes_old");
+    await erasures.cancel(at(DESK), await ask());
+  });
+
+  it("somebody with both roles is one person still", async () => {
+    const roles = ["PLT_GRIEVANCE_OFFICER", "UDF_EXIT_DESK", "UDF_EXIT_HEAD"];
+    const before = people[DESK]!.roles;
+    const set = (to: string[]) =>
+      db.admin.query(
+        `alter table tenancy.membership disable trigger membership_roles_since;
+         update tenancy.membership set roles = '{${to.join()}}' where user_id = '${DESK}';
+         alter table tenancy.membership enable trigger membership_roles_since`,
+      );
+    await set(roles);
+    people[DESK]!.roles = roles;
+    try {
+      const x = await ask();
+      expect(await refusal(yesOf(DESK, x))).toBe("same_person");
+      await erasures.cancel(at(DESK), x);
+    } finally {
+      people[DESK]!.roles = before;
+      await set(before);
+    }
+  });
+
+  it("the staff places a hold when the client is gone, and it stops everything", async () => {
+    await seed(GONE, "court", 2);
+    for (const by of [HEAD, ROOT, GONE_OWNER])
+      expect(await refusal(holds.placeByStaff(at(by), GONE, { holds: "all" }, "a letter"))).toBe(
+        "IPB-SEC-005",
+      );
+    const x = await shut();
+    await due(x);
+    // The product's own check says "clear" the whole time.
+    const h = await holds.placeByStaff(at(OFFICER), GONE, { holds: "all" }, "order of a court");
+    expect(h).toMatchObject({ holds: "all", placedBy: OFFICER, placedVia: "platform" });
+    expect(await refusal(erasures.start(at(HEAD), claims(HEAD), x))).toBe("hold");
+    expect(await refusal(holds.askLift(at(GONE_OWNER), h.id, "please"))).toBe("placed_by_staff");
+    expect((await holds.listByStaff(at(DPO), GONE)).map((y) => y.id)).toEqual([h.id]);
+    expect(await refusal(holds.listByStaff(at(DESK), GONE))).toBe("IPB-SEC-005");
+    await unhold();
+    await erasures.start(at(HEAD), claims(HEAD), x);
+    await holds.placeByStaff(at(DPO), GONE, { holds: "person", ref: "cus_1" }, "a complaint");
+    await erasures.run(job(GONE));
+    expect(await erasures.get(at(HEAD), GONE, x.id)).toMatchObject({
+      state: "held",
+      heldWhy: "hold",
+    });
+    expect(await files(GONE)).toHaveLength(2);
+    await unhold();
+    await erasures.run(job(GONE));
+    expect((await erasures.get(at(HEAD), GONE, x.id)).state).toBe("done");
+  });
+
+  it("an exit that is opened again from the platform's workspace waits for a batch, and the next one sees it", async () => {
+    await seed(GONE, "again", 2);
+    const x = await shut();
+    await due(x);
+    await erasures.start(at(HEAD), claims(HEAD), x);
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    let taken!: () => void;
+    const locked = new Promise<void>((r) => (taken = r));
+    const renewal = kernel.mutate(
+      at(OFFICER),
+      async (tx) => {
+        await lockErasures(tx, GONE);
+        taken();
+        await gate;
+        exit = "stop";
+        await db.audit.record(tx, { action: "x.y", resourceType: "x", resourceId: "x" });
+      },
+      { action: "x.y" },
+    );
+    await locked;
+    const run = erasures.run(job(GONE));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(await files(GONE)).toHaveLength(2);
+    open();
+    await renewal;
+    await run;
+    expect(await erasures.get(at(HEAD), GONE, x.id)).toMatchObject({
+      state: "held",
+      heldWhy: "exit",
+    });
+    exit = "clear";
+    await erasures.run(job(GONE));
+    await expect(
+      kernel.mutate(at(OWNER), (tx) => lockErasures(tx, GONE), { action: "x.y" }),
+    ).rejects.toThrow(/only the platform/);
   });
 
   it("PostgreSQL holds the same rules", async () => {
@@ -1697,7 +1841,32 @@ describe("a workspace that has left (PR-UDF-180)", () => {
         [x.id, "b".repeat(64)],
       ),
     ).toMatch(/nothing else/);
+    // An open hold stops the approval and every write of a purge, whatever the services say.
+    const hold = (ctx: KernelContext, via: string) =>
+      raw(
+        ctx,
+        "tenancy.legal_hold.place",
+        `insert into tenancy.legal_hold (id, tenant_id, holds, why, placed_by, placed_via)
+         values ($1, $2, 'all', 'a letter', $3, $4)`,
+        [newId("hld"), GONE, ctx.principal.id, via],
+      );
+    expect(await hold(staff(HEAD), "platform")).toMatch(/security officer/);
+    expect(await hold(staff(OFFICER), "tenant")).toMatch(/security officer/);
+    expect(await hold(at(GONE_OWNER), "platform")).toMatch(/security officer/);
+    expect(await hold(staff(OFFICER), "platform")).toBeNull();
+    expect(await approve(staff(HEAD), x.id, "platform", "UDF_EXIT_HEAD")).toMatch(/legal hold/);
+    expect(
+      await raw(
+        staff(OFFICER2),
+        "tenancy.legal_hold.lift_ask",
+        "update tenancy.legal_hold set lift_asked_by = $2, lift_asked_at = now(), lift_why = 'over' where tenant_id = $1",
+        [GONE, OFFICER2],
+      ),
+    ).toMatch(/nobody lifts/);
     await erasures.cancel(at(DESK), x);
+    expect(await insert(staff(DESK), good)).toMatch(/legal hold/);
+    await unhold();
+    expect(await insert(staff(DESK), [yes.key, yes.sha256, "1999-01-01"])).toMatch(/older than/);
     const own = await erasures.request(at(GONE_OWNER), claims(GONE_OWNER), {
       kind: "workspace",
       tenantId: GONE,
@@ -1706,7 +1875,22 @@ describe("a workspace that has left (PR-UDF-180)", () => {
     expect(await approve(staff(HEAD), own.id, "platform", "UDF_EXIT_HEAD")).toMatch(
       /only for a workspace that has left/,
     );
-    await erasures.cancel(at(GONE_OWNER), { id: own.id, tenantId: GONE });
+    // Who approved as the platform's own and lost that role does not close it with a named role.
+    const o = { id: own.id, tenantId: GONE };
+    await yesOf(ROOT, o);
+    await erasures.approve(at(GONE_CHECK), claims(GONE_CHECK), o);
+    await week(own.id);
+    const lost = { ...staff(ROOT), principal: { ...at(ROOT).principal } };
+    lost.principal.roles = ["PLT_GRIEVANCE_OFFICER", "UDF_EXIT_HEAD"] as never;
+    expect(
+      await raw(
+        lost,
+        "tenancy.erasure.close",
+        "update tenancy.erasure set closed_at = now(), closed_by = $2, purge_at = now() + interval '30 days' where id = $1",
+        [own.id, ROOT],
+      ),
+    ).toMatch(/only for a workspace that has left/);
+    await erasures.cancel(at(GONE_OWNER), o);
   });
 });
 
@@ -1741,6 +1925,9 @@ describe("into a closed workspace, for the start alone (PR-UDF-180)", () => {
     expect(await refusal(enter(GONE_CHECK, x))).toBe("wait");
     await age(x.id, 2 * 24);
     told = [];
+    reached = false;
+    expect(await refusal(enter(GONE_CHECK, x))).toBe("not_told");
+    [reached, told] = [true, []];
     const { visit, erasure } = await enter(GONE_CHECK, x);
     expect(visit).toMatchObject({
       erasureId: x.id,
@@ -1781,9 +1968,24 @@ describe("into a closed workspace, for the start alone (PR-UDF-180)", () => {
     expect(await refusal(enter(CHECK, x))).not.toBeNull();
     expect(await refusal(enter(GONE_CHECK, x, { auth_time: 1000 }))).toBe("fresh_sign_in");
     expect(await refusal(enter(GONE_CHECK, x, { typ: "agent" }))).not.toBeNull();
+    // Closed for the kernel as well, which the handler of these tests leaves out.
+    const look = () =>
+      kernel
+        .read(at(GONE_CHECK), (tx) => tx.query("select 1"))
+        .then(
+          () => null,
+          (e: { meta?: { reason?: string } }) => e.meta?.reason,
+        );
+    expect(await look()).toBeNull();
+    await db.admin.query(`alter table tenancy.workspace_closure disable trigger user;
+      insert into tenancy.workspace_closure (tenant_id, erasure_id) values ('${GONE}', '${x.id}');
+      alter table tenancy.workspace_closure enable trigger user`);
+    expect(await look()).toBe("workspace_closed");
     answers.hold = "stop";
     const { visit } = await enter(GONE_CHECK, x);
     expect(await refusal(erasures.visit(visit, claims(GONE_CHECK), "start"))).toBe("hold");
+    expect(await look()).toBe("workspace_closed");
+    await db.admin.query("delete from tenancy.workspace_closure where erasure_id = $1", [x.id]);
     answers.hold = "clear";
     await db.admin.query(
       "update tenancy.membership set roles = '{ORG_MEMBER}' where user_id = $1",
@@ -2278,7 +2480,8 @@ describe("a restored database", () => {
         exitComplete: async () => "clear",
       },
     });
-    const yes = { key: "exit/2026/yes.pdf", sha256: "a".repeat(64), on: "2026-12-01" };
+    const today = new Date(Date.now() + 5.5 * 3_600_000).toISOString().slice(0, 10);
+    const yes = { key: "exit/2026/yes.pdf", sha256: "e".repeat(64), on: today };
     await seed(GONE, "again", 2);
     await backup();
     const e = await erasures.request(at(DESK), claims(DESK), {
