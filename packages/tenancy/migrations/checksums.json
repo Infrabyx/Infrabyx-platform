@@ -68,5 +68,6 @@
   "0068_workspace_left.sql": "440d5af03b1f3362d59add1cc565846dfabb2c767f20be112151db428e0eedea",
   "0069_erasure_held_exit.sql": "ee12153735ed5de1b5258230ab684faa1032ee90e4609c324909813e1669874d",
   "0070_external_branches_ledger.sql": "1bbd7f2116979ca57be9677e566c3719c3fb2147280e7b9d3bb542fef0a5ffb2",
-  "0071_external_grantee_kinds.sql": "f9c600652f6f3d2da7600c078f0541d754b7233cbd9cfbf32a7fc1d1cf2fdbaa"
+  "0071_external_grantee_kinds.sql": "f9c600652f6f3d2da7600c078f0541d754b7233cbd9cfbf32a7fc1d1cf2fdbaa",
+  "0072_hub_contact.sql": "3ffccfe9f20d8dbb2f98e7cbd0051d3077ee051c754f3056f583e20ab103595f"
 }

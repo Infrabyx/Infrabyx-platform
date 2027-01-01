@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PgSettingsStore, SettingsService } from "@infrabyx/config/settings";
 import type { AuditEntryInput, AuditSink, KernelContext, Tx } from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
-import { TenantBootstrap, TENANT_BOOTSTRAP_ACTION } from "./bootstrap.js";
+import { PLATFORM_ENSURE_ACTION, TenantBootstrap, TENANT_BOOTSTRAP_ACTION } from "./bootstrap.js";
 import { PgKernel } from "./kernel.js";
 import { PLATFORM_TENANT_ID } from "./context.js";
 import { freshDb, TENANCY_SOURCE, type TestDb } from "./__tests__/pg.js";
@@ -266,5 +266,55 @@ describe("R1-D-67 bootstrapTenant (PR-LDC-12)", () => {
         { signUpId: "s", origin: "PRICING", plan: "p", segment: "s", publish: async () => {} },
       ),
     ).rejects.toMatchObject({ code: "IPB-SEC-005" });
+  });
+});
+
+describe("R1-D-834 the line of the platform itself (PR-OH-61)", () => {
+  const line = async () =>
+    (
+      await db.admin.query(
+        "select product, name, status, sandbox from tenancy.tenant where id = 'tnt_platform'",
+      )
+    ).rows;
+  const entries = () => audit.entries.filter((e) => e.action === PLATFORM_ENSURE_ACTION);
+
+  it("is written once, in production too, when several starts ask at the same time", async () => {
+    expect(await line()).toEqual([]);
+    const prod = make("prod");
+    const all = await Promise.all([1, 2, 3].map(() => prod.ensurePlatform(platform)));
+    expect(all.filter((r) => r.created)).toHaveLength(1);
+    expect(await line()).toEqual([
+      { product: "PLATFORM", name: "Infrabyx", status: "active", sandbox: false },
+    ]);
+    expect(entries().filter((e) => (e.after as { created?: boolean }).created)).toHaveLength(1);
+    expect(entries()[0]).toMatchObject({ tenantId: "tnt_platform", resourceId: "tnt_platform" });
+  });
+
+  it("writes nothing at the next start, and leaves the name as it is", async () => {
+    const before = audit.entries.length;
+    expect(await make("prod").ensurePlatform(platform, { name: "Another" })).toEqual({
+      tenantId: "tnt_platform",
+      created: false,
+    });
+    expect(audit.entries.length).toBe(before);
+    expect((await line())[0]).toMatchObject({ name: "Infrabyx" });
+  });
+
+  it("is refused outside the platform, and for a line that is not the platform's", async () => {
+    const own: KernelContext = {
+      tenantId: tid(),
+      principal: { id: "usr_x", type: "user", roles: ["ORG_OWNER"] },
+    };
+    expect(await err(make().ensurePlatform(own))).toBe("IPB-SEC-005");
+    expect(await err(make().ensurePlatform({ ...platform, tenantId: tid() }))).toBe("IPB-SEC-005");
+    expect(await err(make().ensurePlatform({ ...own, tenantId: "tnt_platform" }))).toBe(
+      "IPB-SEC-005",
+    );
+    await expect(make().ensurePlatform(platform, { name: " " })).rejects.toThrow(RangeError);
+    await db.admin.query(
+      "update tenancy.tenant set status = 'suspended' where id = 'tnt_platform'",
+    );
+    await expect(make().ensurePlatform(platform)).rejects.toThrow(/must be PLATFORM and active/);
+    await db.admin.query("update tenancy.tenant set status = 'active' where id = 'tnt_platform'");
   });
 });

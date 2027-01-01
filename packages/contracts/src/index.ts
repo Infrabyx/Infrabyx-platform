@@ -10,6 +10,7 @@ export * from "./errors.js";
 export * from "./events/index.js";
 export * from "./modules.js";
 export * from "./module-lifecycle.js";
+export * from "./fee-catalogue.js";
 export * from "./licence-parts.js";
 export * from "./meters.js";
 export * from "./provider-incident.js";

@@ -943,6 +943,22 @@ export function lenderContractCases(
       },
     },
     {
+      name: "the first status of an application names the reference that the LSP gave it, and no status names another",
+      async run(l) {
+        const refs = ["lspapp_contract_named_1", "lspapp_contract_named_2"];
+        for (const ref of refs) {
+          const before = l.outbox().length;
+          const { applicationId } = await l.submitApplication(application(ref));
+          const all = byName(l.outbox().slice(before), "ApplicationStatusChanged").map((m) =>
+            ApplicationStatusChangedData.parse(m.event.data),
+          );
+          const first = all.find((d) => d.application_id === applicationId);
+          expect(first?.lsp_application_ref, "the first status names the application").toBe(ref);
+          for (const d of all) expect([undefined, ref]).toContain(d.lsp_application_ref);
+        }
+      },
+    },
+    {
       name: "the lender's status and reason texts, when given, are plain text for the codes it sent",
       async run(l) {
         const before = l.outbox().length;
