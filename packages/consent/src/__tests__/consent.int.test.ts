@@ -359,6 +359,39 @@ describe("form consents for marketing leads end 24 months after the last interac
   });
 });
 
+describe("the end of the audit ledger's oldest part asks for this hold (PR-UDF-178, R1-D-826)", () => {
+  it("as the app and as the role that deletes, and only in this workspace", async () => {
+    const asks = async (tenantId: string) => {
+      const answers: boolean[] = [];
+      for (const who of ["app_rw", "svc_ledger_cutter"]) {
+        await db.admin.query("begin");
+        try {
+          await db.admin.query(`set local role ${who}`);
+          await db.admin.query("select set_config('app.tenant_id', $1, true)", [tenantId]);
+          const r = await db.admin.query<{ held: boolean }>("select audit.ledger_held() as held");
+          answers.push(r.rows[0]!.held);
+        } finally {
+          await db.admin.query("rollback");
+        }
+      }
+      return answers;
+    };
+    const hold = (on: boolean) =>
+      new ConsentSubjects({ kernel: db.kernel, audit: db.audit }).legalHold(legal, {
+        tenantId: "tnt_platform",
+        subjectRef: "form:ledger@example.org",
+        on,
+        reason: "a pending dispute",
+      });
+    expect(await asks("tnt_platform")).toEqual([false, false]);
+    await hold(true);
+    expect(await asks("tnt_platform")).toEqual([true, true]);
+    expect(await asks("tnt_another")).toEqual([false, false]);
+    await hold(false);
+    expect(await asks("tnt_platform")).toEqual([false, false]);
+  });
+});
+
 describe("the Studio list (PL5 session 8b: Consent texts)", () => {
   it("lists every text and version for the DPO and the legal reviewer, and no one else", async () => {
     const all = await texts.list(dpo);
