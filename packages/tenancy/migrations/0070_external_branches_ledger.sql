@@ -51,15 +51,20 @@ revoke all on function tenancy.external_reads_ledger(text, date) from public;
 grant execute on function tenancy.external_reads_ledger(text, date) to app_rw, app_ro, app_external;
 
 -- What was asked for is what is approved and read: nobody who uses the database as the app changes what a
--- grant covers, nor its person or its days afterwards. Approving and revoking stay.
+-- grant covers, nor its person or its days afterwards. Approving and revoking stay, and the erasure of a
+-- workspace, whose own role (0054) takes the names away and nothing else.
 create function tenancy.external_grant_fixed() returns trigger
   language plpgsql set search_path = pg_catalog
   as $$
   declare
     steps constant text[] := array['state', 'approved_by', 'approved_at', 'expires_at', 'revoked_by', 'revoked_at'];
     ends  constant text[] := array['state', 'revoked_by', 'revoked_at'];
+    names constant text[] := array['grantee_name', 'organisation', 'purpose'];
   begin
     if pg_has_role(current_user, (select c.relowner from pg_class c where c.oid = tg_relid), 'member') then
+      return new;
+    end if;
+    if current_user = 'svc_workspace_eraser' and (to_jsonb(new) - names) = (to_jsonb(old) - names) then
       return new;
     end if;
     if (to_jsonb(new) - steps) is distinct from (to_jsonb(old) - steps)
