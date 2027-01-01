@@ -1,7 +1,7 @@
 // The parts of a product that a licence names in `modules` (Ecosystem Specification §6.27,
 // `EntitlementChanged`), and the one licence that may end by a date: a trial (Finbyx PR-FBX-2013;
 // R1-D-833). One list for the Hub, which signs them, and for the product, which opens a page by them.
-// The names are proposed (PR-132, #432) until the Specification has them. A product that is not here
+// The names are those of v1.9 (PR-132). A product that is not here
 // has not told its parts yet.
 export const LICENCE_PARTS = Object.freeze({
   FBX: [

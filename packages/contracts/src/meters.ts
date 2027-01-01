@@ -30,7 +30,7 @@ export const METERS = Object.freeze({
   AI_CREDITS: all("count"),
   AI_TOKENS_IN: all("token"),
   AI_TOKENS_OUT: all("token"),
-  // Finbyx (PR-FBX-2012; R1-D-820). Not in §6.27 yet: PR-123 proposes them.
+  // Finbyx (PR-FBX-2012; R1-D-820). §6.27 has them from version 1.9 (PR-123).
   LEGAL_ENTITIES: fbx("count"),
   NAMED_USERS: fbx("count"),
   ACTIVE_LOANS: fbx("count"),

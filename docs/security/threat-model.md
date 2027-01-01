@@ -4844,6 +4844,12 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (somebody shows a payment of the guarantee as one of the borrower):** the message says it is a share between lender and provider; the guide forbids it on the borrower's page.
 - **D (a licence that ended locks a client out of its data):** `mayIn` answers yes to reading and to both exports without looking at a licence. It gives no right by itself: role and row-level security decide as before.
 
+### 3.470 Texts that give the AI orders, and the class of a waiting call (`ai`, `vidhi`; PR-OH-60; R1-D-832)
+
+- **E (a text of somebody else steers the AI):** the guard knows more wordings and looks through signs that nobody sees. It stays a first filter: texts of others are data blocks, a tool outside the manifest stops the task, and a locked action waits for a person.
+- **D (an ordinary question is blocked):** sentences of daily work with the same words are in the test texts and must pass.
+- **I (a text stays open in an approval because its tool was marked too low):** each call is checked. Anything else than ids, codes, numbers, dates and hashes, and everything that looks like a person's number or address, brings back the class of the skill, sealed. A single name without a blank cannot be recognised; the guide says so.
+
 ### 3.469 The messages for the later loans (`contracts`; PR-UDF-1007; R1-D-831)
 
 - **S, T (somebody makes up a yes, or another payee):** the question and the answer are regulated messages, with a signature that is kept. The answer repeats the role and the amount that the borrower saw, and the guide says to compare them.
@@ -4867,3 +4873,22 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **The same for `contact_hash` of `LeadCaptured` and `candidate_hash` of `CareerApplicationReceived`** (#393, R1-D-720). A lead with another key or the old hash is refused by the receiver, because the hash does not fit the fields that it fetches. Nobody is written to by mistake.
 - **R, D (a withdrawal is lost because one product has another key or the old hash):** nothing fails there, so the guide has every product compare a value before the change. The person's opt-out in the product where it was given always holds.
 - **T (a message of the old form):** it has 64 hex characters too and cannot be told apart. It finds nobody; it never opts out a wrong person.
+
+### 3.472 The platform's own line in production (`tenancy`; PR-OH-61; R1-D-834)
+
+- **Somebody makes themselves staff of the platform with it:** the call writes the line of the tenant alone, no membership and no role. It needs platform scope in `tnt_platform`, which the kernel gives to `PLT_*` principals only.
+- **A customer's owner reaches the register of models:** not possible. `ORG_OWNER` has no platform scope, and the promotion still needs `PLT_SECURITY_OFFICER` and two people.
+- **Several starts at the same time:** one line, and each start that wrote or met it is in the ledger.
+- **A line with the same id that is not the platform's, or is suspended:** the call stops. It repairs nothing by itself.
+
+### 3.473 The application named in a status (`contracts`; PR-UDF-183; R1-D-835)
+
+- **S, T (a lender names the application of another lender's borrower):** the service provider looks only among the applications that it sent to this lender, and never replaces a number that is there. The guide says both.
+- **I (a reference tells something about the borrower):** it is the provider's own reference, which the lender holds already. It carries no personal data.
+
+### 3.474 The Operations Hub does not answer (`tenancy`, `config`; PR-124; R1-D-836)
+
+- **D (silence stops a client's work):** nothing reads this table to decide about a licence. It only tells the product's own staff.
+- **S, T (somebody hides the silence):** the line is written in platform scope in `tnt_platform` only, which row-level security holds too, and each write is in the ledger. A product that calls `answered` without an answer of the Hub hides it, so the call belongs behind a checked signature or a good reply.
+- **R (nobody was told):** the ledger has each notice. If the notice fails, nothing is recorded and the next run tells again.
+- **I:** three times, no client and no person.

@@ -1039,6 +1039,18 @@ keys:
       source: "Ecosystem Spec §3.6 and §4.2; PR-OH-48, owner answer #391, R1-D-738",
     }
   - {
+      key: int.hub.silence_days,
+      tier: PLATFORM,
+      type: int,
+      default: 7,
+      min: 1,
+      max: 30,
+      change: [PLT_SUPER_ADMIN],
+      mc: R2,
+      note: "after how many days without an answer of the Operations Hub the product tells its own staff, and again after as many more; it changes no licence and tells no client; nothing runs until a product starts the job",
+      source: "Ecosystem Spec §6.27; PR-124, owner answer #426, R1-D-836",
+    }
+  - {
       key: int.tenant_keys.enabled,
       tier: PLATFORM,
       type: bool,

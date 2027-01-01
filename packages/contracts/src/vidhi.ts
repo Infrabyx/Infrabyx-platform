@@ -73,6 +73,12 @@ export const SkillTool = z
     risk_class: z.enum(["R0", "R1", "R2", "R3", "R4", "R5"]).optional(),
     /** Role that must approve it (IPB-03-72). */
     required_role: z.string().optional(),
+    /**
+     * The class of what a call of this tool holds, where that is lower than the skill's
+     * `data_class_max`: for a tool whose arguments are only ids, codes, numbers and hashes. A call
+     * that holds anything else keeps the skill's class (PR-OH-60).
+     */
+    args_class: z.enum(["PUBLIC", "INTERNAL", "CONFIDENTIAL", "REGULATED"]).optional(),
   })
   .strict();
 export type SkillTool = z.infer<typeof SkillTool>;

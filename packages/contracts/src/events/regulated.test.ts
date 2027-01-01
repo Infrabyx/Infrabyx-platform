@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { REGULATED_MESSAGE_EVENTS, isRegulatedMessage } from "./regulated.js";
 
-/** As it was before PR-131 proposed its two at the end, and before v1.8 added its three. */
+/** As it was before v1.9 added its two (PR-131), and before v1.8 added its three. */
 const UNTIL_V18 = REGULATED_MESSAGE_EVENTS.slice(0, -2);
 const UNTIL_V17 = UNTIL_V18.slice(0, -3);
 

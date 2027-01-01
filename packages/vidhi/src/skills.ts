@@ -3,6 +3,8 @@
 // still load. A tool that is `locked: true`, or whose name matches the kernel locked list (or the
 // product's additions), caps that tool's effective ceiling at L2.
 import { SkillManifest, type AutonomyLevel, type SkillTool } from "@infrabyx/contracts/vidhi";
+import { atLeast } from "@infrabyx/contracts/data-class";
+import { Scrubber } from "@infrabyx/ai";
 import { lockedCategory, type LockedMatch } from "./locked.js";
 
 /** Last segments that make a non-write tool a read (listing payments is not making one). */
@@ -58,6 +60,32 @@ export function toolPolicy(manifest: SkillManifest, tool: SkillTool): ToolPolicy
   return { tool, locked, ceiling };
 }
 
+const scrubber = new Scrubber();
+/** An id, a code, a date or a hash: no blank, so no sentence and no full name. */
+const REFERENCE = /^[A-Za-z0-9_.:/+=-]{0,256}$/;
+const isReference = (s: string) => REFERENCE.test(s) && scrubber.detect(s).length === 0;
+function onlyReferences(v: unknown): boolean {
+  if (typeof v === "string" || typeof v === "number") return isReference(String(v));
+  if (Array.isArray(v)) return v.every(onlyReferences);
+  if (typeof v === "object" && v !== null)
+    return Object.entries(v).every(([k, x]) => isReference(k) && onlyReferences(x));
+  return true;
+}
+
+/**
+ * The class at which a waiting call is kept (PR-OH-60): the tool's `args_class` while the call holds
+ * only ids, codes, numbers and hashes, and the skill's `data_class_max` in every other case.
+ */
+export function callClass(
+  manifest: SkillManifest,
+  tool: SkillTool,
+  call: unknown,
+): SkillManifest["data_class_max"] {
+  const own = tool.args_class;
+  if (!own || atLeast(own, manifest.data_class_max)) return manifest.data_class_max;
+  return onlyReferences(call) ? own : manifest.data_class_max;
+}
+
 export class SkillRegistry {
   private readonly skills = new Map<string, LoadedSkill>();
   readonly issues: SkillLoadIssue[] = [];
@@ -102,6 +130,11 @@ export class SkillRegistry {
       }
       if (new Set(m.tools.map((t) => t.name)).size !== m.tools.length) {
         report("a tool is listed twice");
+        continue;
+      }
+      const above = m.tools.find((t) => t.args_class && !atLeast(m.data_class_max, t.args_class));
+      if (above) {
+        report(`tool ${above.name}: args_class is above the skill's data_class_max`);
         continue;
       }
       this.skills.set(m.key, {

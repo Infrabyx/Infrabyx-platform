@@ -1,5 +1,5 @@
 // The messages for the later loans (Udofin PR-UDF-1007; R1-D-831): key, signature, a valid message,
-// and what is refused. The names are proposed in PR-131.
+// and what is refused. The names are those of v1.9 (PR-131).
 import { describe, expect, it } from "vitest";
 import {
   COLLATERAL_EVENTS,

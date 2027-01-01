@@ -1654,6 +1654,7 @@ export class FakeLender {
     const statusText = STATUS_TEXT[to];
     await this.emit("ApplicationStatusChanged", {
       application_id: app.applicationId,
+      lsp_application_ref: app.lspRef,
       seq: app.seq,
       from,
       to,

@@ -11245,9 +11245,33 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
 
+## 7rq. Texts that give the AI orders, and the class of a waiting call (minors of `ai`, `vidhi`, `contracts` and `testing`; PR-OH-60; R1-D-832)
+
+No migration, no setting.
+
+- **`classifyInput` finds more wordings,** in English, Hindi and Hinglish, also behind signs that nobody sees. You can take out your own patterns for these. Keep a test with your own texts: no list knows every wording.
+- **Nothing else may hang on the guard.** Give texts of other people to the model as data blocks, and let a person confirm each locked action, as before.
+
+**A tool whose call holds only ids** can say so in the manifest of its skill:
+
+```json
+{
+  "name": "drafts.send",
+  "kind": "service",
+  "write": true,
+  "locked": false,
+  "args_class": "INTERNAL"
+}
+```
+
+- The waiting approval is then kept at `INTERNAL`, and needs no key. **Write the words into your own sealed record, and give the tool its id and a hash.**
+- The package looks at each call. A sentence, a telephone number, a PAN or an address of mail in it brings back the class of the skill, and the payload is sealed. So a mistake never leaves a text open.
+- A single name without a blank looks like a code. Never give a name to such a tool.
+- Without `args_class` nothing changes. With it, take out your own way around.
+
 ## 7rp. The messages for the later loans (minor of `contracts`; PR-UDF-1007; R1-D-831)
 
-No migration, no setting. Nothing is sent by the platform. **The names are proposed** (PR-131, #431) until the owner has approved them.
+No migration, no setting. Nothing is sent by the platform. The owner approved the names (PR-131) on 1 January 2027; version 1.9 of the Specification has them.
 
 ```ts
 import { LATER_LOAN_EVENTS, laterLoanIdempotencyKey } from "@infrabyx/contracts/events";
@@ -11319,7 +11343,7 @@ await identity.provisionNamedUser({
 
 ## 7rs. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
 
-No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
+No migration, no setting. The owner approved the names (PR-132) on 1 January 2027; version 1.9 of the Specification has them. Nothing is sent.
 
 **Product:**
 
@@ -11333,3 +11357,68 @@ No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent
 
 - **Read `UsageRecorded` with `UsageRecordedData` of this package.** A strict shape of your own with other field names refuses what the products send.
 - Read the daily comparison with `AppliedEntitlements`, and send `UsageDisputeAnswered` once for each decision, also when the answer is no.
+
+## 7rt. The platform's own line in production, and who asks for a model (minor of `tenancy`; PR-OH-61; R1-D-834)
+
+**Why:** `tenancy.tenant` had no line for `tnt_platform` in production, because only the seeds wrote it. A membership of your own staff, and every approval that waits at the platform, refer to that line and failed on a foreign key.
+
+**What to do, once, at the start of your product:**
+
+```ts
+await new TenantBootstrap({ kernel, audit, appEnv }).ensurePlatform(platformContext);
+```
+
+- `platformContext` is a context of `tnt_platform` with `scope: "platform"`, for example of your start-up service with a `PLT_*` role.
+- It is safe at each start. The first call writes the line and one ledger entry (`tenancy.tenant.ensure_platform`). Later calls write nothing. If you already wrote the line yourself, it stays as it is.
+- It stops with an error when the line is suspended, or is not the platform's.
+- It gives nobody a role.
+
+**Who asks for the promotion of a model in a product with one organisation:** a person of your staff, in their own name. Nothing in the rule changes.
+
+1. Call `ensurePlatform`.
+2. Make two people members of `tnt_platform`: one who asks, for example with `PLT_SUPER_ADMIN`, and another with `PLT_SECURITY_OFFICER`. One of them may also own your organisation; the two memberships are separate.
+3. The first signs in to the platform tenant and calls `requestPromotion`. The second approves. Nobody approves their own request.
+
+`ORG_OWNER` alone cannot ask. Take a service that asked in place of a person out again.
+
+No migration, no setting. Nothing is turned on.
+
+## 7ru. The application named in a status (minors of `contracts`, `fakes` and `testing`; PR-UDF-183; R1-D-835)
+
+**Why:** the lender answers an application with a receipt and no content. Its first message then carries its own number alone, and the service provider cannot tell which application that is.
+
+**What is new:** `ApplicationStatusChanged` has the optional field `lsp_application_ref`, the value of `ApplicationSubmitted`.
+
+- **The lender** sends it in the first status of each application. It may send it in every one.
+- **The service provider** finds its application by it, once, and keeps the lender's `application_id` with it. Look only among the applications that you sent to **this** lender. Refuse a status that names an application of yours which already has another number of that lender.
+- **No need to wait for the release to try it:** the schema of today lets an unknown field pass. Until you take the new version, check the value yourself.
+- **The contract of the lender** has a new case, "the first status of an application names the reference that the LSP gave it". It is red for a lender until it sends the field.
+
+The owner approved the name (PR-133) on 1 January 2027; version 1.9 of the Specification has it. No migration. Nothing is turned on.
+
+## 7rv. The Operations Hub does not answer (minors of `config` and `tenancy`; PR-124; R1-D-836)
+
+**Why:** for a regulated lender under a signed master agreement nothing stops when the Hub is silent. The last signed licence counts without a limit of time. So somebody of your own staff has to hear of it.
+
+```ts
+const hub = new HubSilence({
+  kernel,
+  audit,
+  settings,
+  onSilent: async (tx, { answeredAt, days }) => {
+    // Your own people on duty, by NOTIFY or an outbox event. Never a client.
+  },
+});
+
+await hub.answered(platformContext); // after each answer of the Hub
+await hub.tell(platformContext); // once a day, from your scheduler
+```
+
+- **What counts as an answer, you say.** Good signs are the Hub's daily `GET /v1/entitlements` and your own daily `GET /v1/catalogue/versions/{v}`. A message of the Hub counts too, but there can be none for months, so do not take messages alone.
+- `answered` writes at most once an hour. You can call it after every answer.
+- `tell` tells your staff when the days are over, and again after as many days more. An answer begins the count anew. The first run only begins to watch.
+- If `onSilent` fails, nothing is recorded and the next run tells them.
+- **The days:** the platform setting `int.hub.silence_days`, 1 to 30, 7 at first. A change needs a second person.
+- It changes no licence. `HubLicences` knows no greatest age of a licence, for any client.
+
+Migration `tenancy/0072` adds one table with at most one line. It is off until you call it.
