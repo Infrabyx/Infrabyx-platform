@@ -19,7 +19,13 @@ import { PLATFORM_TENANT_ID } from "./context.js";
 import { EcosystemInbox } from "./eco-inbox.js";
 import { TenantEntitlements } from "./entitlements.js";
 import { PgKernel } from "./kernel.js";
-import { HubLicences, type HubLicencesOptions, type LicenceNotice } from "./licences.js";
+import {
+  HubLicences,
+  LICENCE_NEVER_TAKES,
+  type HubLicencesOptions,
+  type LicenceNotice,
+  type LicenceUse,
+} from "./licences.js";
 import { TENANCY_SOURCE, freshDb, type TestDb } from "./__tests__/pg.js";
 
 class RecordingAudit implements AuditSink {
@@ -168,7 +174,7 @@ beforeAll(async () => {
   } as ConstructorParameters<typeof EcosystemInbox>[0]);
   await db.admin.query(
     `insert into tenancy.tenant (id, product, name)
-     select t, 'LD', t from unnest(array['tnt_platform', 'tnt_a', 'tnt_b', 'tnt_c', 'tnt_d', 'tnt_e', 'tnt_f', 'tnt_g', 'tnt_h', 'tnt_i', 'tnt_j', 'tnt_k', 'tnt_l', 'tnt_m', 'tnt_n', 'tnt_o']) t`,
+     select t, 'LD', t from unnest(array['tnt_platform', 'tnt_a', 'tnt_b', 'tnt_c', 'tnt_d', 'tnt_e', 'tnt_f', 'tnt_g', 'tnt_h', 'tnt_i', 'tnt_j', 'tnt_k', 'tnt_l', 'tnt_m', 'tnt_n', 'tnt_o', 'tnt_uses']) t`,
   );
 });
 afterAll(async () => db?.end());
@@ -227,6 +233,22 @@ describe("a licence that comes from the Operations Hub (PR-LD-69)", () => {
     // Moved to another SKU: the one it had is over, and does not fall back to anything.
     expect(await send("tnt_c", { version: 3, sku: "DOCS_PLUS" })).toBe(true);
     expect((await ask("tnt_c")).status).toBe("REVOKED");
+  });
+
+  it("never takes away reading, an export or the export of an exit (PR-OH-59)", async () => {
+    const may = (tenantId: string, use: LicenceUse) =>
+      kernel.read(owner(tenantId), (tx) => make().mayIn(tx, "doc.core", use));
+    // None at all, one that is active, and the same one revoked.
+    for (const use of LICENCE_NEVER_TAKES) expect(await may("tnt_uses", use), use).toBe(true);
+    expect(await may("tnt_uses", "WORK")).toBe(false);
+    expect(await send("tnt_uses", {})).toBe(true);
+    expect(await may("tnt_uses", "WORK")).toBe(true);
+    expect(
+      await send("tnt_uses", { version: 2, state: "OVER", modules: [], limits: { AI_CREDITS: 0 } }),
+    ).toBe(true);
+    expect(await may("tnt_uses", "WORK")).toBe(false);
+    for (const use of LICENCE_NEVER_TAKES) expect(await may("tnt_uses", use), use).toBe(true);
+    await expect(may("tnt_uses", "PRINT" as LicenceUse)).rejects.toThrow(RangeError);
   });
 
   it("refuses what the Hub did not sign for this workspace, and leaves the message waiting", async () => {

@@ -11159,3 +11159,42 @@ No migration. Nothing is sent and no lender is called: these are schemas, for th
 - **The borrower's product gets the short form:** `RECOVERY_PROJECTIONS[name]`, with the subject `projectionSubject(name)`. It refuses every unknown field, also inside its parts. The lender builds it from these fields and never by taking fields out of the full message. `LegalNoticeIssued` goes out only if the lender permits the copy.
 - **The full recovery messages:** the parts of `proposal`, `terms`, `breach_details`, `inventory` and `substitution` are checked where you use the Specification's names. **Look at what you send today under these names:** a text in `amount_paise`, for example, is now refused.
 - **`LoanDisbursed` takes `drawdown_id`** when the money answers a drawdown.
+
+## 7rn. A loss guarantee, and what no licence takes away (minors of `contracts` and `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
+
+No migration, no setting. Nothing is sent by the platform.
+
+**The six messages of section 6.11** are in `DLG_EVENTS`:
+
+```ts
+import { DLG_EVENTS, dlgIdempotencyKey, dlgLoanSetText } from "@infrabyx/contracts/events";
+import { sha256Hex } from "@infrabyx/crypto";
+
+const loans_sha256 = sha256Hex(dlgLoanSetText(loanIds));
+const data = DLG_EVENTS.DLGArrangementRegistered.schema.parse({ ...facts, loans_sha256 });
+```
+
+| Message                    | From → to                      | Key                     |
+| -------------------------- | ------------------------------ | ----------------------- |
+| `DLGArrangementRegistered` | Finbyx ↔ Udofin                | `dlg_id`, `version`     |
+| `DLGInvocationRaised`      | Finbyx → Udofin                | `invocation_id`         |
+| `DLGInvocationSettled`     | Finbyx ↔ Udofin                | `invocation_id`         |
+| `DLGPortfolioCoverage`     | Finbyx → Udofin                | `dlg_set_id`, `month`   |
+| `DLGDisclosurePublished`   | Udofin → Finbyx, LawDocsComply | `lsp_id`, `month`       |
+| `DLGRecoveryShared`        | Finbyx → Udofin                | `dlg_id`, `receipt_ref` |
+
+- **A percentage is text:** `"4.50"`. Money is whole paise.
+- **The set of loans never changes.** Compare `loans_sha256` with your own list. A renewal is a higher `version` with the same hash.
+- **Check the law yourself.** A cap over five per cent or a call after day 120 passes the schema, so that a person sees it. Use `dlgMonitor` of `@infrabyx/regcalc`, and count on no guarantee that breaks the rule.
+- **Show the borrower nothing of it.** The money of a guarantee is never credited to the loan.
+- **Keep these messages for replay for 365 days** (section 3.5).
+
+**What no licence can take away.** Each client may always read its data and take it out, whatever its licence says, also after the end of the licence and while it leaves. Ask in one place, so that this can be tested:
+
+```ts
+await licences.mayIn(tx, "legal.matters", "READ"); // always true; also "EXPORT" and "EXIT_EXPORT"
+await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
+```
+
+- It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
+- **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
