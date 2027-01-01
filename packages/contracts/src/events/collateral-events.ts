@@ -306,6 +306,8 @@ export const CollateralPledgeCreatedData = z
     pledge_request_id: ref.optional(),
     collateral_id: ref,
     loan_id: ref.optional(),
+    /** Before the loan has a number (PR-UDF-1007). */
+    application_id: ref.optional(),
     securities: securities.optional(),
     weight_grams: grams.optional(),
     evidence_sha256: sha256,
@@ -390,6 +392,9 @@ export const CollateralReleasedData = z
     collateral_id: ref,
     release_ref: ref,
     release_type: z.enum(RELEASE_TYPES),
+    /** So that a borrower's page finds the loan (PR-UDF-1007). */
+    loan_id: ref.optional(),
+    application_id: ref.optional(),
     registry_ref: ref.optional(),
     delay_days: z.number().int().min(0).max(36_500),
     compensation_paise: paiseNonNegative,
