@@ -11316,3 +11316,20 @@ await identity.provisionNamedUser({
 - **Also for every other realm, at the next `applyRealm`:** Keycloak is told `required` for a passkey that can be found without a name. Until now the text was `Yes`, which browsers do not know. A passkey made before may not show up on the sign-in page; the person then uses the password and adds the passkey again.
 - **Before you turn `passkeyProof` on:** if you changed the browser flow of the realm by hand, this one takes its place. To go back, choose the flow `browser` in Keycloak and take the option out.
 - **Adopt:** apply the realm again and take your own steps for the same thing out. No migration, setting or environment variable.
+
+## 7rr. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
+
+No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
+
+**Product:**
+
+- **Answer `GET /v1/entitlements?tenant=` with `AppliedEntitlements`:** each licence with the values of its newest signed message, and each part with its state. A client without a licence has two empty lists.
+- **`LICENCE_PARTS.FBX`** has the 18 parts of Finbyx, `TRIAL_SKUS.FBX` the SKU of its trial. `unknownLicenceParts("FBX", modules)` tells the names that Finbyx does not know.
+- **Send a dispute** as `UsageDisputeRequest` to `POST /v1/usage-disputes`, with your own id of the dispute as `Idempotency-Key`. Keep the `dispute_id` of the answer. `reason` is needed: words, or a code of yours if the client's words stay with you. A telephone number, an address of mail or a link in it is refused.
+- **Take `UsageDisputeAnswered`.** After `UPHELD` count again and send `UsageRecorded` with a higher `statement_version`. After `REJECTED` show the client the `answer`; the count stays.
+- **`UsageRecorded` has no address of its own.** It goes through your outbox like every event, to the address that the Hub gives you.
+
+**Operations Hub:**
+
+- **Read `UsageRecorded` with `UsageRecordedData` of this package.** A strict shape of your own with other field names refuses what the products send.
+- Read the daily comparison with `AppliedEntitlements`, and send `UsageDisputeAnswered` once for each decision, also when the answer is no.
