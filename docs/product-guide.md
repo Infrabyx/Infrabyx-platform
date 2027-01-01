@@ -11334,7 +11334,7 @@ await identity.provisionNamedUser({
 
 - **Without `passkeyProof`** Keycloak 26.8 says `pwd` for a passkey too. A rule that asks for a passkey can then never be met.
 - **`hwk` means any passkey,** also one that a phone keeps in step with other devices. For keys of your own models only, use `hardwarePasskeys` (§7ky). The two cannot be joined in one realm.
-- **A recovery code gets a person in, and no further:** a role that needs a second factor is refused, and the person sets up a new app or passkey. The owner decides whether it may count (OWNER-QUESTIONS #430).
+- **A recovery code gets a person in, and no further:** a role that needs a second factor is refused, and the person sets up a new app or passkey. It does not count as the second factor (owner, 1 January 2027; R1-D-840).
 - **`accountsWithoutEmail`:** nobody signs in with an address, only an administrator can set one, and the page for a forgotten password is off. Accounts whose user name is their address sign in as before. `setPassword` and `findUser` take an address, so they do not find an account with a name only.
 - **The list of known passwords** is in the package: `@infrabyx/connectors/policy/keycloak/ipb-common-passwords.txt`. With the stock Keycloak image, copy it to `/opt/keycloak/data/password-blacklists/` with `LICENSE.SecLists` beside it. The platform's customer image has it already. Keycloak refuses the realm while the file is missing.
 - **Also for every other realm, at the next `applyRealm`:** Keycloak is told `required` for a passkey that can be found without a name. Until now the text was `Yes`, which browsers do not know. A passkey made before may not show up on the sign-in page; the person then uses the password and adds the passkey again.
