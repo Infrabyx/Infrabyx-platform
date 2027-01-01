@@ -11198,3 +11198,30 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
+
+## 7rp. The messages for the later loans (minor of `contracts`; PR-UDF-1007; R1-D-831)
+
+No migration, no setting. Nothing is sent by the platform. **The names are proposed** (PR-131, #431) until the owner has approved them.
+
+```ts
+import { LATER_LOAN_EVENTS, laterLoanIdempotencyKey } from "@infrabyx/contracts/events";
+
+const data = LATER_LOAN_EVENTS.PayeeConfirmationRequested.schema.parse(facts);
+const key = laterLoanIdempotencyKey("PayeeConfirmationRequested", data);
+```
+
+| Message                              | From → to       | What it tells                                                                   |
+| ------------------------------------ | --------------- | ------------------------------------------------------------------------------- |
+| `LoanDetailsProvided`                | Udofin → lender | What the borrower answered for this kind of loan. A higher version replaces all |
+| `LoanStepRecorded`                   | lender → Udofin | A step that the lender took, with its day                                       |
+| `PayeeConfirmationRequested`, signed | lender → Udofin | May the lender pay the seller, the builder or another in place of the borrower? |
+| `PayeeConfirmationAnswered`, signed  | Udofin → lender | The borrower's yes or no                                                        |
+| `MetalPricePublished`                | lender → Udofin | The price of one gram of gold or silver, for an indicative figure               |
+
+- **`LOAN_QUESTIONS`** has the questions of each kind and the form of each answer. Ask more if you need to: an unknown question passes.
+- **One fact, one message.** A charge, metal in the vault, and metal or papers given back come as `CollateralChargeRegistered`, `CollateralPledgeCreated` and `CollateralReleased`. `LoanStepRecorded` refuses them (`LOAN_STEPS_TOLD_ELSEWHERE`). The lender puts `application_id` into the last two, so that the borrower's page finds the loan.
+- **Pay nobody without a yes.** The lender checks the signature, and compares the role and the amount of the answer with its question. No answer by `answer_by`, and a question that was withdrawn, are a no. A yes is no order to pay.
+- **Ask again after a change.** Another payee or another amount is a new `confirmation_id`.
+- **Check the law yourself.** A builder who is paid ahead of the building passes the schema, so that a person sees it.
+- **Never write an account number, a PAN or a telephone number** into a text. The schema refuses what looks like one; it cannot know a name.
+- The answers need the borrower's consent for this lender, and go when that consent or your own time for them ends.
