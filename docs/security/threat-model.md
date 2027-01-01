@@ -4822,6 +4822,13 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (somebody shows a payment of the guarantee as one of the borrower):** the message says it is a share between lender and provider; the guide forbids it on the borrower's page.
 - **D (a licence that ended locks a client out of its data):** `mayIn` answers yes to reading and to both exports without looking at a licence. It gives no right by itself: role and row-level security decide as before.
 
+### 3.471 Licences as applied, and a dispute about a count (`contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
+
+- **I (data of borrowers or users reaches the Hub):** every shape is closed; an unknown field is refused, and so is a text with a telephone number, an address of mail, a PAN, an Aadhaar number or a link. A name in a text cannot be recognised; a product may send a code in its place.
+- **S, T (a made-up answer to a dispute):** the message is not signed for evidence. It changes no licence, no count and no invoice: a count changes only by a new statement of the product.
+- **I (one client reads the licences of another):** the question names one client, and the door is the product's own, for the Hub's machine alone; the guide gives the shape and no door.
+- **D (a dispute without an end):** a refused dispute has an answer now, and it says why.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

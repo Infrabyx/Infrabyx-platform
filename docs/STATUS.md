@@ -99,6 +99,7 @@ Copy `infra/docker/trivyignore.yaml` into your own image scan. The entries below
 - **PR-UDF-180** (R1-D-822; guide §7ri; threat model 3.462; migrations `tenancy/0068`, `tenancy/0069`): the product's own staff can erase a workspace that has left, within the owner's limits (R1-D-809): the client's written yes on record, the exit complete, no legal hold and no open request, two people, and 30 days to undo it. Built off. **Do not turn it on before the owner's yes.**
 - **PR-FBX-2004** (R1-D-823; guide §7rj; threat model 3.463; migrations `tenancy/0070`, `tenancy/0071`, `audit/0017`): an outside reader, such as the auditor of a co-lender, sees only the branches of its grant. The audit ledger stays closed to it until a grant opens it.
 - **PR-UDF-1006 and PR-OH-59** (R1-D-829; guide §7rn; threat model 3.467): the schemas of the six messages about a loss guarantee; `HubLicences.mayIn`, which always says yes to reading, an export and the export of an exit. No migration, nothing is sent.
+- **PR-FBX-2013, PR-FBX-2014** (R1-D-833; #432; guide §7rr; threat model 3.471): the licences as a product applied them, a dispute about a count, and the Hub's decision. The names are proposed (PR-132) and wait for the owner. The Hub must read `UsageRecorded` with the schema of the package. No migration, nothing is sent.
 - **PR-EQ-1012** (R1-D-824; guide §7rk; threat model 3.464): published texts go to another environment in one file with hashes and become drafts there. Nothing is approved by the file. No migration.
 
 ## Eightieth session (28 Dec 2026, owner chat)

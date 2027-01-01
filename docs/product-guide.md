@@ -11198,3 +11198,20 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
+
+## 7rr. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
+
+No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
+
+**Product:**
+
+- **Answer `GET /v1/entitlements?tenant=` with `AppliedEntitlements`:** each licence with the values of its newest signed message, and each part with its state. A client without a licence has two empty lists.
+- **`LICENCE_PARTS.FBX`** has the 18 parts of Finbyx, `TRIAL_SKUS.FBX` the SKU of its trial. `unknownLicenceParts("FBX", modules)` tells the names that Finbyx does not know.
+- **Send a dispute** as `UsageDisputeRequest` to `POST /v1/usage-disputes`, with your own id of the dispute as `Idempotency-Key`. Keep the `dispute_id` of the answer. `reason` is needed: words, or a code of yours if the client's words stay with you. A telephone number, an address of mail or a link in it is refused.
+- **Take `UsageDisputeAnswered`.** After `UPHELD` count again and send `UsageRecorded` with a higher `statement_version`. After `REJECTED` show the client the `answer`; the count stays.
+- **`UsageRecorded` has no address of its own.** It goes through your outbox like every event, to the address that the Hub gives you.
+
+**Operations Hub:**
+
+- **Read `UsageRecorded` with `UsageRecordedData` of this package.** A strict shape of your own with other field names refuses what the products send.
+- Read the daily comparison with `AppliedEntitlements`, and send `UsageDisputeAnswered` once for each decision, also when the answer is no.
