@@ -14,6 +14,8 @@ import { writeZip } from "./zip.js";
 export const ATTACHMENTS_MAX_FILES = 20_000;
 export const ATTACHMENTS_DEFAULT_MAX_BYTES = 256 * 1024 * 1024;
 export const ATTACHMENTS_LIMIT_BYTES = 1024 * 1024 * 1024;
+/** The files of all its restricted folders together: each folder is sealed as one file in memory. */
+export const SEALED_FILES_LIMIT_BYTES = 256 * 1024 * 1024;
 /** Files that an archive in parts carries at most: its list is one signed text (PR-LD-70). */
 export const PARTS_MAX_FILES = 500_000;
 export const PARTS_DEFAULT_BYTES = 256 * 1024 * 1024;
@@ -110,7 +112,7 @@ export const partsCsv = (
     })),
   );
 
-export const leftOutCsv = (rows: readonly LeftOut[]): string | Buffer =>
+export const leftOutCsv = (rows: readonly LeftOut[]): Buffer =>
   toCsv(
     ["dataset", "record_id", "name", "reason", "meaning"],
     rows.map((r) => ({

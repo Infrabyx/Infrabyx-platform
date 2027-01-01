@@ -98,7 +98,9 @@ const errorText = (e: unknown): string => {
 
 /** The KYC contract: one list for the fake now and for every adapter later. */
 export function kycContractCases(fx: KycFixtures): Array<ContractCase<KycPort>> {
-  const noAadhaar = (v: unknown) => expect(JSON.stringify(v)).not.toMatch(AADHAAR_LIKE);
+  // A value that is a whole SHA-256 is not read: about one in forty has such a run by chance.
+  const noAadhaar = (v: unknown) =>
+    expect(JSON.stringify(v).replace(/"[0-9a-f]{64}"/g, '""')).not.toMatch(AADHAAR_LIKE);
   const returnUrl = () => fx.digilockerReturnUrl ?? DIGILOCKER_CONTRACT_RETURN_URL;
   const start = (p: KycPort) => {
     expect(typeof p.startDigilocker).toBe("function");

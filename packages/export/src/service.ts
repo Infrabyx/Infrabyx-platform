@@ -114,6 +114,7 @@ import {
   type PackagedArchive,
   type Relationship,
   type RenderedPart,
+  type SealedFiles,
 } from "./archive.js";
 import {
   folderOf,
@@ -127,12 +128,14 @@ import {
   ATTACHMENTS_DEFAULT_MAX_BYTES,
   ATTACHMENTS_LIMIT_BYTES,
   ATTACHMENTS_MAX_FILES,
+  SEALED_FILES_LIMIT_BYTES,
   openDataset,
   PARTS_DEFAULT_BYTES,
   PARTS_MAX_FILES,
   readAttachments,
   type ArchivePart,
   type Attachments,
+  type StoredFile,
   type PartCheckpoint,
   type PartOptions,
   type OpenSealed,
@@ -307,6 +310,11 @@ export interface ExportFilesCheck {
   /** What one archive carries: null where parts are switched on. */
   maxFiles: number | null;
   maxBytes: number | null;
+  /**
+   * The bytes of files that the restricted folders asked for carry together, parts or not
+   * (LDC-1001). Absent when none of their records has a file.
+   */
+  sealedMaxBytes?: number;
 }
 
 /** One of a person's own requests, for a page that lists them (LawDocs PR-LD-49). */
@@ -656,6 +664,10 @@ type StagedPackage = PackagedArchive & {
   /** Absent on a package of a version that stated "no legal hold" without asking (R1-D-546). */
   holdsAsked?: true;
   attachments?: Attachments;
+  /** The sealed folders, each staged as an object of its own: part name by path (LDC-1001). */
+  sealedParts?: Record<string, string>;
+  /** How many files the sealed folders carry and leave out; the lists are inside them. */
+  sealedFiles?: { files: number; leftOut: number };
 };
 
 const mapName = (m: ExportMap): string => parseMapVersion(m.map_version)?.product ?? "";
@@ -670,8 +682,6 @@ function assertUsableMap(m: ExportMap, profile: FolderProfile, open: OpenSealed 
       throw bad("the audit trail has no sealed values, files or subject");
     if (e.opens && !open) throw bad(`${name} opens a sealed column and there is no openSealed`);
     if (!e.attach) continue;
-    if (folderOf(profile, name).restricted)
-      throw bad(`${name} is in a restricted folder: its files would lie outside it`);
     if (e.attach.folder === profile.auditTrail)
       throw bad(`${e.attach.folder} is the audit folder of profile ${profile.id}`);
     if (profile.folders.some((f) => f.name === e.attach?.folder))
@@ -2082,8 +2092,10 @@ export class ExportService {
     head: StagedHead,
     entities: readonly string[],
   ): Promise<Attachments | undefined> {
-    const { map } = this.under(job);
-    const withFiles = entities.filter((e) => map.entities[e]?.attach);
+    const { map, profile } = this.under(job);
+    const withFiles = entities.filter(
+      (e) => map.entities[e]?.attach && !folderOf(profile, e).restricted,
+    );
     if (!withFiles.length) return undefined;
     const parts = await this.parts(ctx, job.id, "snapshot");
     const sets = [];
@@ -2105,6 +2117,57 @@ export class ExportService {
       ...(inParts ? { parts: inParts } : {}),
       tick: this.leaseTick(ctx, job),
     });
+  }
+
+  /**
+   * The files of the datasets in the job's restricted folders (LDC-1001), by folder, with their
+   * bytes: they go into the sealed folder and nowhere else. Never into a numbered part, which is
+   * not encrypted, so what does not fit is left out, and the list inside the folder says so.
+   */
+  private async sealedFilesOf(
+    ctx: KernelContext,
+    job: JobRow,
+    head: StagedHead,
+    entities: readonly string[],
+  ): Promise<Map<string, SealedFiles>> {
+    const { map, profile } = this.under(job);
+    const out = new Map<string, SealedFiles>();
+    const sets = new Map<string, Array<{ dataset: string; folder: string; files: StoredFile[] }>>();
+    const staged = await this.parts(ctx, job.id, "snapshot");
+    for (const dataset of entities) {
+      const attach = map.entities[dataset]?.attach;
+      const folder = folderOf(profile, dataset);
+      if (!attach || !folder.restricted) continue;
+      const d = await this.stageOf<DatasetInput>(staged.get(dataset)?.stage_key);
+      const set = { dataset, folder: attach.folder, files: [...(d.files ?? [])] };
+      sets.set(folder.name, [...(sets.get(folder.name) ?? []), set]);
+    }
+    let left = this.sealedLimit();
+    const tick = this.leaseTick(ctx, job);
+    for (const [folder, of] of sets) {
+      const found = await collectAttachments({
+        storage: this.o.storage,
+        tenantId: ctx.tenantId,
+        root: `${rootName(this.archiveInput(ctx, job, head, []))}/${folder}`,
+        sets: of,
+        maxBytes: left,
+        tick,
+      });
+      left -= found.files.reduce((n, f) => n + f.bytes, 0);
+      out.set(folder, {
+        ...found,
+        bytes: await readAttachments(this.o.storage, found, tick),
+      });
+    }
+    return out;
+  }
+
+  /** Bytes of files that the restricted folders of one archive carry together. */
+  private sealedLimit(): number {
+    return Math.min(
+      this.o.attachmentsMaxBytes ?? ATTACHMENTS_DEFAULT_MAX_BYTES,
+      SEALED_FILES_LIMIT_BYTES,
+    );
   }
 
   /** `again` makes a finished `package` or `sign` step run once more. */
@@ -2193,6 +2256,7 @@ export class ExportService {
         const attachments = await this.attachmentsOf(ctx, job, head, entities);
         // Each restricted class gets a fresh data key, wrapped by the tenant's key; only the wrapped
         // key is staged, the plaintext key seals the folder here and is dropped.
+        const sealedFiles = await this.sealedFilesOf(ctx, job, head, entities);
         const keys = await this.restrictedKeys(ctx, job.restricted_classes ?? []);
         const pkg = packageArchive(
           {
@@ -2200,14 +2264,36 @@ export class ExportService {
             restrictedKeys: new Map(keys.map((k) => [k.cls, k.plaintext])),
             ...(legalHold ? { legalHold } : {}),
             ...(attachments ? { attachments } : {}),
+            ...(sealedFiles.size ? { sealedFiles } : {}),
           },
           rendered,
         );
         for (const k of keys) k.plaintext.fill(0);
+        // A sealed folder with files can be large: it is staged as it is, beside the package.
+        const sealedParts: Record<string, string> = {};
+        for (const r of pkg.manifest.restricted_folders ?? []) {
+          if (!sealedFiles.has(r.folder)) continue;
+          const body = pkg.files.find(([p]) => p === r.file)?.[1] as Buffer;
+          // Under its first dataset's name: in this step only `*` is a part of its own.
+          const part = r.datasets[0] as string;
+          sealedParts[r.file] = part;
+          await this.finishPart(ctx, job, part, "package", body);
+        }
+        const inside = [...sealedFiles.values()];
         const staged: StagedPackage = {
           ...pkg,
+          files: pkg.files.filter(([p]) => !Object.hasOwn(sealedParts, p)),
           holdsAsked: true,
           ...(attachments ? { attachments } : {}),
+          ...(inside.length
+            ? {
+                sealedParts,
+                sealedFiles: {
+                  files: inside.reduce((n, x) => n + x.files.length, 0),
+                  leftOut: inside.reduce((n, x) => n + x.leftOut.length, 0),
+                },
+              }
+            : {}),
           wrapped: keys.map((k) => ({
             cls: k.cls,
             keyId: k.keyId,
@@ -2239,14 +2325,25 @@ export class ExportService {
       const attached = pkg.attachments
         ? await readAttachments(this.o.storage, pkg.attachments, this.leaseTick(ctx, job))
         : undefined;
+      for (const [path, part] of Object.entries(pkg.sealedParts ?? {})) {
+        const key = pkgParts.get(part)?.stage_key;
+        const body = key ? Buffer.from((await this.o.storage.get(key)).body) : null;
+        const said = pkg.manifest.files.find((f) => f.path === path)?.sha256;
+        if (!body || sha256Hex(body) !== said)
+          throw new Error("a sealed folder is not the one that the manifest names");
+        pkg.files.push([path, body]);
+      }
       await this.deliver(
         ctx,
         job,
         head,
         zipArchive(i, rendered, pkg, jws, attached),
         pkg.wrapped ?? [],
-        pkg.attachments?.files.length ? highestClass([dataClass, "REGULATED"]) : dataClass,
+        pkg.attachments?.files.length || pkg.sealedFiles?.files
+          ? highestClass([dataClass, "REGULATED"])
+          : dataClass,
         pkg.attachments,
+        pkg.sealedFiles,
       );
       await this.dropStage(ctx, job.id);
       if (job.target_id) await this.deliverJobArchive(ctx, job, head.archiveId);
@@ -2363,6 +2460,7 @@ export class ExportService {
     wrapped: StagedPackage["wrapped"],
     dataClass: DataClass,
     attachments?: Attachments,
+    sealedFiles?: StagedPackage["sealedFiles"],
   ): Promise<void> {
     const tenantId = ctx.tenantId;
     const archiveId = head.archiveId;
@@ -2467,8 +2565,12 @@ export class ExportService {
             built.files.size,
             built.manifestHash,
             job.lease_token,
-            attachments?.files.length ?? null,
-            attachments?.leftOut.length ?? null,
+            attachments || sealedFiles
+              ? (attachments?.files.length ?? 0) + (sealedFiles?.files ?? 0)
+              : null,
+            attachments || sealedFiles
+              ? (attachments?.leftOut.length ?? 0) + (sealedFiles?.leftOut ?? 0)
+              : null,
             further.length || null,
           ],
         );
@@ -2678,10 +2780,19 @@ export class ExportService {
       if (!this.isUser(ctx, EXPORT_DIRECT_ROLE) && !this.isUser(ctx, EXPORT_REQUEST_ROLE))
         throw new IpbError("IPB-EXP-005");
       entities = entitiesFor(map, this.scopeOf(req));
-      targetId = this.extrasOf(req).targetId;
+      const extras = this.extrasOf(req);
+      targetId = extras.targetId;
+      entities = entities.filter((n) => {
+        const c = folderOf(this.profile, n).restricted;
+        return !c || extras.restricted.includes(c);
+      });
       if (req.asOf && req.asOf.getTime() < this.now().getTime()) o.asOf = req.asOf;
     }
-    const n = await countFiles(this.o.kernel, worker, map, entities, o);
+    const inside = (e: string) =>
+      !("map" in req) && folderOf(this.profile, e).restricted !== undefined;
+    const open = entities.filter((e) => !inside(e));
+    const n = await countFiles(this.o.kernel, worker, map, open, o);
+    const shut = await countFiles(this.o.kernel, worker, map, entities.filter(inside), o);
     const parts = this.o.attachmentParts !== undefined && targetId === null;
     const maxFiles = parts ? PARTS_MAX_FILES : ATTACHMENTS_MAX_FILES;
     const maxBytes = Math.min(
@@ -2697,12 +2808,23 @@ export class ExportService {
           : size === null
             ? null
             : size <= (parts ? ATTACHMENTS_LIMIT_BYTES : maxBytes);
+    const sealedMaxBytes = this.sealedLimit();
+    const shutFits =
+      shut.files === 0
+        ? true
+        : shut.files > ATTACHMENTS_MAX_FILES
+          ? false
+          : shut.bytes === null
+            ? null
+            : shut.bytes <= sealedMaxBytes;
     return {
-      files: n.files,
-      bytes: n.bytes,
-      fits,
+      files: n.files + shut.files,
+      bytes: n.bytes === null || shut.bytes === null ? null : n.bytes + shut.bytes,
+      // One that is sure not to fit decides; then one that nobody can say.
+      fits: fits === false || shutFits === false ? false : fits === null ? null : shutFits,
       maxFiles: parts ? null : maxFiles,
       maxBytes: parts ? null : maxBytes,
+      ...(shut.files ? { sealedMaxBytes } : {}),
     };
   }
 

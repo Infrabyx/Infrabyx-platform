@@ -53,4 +53,18 @@ describe("opens, attach and subject in an export map (R1-D-605)", () => {
     expect(requiredMapBump(map({}), map({ subject: { column: "c" } }))).toBe("major");
     expect(requiredMapBump(map({ opens, attach }), map({ opens, attach }))).toBe("none");
   });
+  it("takes changedAt and standsFor, each a minor step (LDC-1002, LDC-1004)", () => {
+    const ok = (x: object) => ExportMapEntity.safeParse({ ...e, ...x }).success;
+    const changedAt = { column: "updated_at" };
+    expect(ok({ changedAt, standsFor: "a.c" })).toBe(true);
+    expect(ok({ changedAt, asOf: { column: "created_at" } })).toBe(false);
+    expect(ok({ changedAt, fields: ["name"] })).toBe(false);
+    expect(ok({ standsFor: "c" })).toBe(false);
+    for (const x of [{ changedAt }, { standsFor: "a.c" }]) {
+      expect(ok({ ...x, source: "audit.ledger" })).toBe(false);
+      expect(requiredMapBump(map({}), map(x))).toBe("minor");
+      expect(requiredMapBump(map(x), map({}))).toBe("minor");
+      expect(requiredMapBump(map(x), map(x))).toBe("none");
+    }
+  });
 });

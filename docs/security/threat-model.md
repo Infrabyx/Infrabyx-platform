@@ -4903,3 +4903,14 @@ Shapes only. Nothing is sent or stored by the platform.
 - **Identity numbers:** every open shape refuses what looks like an Aadhaar number, a PAN, a mail address or a telephone number. A name in free words cannot be recognised.
 - **A false list of prices:** a product checks the signature before it reads the document, and never takes an older one, or one with a module that it does not know. A price of an unknown model is not shown.
 - **Left:** a name inside `place`, `purpose` or the reason of a refusal. The producer looks at these.
+
+### 3.476 Files in a sealed folder, and archives that carry changes (`export`; LDC-1001, LDC-1002, LDC-1004; R1-D-838)
+
+- **A file of a restricted folder outside its seal:** these files are collected apart from the others. They, their names and the list of those left out go into the inner archive before it is sealed, and never into a numbered part, which has no encryption. A test searches the whole outer archive for their names and words.
+- **More people who can read them:** none. Who may ask for the folder, the second person, the fresh key and its single release are the same as before. Without the class asked for, the datasets and their files stay out.
+- **A sealed folder exchanged while it waits:** it is stored already encrypted, and at delivery its SHA-256 has to be the one of the manifest.
+- **A file of another workspace or from quarantine:** the same checks as for every other file.
+- **Too much memory:** one limit for the files of all restricted folders of an archive (256 MiB at most).
+- **A deletion that nobody notices:** an incremental names the ids of all rows there are. The ids are in the archive only for a dataset that the archive holds anyway, and the rows that `leaveOut` keeps back are not among them.
+- **A wrong table in `standsFor`:** it would put false lines into the list of relationships. The database has to confirm that the view reads the table.
+- **Left:** a row changed without its time being set is missing until the next full archive.

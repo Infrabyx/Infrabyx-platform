@@ -11468,3 +11468,23 @@ if (no) return keepWhatYouHave(no);
 
 - Show no price of a `model` that is not in `FEE_PRICE_MODELS`. What a client pays is in its own signed agreement, never in this list.
 - **Operations Hub:** sign and send the document that you have today; no field changes. Answer `GET /v1/catalogue/versions/{v}` for a number and for `current`. A fee that is a share of an amount needs a price model that the Hub does not have yet.
+
+## 7rx. Archives: files in a sealed folder, a view's relationships, and only what changed (minors of `contracts` and `export`; LDC-1001, LDC-1002, LDC-1004; R1-D-838)
+
+All three are fields of your export map, each a minor step of its version. Without them your archives stay as they are, byte for byte. No migration.
+
+- **Files in a sealed folder.** A dataset that your folder profile puts into a restricted folder may have `attach` now. The files are inside the sealed part, in `<attach.folder>/<record id>/`, with `file-list.csv` (which record each belongs to) and, if something had to stay out, `files-left-out.csv` with the reason. Outside the sealed part nothing names them. The folder's key opens everything, with the same command as before. All restricted folders of one archive carry 256 MiB of files together, or your `attachmentsMaxBytes` if that is less; `checkFiles` tells before the start whether they fit (`sealedMaxBytes`). They never go into a numbered part.
+- **Relationships of a view.** `"source": "app.contract_visible", "standsFor": "app.contract"`. The view has to read the table and keep the names of the key columns. Name the table on both sides of a relationship, if both are views.
+- **Only what changed.** `"changedAt": { "column": "updated_at" }`, for a table whose rows change in place; `asOf` stays for rows that never change, and a dataset has one of the two. A daily or weekly archive then holds:
+  - `changes/<dataset>.jsonl`, the rows added or changed since the last archive (with ten minutes before it), as they are now;
+  - `changes/<dataset>-ids.csv`, the ids of all rows there are now. A row of an earlier archive that it does not name was deleted.
+
+**What you have to do for `changedAt`:** set the column at every change, best with a trigger, and give it an index. A row without a value is carried each time. Raw SQL that forgets the column makes a change that only the next full archive shows, so make a full one from time to time, for example each month.
+
+**To put a chain together:** read the full archive, then each later one in order: put its changed rows over the old ones, then take out every row that its list of ids does not name. `verify-changes.mjs`, in each such archive, does this and tells if a row is missing:
+
+```bash
+node "00 Start Here/verify/verify-changes.mjs" <full archive> <next> <next>
+```
+
+Run `verify.mjs --chain` first: it checks the signatures and every file.
