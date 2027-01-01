@@ -11014,7 +11014,7 @@ In a policy of your own call `tenancy.entitlement_limit_kept('AI_CREDITS')` in p
 
 - **The products first, then the Hub.** A product with an older version refuses a message with `state`, and its inbox keeps it.
 
-## 7rg. The messages of Specification 1.8 (minor of `contracts`; PR-FBX-2001, 2003, 2007, 2009, 2012; R1-D-820)
+## 7rg. The messages of Specification 1.8 (minor of `contracts`; PR-FBX-2001, 2003, 2007, 2009, 2012, PR-UDF-171, 173, 174; R1-D-820, R1-D-827)
 
 No migration, no setting. Nothing is sent by the platform; the schemas are ready for the product that sends and the one that reads.
 
@@ -11036,6 +11036,9 @@ const data = schema.parse(message);
 
 - **The reader first, then the sender.** A product with an older version refuses these messages as unknown.
 - **`LoanReopened` and `PaymentReversed`:** show the lender's wording and position. Ask for no payment of your own.
+- **The notice of a sale** has `amount_due_paise`, more than zero. The owner approved the name on 1 January 2027 (PR-130). For your tests, `FakeLender.saleNotice(loanId)` gives a signed notice, and `{ notice_ref, status: "WITHDRAWN" }` takes it back.
+- **Who pays the conciliator:** `cost_borne_by` (`LENDER` or `HALF_EACH`) and `borrower_share_paise` in `ADRReferralCreated`, with `CONCILIATION_INVITATION` only. Without them name no cost, and say that the lender's invitation has it. **The borrower's product takes this version first:** its view is strict, and an older one refuses a referral with these fields.
+- **An answer that was reviewed at the lender:** `reviewed_by_role`, `reviewed_at` and `internal_ombudsman` in `GrievanceUpdated`, all or none. Ask `grievanceReviewProblem(data, event.time)` too; it answers `null` when the review is not later than the message.
 - **The feed:** `basis` and `basis_ref` say why an item may go; without them it is refused. `RECOVERY_FEED_PAYLOADS` lists what each kind may hold. Never give a lender on Finbyx both the feed and the messages themselves.
 - **The daily file:** `DailyReconciliationRow` for each line, `DailyReconciliationManifest` for its manifest. Check the signature and the SHA-256 of the bytes first, then `dailyReconciliationProblems(manifest, rows)`; an empty list means that the file agrees with itself. Comparing two files stays with you.
 - **Who may receive what:** an entry of `consent_purposes` takes `recipient` and `valid_until`; the codes are in `SHARING_PURPOSES`. A lender tells an LSP only what an entry covers whose recipient is that LSP.
@@ -11052,3 +11055,237 @@ new CmsStudio({ ...options, words: HINDI_WORDS });
 - **Let a person who reads Hindi check `HINDI_WORDS` first.** It is a proposal of the platform. Your own phrases go beside it: `words: { ...HINDI_WORDS, banned: [...HINDI_WORDS.banned, "…"] }`.
 - **"कोई गारंटी नहीं" passes, "गारंटी है, नहीं तो पैसा वापस" does not.** The negation counts within two words after the phrase, and only in the same clause. Where the check is not sure, it refuses.
 - **Your own test for Hindi can go** once it says the same.
+
+## 7ri. A workspace that has left (minor of `tenancy` and `contracts`; PR-UDF-180; R1-D-822). Off: do not turn it on before the owner's yes
+
+**Two migrations:** `tenancy/0068` and `tenancy/0069`. Read §7nj first; everything there counts here too.
+
+**(a) Your own staff erase the workspace**
+
+1. **Name the roles** in a migration of yours. One asks, two others approve. Each person holds the role in the platform's own workspace, and a `PLT_*` role beside it:
+
+```sql
+select tenancy.erasure_names_left_role('UDF_EXIT_DESK', true, false, 'asks after the exit of a client');
+select tenancy.erasure_names_left_role('UDF_EXIT_HEAD', false, true, 'approves after the exit of a client');
+```
+
+2. **Give `Erasures` the option,** with a decision of its own, which `trust.erasure.decisions` names too (`<product>:workspace:<decision>`):
+
+```ts
+leftWorkspace: {
+  decision: "…", // not the one of `enabled.workspace`
+  agreed: async (tx, w) => ((await exits.fileSaysYes(w.left!)) ? "clear" : "stop"),
+  exitComplete: async (tx, w) => ((await exits.complete(w.tenantId)) ? "clear" : "stop"),
+}
+```
+
+3. **Ask with the client's written yes:** `request(ctx, claims, { kind: "workspace", tenantId, targets: [tenantId], left: { key, sha256, on } })`.
+
+- **`agreed`** opens the stored file, compares its hash and its class (`REGULATED`), and knows that it is this client's yes. **Keep the file in the platform's own workspace,** so that it outlives the client's.
+- **`exitComplete`** says that the client has its export and nothing of the exit is open. Both are asked again before every batch, also after a restore. So keep what they read outside the workspace, or name it `stay`. If not, the erasure stops in the middle, as `held` with `exit`.
+- **What opens an exit again, or takes the yes back, takes the client's lock first:** `await lockErasures(tx, clientTenantId)` in the same transaction of the platform's workspace. Otherwise a batch that runs at that moment does not see it. `tx` of the two checks is in the client's workspace, so read your own records in a transaction of your own.
+- **A court's order after the client has left:** `new LegalHolds({ kernel, audit }).placeByStaff(ctx, tenantId, { holds: "all" }, why)`, by a person with `PLT_SECURITY_OFFICER` or `PLT_DPO`; `listByStaff` shows the holds. Any open hold in that list stops this erasure, also when your own `hold` check says `clear`. **Nobody lifts such a hold yet,** so place it only for a real order.
+- **A yes counts once:** when somebody other than the person who asked cancels, the client gives a new one (`yes_used`).
+- **The names of the roles count for the whole database.** Two products in one database would share them.
+- **What stays:** seven days before the closing, 30 days before the purge, every message, a legal hold, an open request. An owner of the workspace or a security officer cancels it alone until the start.
+- **Show `exit` and `checker_signed_in`** if your screens list every reason and every notice.
+
+**(b) Who approved comes in after the closing**
+
+```ts
+const { visit, erasure } = await erasures.letIn(claims, { tenantId, id }); // right after the sign-in
+await erasures.visit(visit, freshClaims, "start"); // or "cancel", when `visit.may` has it
+```
+
+- Call `letIn` in the place where your sign-in answers "this workspace is closed" (`workspace_closed`). Whoever is refused stays out as today.
+- **The owners are told before anybody comes in.** When your `notify` cannot reach them, the answer is `not_told`.
+- **Keep the visit on your server,** by a cookie of its own, for 15 minutes. Make no ordinary session from it. The page shows `erasure` and one button.
+- `start` wants a sign-in of the last five minutes, so ask for it again when the person waited.
+
+## 7rj. An outside reader: branches and the audit ledger (minor of `tenancy` and `audit`; PR-FBX-2004; R1-D-823)
+
+**Three migrations:** `tenancy/0070`, `tenancy/0071` and `audit/0017`. Take both packages together. Nobody reads more than before until a grant says so.
+
+- **Row policies that call `tenancy.branch_allowed`** now work for the reader of an external grant. The branches come from the grant: all branches when it lists none. Grant your own helper functions to `app_external` yourself, for example one that checks the legal entity. A restrictive policy with `tenancy.external_allows(…)` stays a must.
+- **`auditTrail: true`** in `ExternalGrants.request` or `fromApproved` opens the audit ledger to this one grant:
+
+```ts
+await new ExternalReads({ kernel, audit }).read(
+  externalContext(tenantId, granteeId, grantId),
+  "audit.ledger",
+  "select seq, occurred_at, actor_id, action, resource_type, resource_id from audit.ledger order by seq limit 500",
+);
+```
+
+- **What the reader gets:** the lines of the grant's period and branches. A grant without branches must cover every legal entity of the workspace; if not, the answer is empty. A line without a branch is never shown to a grant that lists branches.
+- **Name the columns.** `select *` is refused, because no hash is shown. Show the result of `verify` to an auditor who asks whether the ledger is whole.
+- **`branchIds: []` is refused now.** Before, an empty list opened every branch. Leave it out when you mean every branch.
+- **A grant stays as it was asked for.** PostgreSQL refuses a change of what it covers, of its person and of its days. Revoke it and open a new one.
+- **Ids in a line can lead to a person.** Say in the grant's purpose why the ledger is needed, and show it only to those whose work it is.
+- **New kinds:** `co_lender_or_investor_auditor`, `provider_assurance`. If your screen lists the kinds in words, add these two.
+
+## 7rk. Texts from one environment to another (minor of `cms`; PR-EQ-1012; R1-D-824)
+
+No migration. Use it to bring approved pages and policies from staging to a new environment, in place of typing them again.
+
+```ts
+const carry = new ContentCarry({ kernel, audit, product: "EQU", studio, policies });
+// In staging, by an editor of the platform:
+const { file, text } = await carry.write(ctx, { packId, from: "staging", policies: true });
+// In the other environment, by an editor there:
+const report = await carry.read(ctx, text, { sha256, packId, parts: ["items"] });
+// And by the maker of policies (PLT_LEGAL_REVIEWER):
+await carry.read(ctx, text, { sha256, packId, parts: ["policies"], policiesEffectiveAt });
+```
+
+- **Write `file.sha256` into the approval of the texts** and give it to the reader by another way than the file, for example in the ticket. `read` refuses any other file.
+- **Order:** put the pictures into the media library first, with their alternative text. Then read the file in. `missingPictures` names what is not there; upload it and read the file in again.
+- **Then as always:** the legal reviewer gives each proposed claim its class, and another person approves each page.
+- **`report.items` and `report.policies`** say for each entry: `drafted`, `changed`, `unchanged`, `busy` (somebody works on it here), `needs_change_class` or `refused` with `why`. One that is refused does not hold up the others.
+- **`openLinks`** names ids inside a text that nothing here answers to, for example a menu entry to a page that is not in the file. Correct them in the Studio.
+- **A policy that is there already** needs `policyChange: { terms: "MAJOR" }`. A MAJOR change asks for notice (IPB-05-06).
+- **`policyParams: true`** in `write` also takes the parameters: names of officers, addresses, law. They differ between environments. Look at them before you approve the proposal.
+- **Not in the file:** drafts, redirects, templates of the template library, tenants' own texts, and the pictures themselves.
+
+## 7rl. The end of the audit ledger's oldest part (minors of `audit`, `consent` and `trust`; PR-UDF-178; R1-D-826). Off: do not turn it on before the owner's yes
+
+Migrations `audit/0018`, `consent/0011` and `trust/0006`, in any order. The first line is due in 2034 at the earliest. You need nothing now but the migrations.
+
+```ts
+const cuts = new LedgerCuts({
+  kernel,
+  audit,
+  settings,
+  storage,
+  kms,
+  anchorKeyId,
+  product: "UDF",
+  keepYears: 10, // 8 at least; longer when a law or your contracts ask for it
+  decision: "UDF-D-901", // the owner's decision; the setting names the same one
+  // the holds of the platform's packages are asked for you; answer for what only you know
+  stays: async (tx, { throughDay }) => ({
+    hold: (await ownHoldIsOpen(tx)) ? "held" : "none",
+    keepFrom: await firstDayThatMustStay(tx),
+  }),
+});
+const { entries } = await cuts.count(caller, tenantId, "2026-12-31");
+const { id } = await cuts.request(caller, claims, { tenantId, day: "2026-12-31", entries });
+await cuts.approve(otherCaller, otherClaims, { tenantId, id });
+// every day, from one worker:
+await tenants.withClosed().run((ctx) => cuts.run(ctx));
+```
+
+- **Turn it on** with `UDF:ledger:10:UDF-D-901` in `trust.cleanup.decisions`. Two people change that setting. The years are never fewer than `ipb.sec.ledger_retention_years`.
+- **`stays` is asked before every step.** `hold` is `none` only when nobody in the workspace is under a legal hold. `keepFrom` is the first day of which one line must stay: the oldest loan that still runs, open proceedings, your own policy. If you cannot say it, throw: nothing goes. Where you place a hold, take `lockErasures(tx)` first.
+- **Place every legal hold with `LegalHolds`** (`place`, or `placeByStaff` for a workspace whose people are gone). PostgreSQL then refuses each batch by itself. It does the same for the holds of `ConsentSubjects.legalHold` and `TrustSweep.legalHold`. A hold in a table of your own stops the job only through `stays`.
+- **What the AI runs keep** (`ai.run_hold`) is no legal hold: it ties a run to its decision. If the lines of that decision must stay as long, say so with `keepFrom`.
+- **If you install `consent` or `trust`, run their migrations too.** Without them the job fails and nothing goes.
+- **All days here are UTC days,** as the anchors are. A loan that began on 1 April in India, before 05:30, lies in the UTC day of 31 March: give that day as `keepFrom`, or simply the day before.
+- **A day goes as a whole or not at all,** and only a day with a signed anchor that was written after the day was over. `day_split` means: take another day.
+- **Two people of the platform's staff** ask and approve, each with a hardware passkey. The job begins 72 hours after the approval and at most 30 days after it. One person alone cancels before that.
+- **When a cut has begun,** one person alone can `stop` it, for good: the lines that are left stay and are still checked. The same day cannot be asked for again; a cut up to a later day that has lines of its own takes the rest. In a workspace that has left, such a day can be far away, so if the hold will end, rather wait than stop. `run` answers `blocked` when a cut began under other years or another decision: stop it and ask anew.
+- **`AuditService` needs `kms` and `anchorKeyId`** in the worker that calls `verify`, and on the page that calls `beginsAfter`, once a ledger has a cut. Without them it throws. After a change of the anchor key, name the old ones in `retiredAnchorKeyIds`, here and in `LedgerCuts`, and keep them for checking.
+- **After a restore** leave the switch off. A restored database can hold an open cut that was cancelled since, and can lack a hold. Place the holds again, cancel or stop every open cut, run `verify`, and only then switch it on.
+- **Keep the files of the anchors** for as long as the ledger, also after their lock has ended.
+- **A chain break has a new reason,** `cut-mismatch`. If your code lists the reasons one by one, add it.
+- **On your page of the audit trail:** `beginsAfter(ctx)` says up to which day the lines are gone. A correction that names such a line keeps its reference; show it as "older than the ledger".
+- **For an auditor** who has the lines and the anchor files: `verifyAgainstAnchor(entries, file, publicKey, from)`. `from` is the anchor file of the last cut.
+- **Not part of it:** the edit log that the law asks for (`audit.capture`) and the security events. Nothing deletes them.
+- **Your installation:** `@infrabyx/audit` now needs `@infrabyx/tenancy`. Every product has it already.
+
+## 7rm. The names of Specification 1.9 (minor of `contracts`; PR-130; R1-D-828)
+
+No migration. Nothing is sent and no lender is called: these are schemas, for the two sides to build on.
+
+- **A lender answers, an LSP asks:** `LoanPicture` (`GET /v1/loans/{loan_id}`), `DrawdownRequest` and `DrawdownAnswer`, `FacilitySummary`, and `SecuritiesList`. The paths are constants beside them.
+  - Check the signature of the picture and of the list before you parse them, and refuse one without it.
+  - Take a picture only if its `seq` is not older than what you have. A `409` means: ask again later.
+  - A drawdown names no account. One with an extra field is refused.
+  - Show `available_paise` as the lender sent it.
+- **The borrower's product gets the short form:** `RECOVERY_PROJECTIONS[name]`, with the subject `projectionSubject(name)`. It refuses every unknown field, also inside its parts. The lender builds it from these fields and never by taking fields out of the full message. `LegalNoticeIssued` goes out only if the lender permits the copy.
+- **The full recovery messages:** the parts of `proposal`, `terms`, `breach_details`, `inventory` and `substitution` are checked where you use the Specification's names. **Look at what you send today under these names:** a text in `amount_paise`, for example, is now refused.
+- **`LoanDisbursed` takes `drawdown_id`** when the money answers a drawdown.
+
+## 7rn. A loss guarantee, and what no licence takes away (minors of `contracts` and `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
+
+No migration, no setting. Nothing is sent by the platform.
+
+**The six messages of section 6.11** are in `DLG_EVENTS`:
+
+```ts
+import { DLG_EVENTS, dlgIdempotencyKey, dlgLoanSetText } from "@infrabyx/contracts/events";
+import { sha256Hex } from "@infrabyx/crypto";
+
+const loans_sha256 = sha256Hex(dlgLoanSetText(loanIds));
+const data = DLG_EVENTS.DLGArrangementRegistered.schema.parse({ ...facts, loans_sha256 });
+```
+
+| Message                    | From → to                      | Key                     |
+| -------------------------- | ------------------------------ | ----------------------- |
+| `DLGArrangementRegistered` | Finbyx ↔ Udofin                | `dlg_id`, `version`     |
+| `DLGInvocationRaised`      | Finbyx → Udofin                | `invocation_id`         |
+| `DLGInvocationSettled`     | Finbyx ↔ Udofin                | `invocation_id`         |
+| `DLGPortfolioCoverage`     | Finbyx → Udofin                | `dlg_set_id`, `month`   |
+| `DLGDisclosurePublished`   | Udofin → Finbyx, LawDocsComply | `lsp_id`, `month`       |
+| `DLGRecoveryShared`        | Finbyx → Udofin                | `dlg_id`, `receipt_ref` |
+
+- **A percentage is text:** `"4.50"`. Money is whole paise.
+- **The set of loans never changes.** Compare `loans_sha256` with your own list. A renewal is a higher `version` with the same hash.
+- **Check the law yourself.** A cap over five per cent or a call after day 120 passes the schema, so that a person sees it. Use `dlgMonitor` of `@infrabyx/regcalc`, and count on no guarantee that breaks the rule.
+- **Show the borrower nothing of it.** The money of a guarantee is never credited to the loan.
+- **Keep these messages for replay for 365 days** (section 3.5).
+
+**What no licence can take away.** Each client may always read its data and take it out, whatever its licence says, also after the end of the licence and while it leaves. Ask in one place, so that this can be tested:
+
+```ts
+await licences.mayIn(tx, "legal.matters", "READ"); // always true; also "EXPORT" and "EXIT_EXPORT"
+await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
+```
+
+- It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
+- **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
+
+## 7ro. Staff without a mail address, and a passkey that can be proved (`@infrabyx/contracts`, `@infrabyx/connectors` minors; PR-OH-58; R1-D-830)
+
+All of it is off until you ask for it in the specification of your realm. Keycloak only; the Zitadel adapter does not have it.
+
+```ts
+import { KEYCLOAK_PASSWORD_BLACKLIST, KeycloakIdentity } from "@infrabyx/connectors/identity";
+
+await KeycloakIdentity.applyRealm({
+  baseUrl,
+  masterAdmin,
+  spec: {
+    ...spec,
+    passkeys: true,
+    passkeyProof: { recoveryCodes: true }, // the token says how somebody came
+    accountsWithoutEmail: true, // names, no addresses
+    passwordBlacklist: KEYCLOAK_PASSWORD_BLACKLIST,
+  },
+});
+await identity.provisionNamedUser({
+  username: "ab1234",
+  firstPassword, // works once
+  displayName,
+  tenantId,
+  roles: ["PLT_SUPPORT"],
+  mfaRequired: true,
+  userId,
+});
+```
+
+| The person came with           | `amr`             | Counts as a second factor |
+| ------------------------------ | ----------------- | ------------------------- |
+| a passkey alone                | `hwk`             | yes                       |
+| a password                     | `pwd`             | no                        |
+| a password and the app         | `pwd`, `otp`      | yes                       |
+| a password and a recovery code | `pwd`, `recovery` | **no**                    |
+
+- **Without `passkeyProof`** Keycloak 26.8 says `pwd` for a passkey too. A rule that asks for a passkey can then never be met.
+- **`hwk` means any passkey,** also one that a phone keeps in step with other devices. For keys of your own models only, use `hardwarePasskeys` (§7ky). The two cannot be joined in one realm.
+- **A recovery code gets a person in, and no further:** a role that needs a second factor is refused, and the person sets up a new app or passkey. The owner decides whether it may count (OWNER-QUESTIONS #430).
+- **`accountsWithoutEmail`:** nobody signs in with an address, only an administrator can set one, and the page for a forgotten password is off. Accounts whose user name is their address sign in as before. `setPassword` and `findUser` take an address, so they do not find an account with a name only.
+- **The list of known passwords** is in the package: `@infrabyx/connectors/policy/keycloak/ipb-common-passwords.txt`. With the stock Keycloak image, copy it to `/opt/keycloak/data/password-blacklists/` with `LICENSE.SecLists` beside it. The platform's customer image has it already. Keycloak refuses the realm while the file is missing.
+- **Also for every other realm, at the next `applyRealm`:** Keycloak is told `required` for a passkey that can be found without a name. Until now the text was `Yes`, which browsers do not know. A passkey made before may not show up on the sign-in page; the person then uses the password and adds the passkey again.
+- **Before you turn `passkeyProof` on:** if you changed the browser flow of the realm by hand, this one takes its place. To go back, choose the flow `browser` in Keycloak and take the option out.
+- **Adopt:** apply the realm again and take your own steps for the same thing out. No migration, setting or environment variable.

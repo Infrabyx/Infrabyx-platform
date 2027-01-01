@@ -1,12 +1,12 @@
 # Three requests of Udofin: what may go, and when
 
-31 December 2026. PR-UDF-178, PR-UDF-179 and PR-UDF-180, received from the owner on this day. All three are built off. They delete data, so each needs the owner's own yes before it is turned on. The owner said yes to PR-UDF-179 and PR-UDF-180 on 31 December 2026 (R1-D-809). The plan of PR-UDF-178 has the owner's yes too (R1-D-812); nothing of it is built now, and a product whose law asks for more than eight years sets the longer time.
+31 December 2026. PR-UDF-178, PR-UDF-179 and PR-UDF-180, received from the owner on this day. All three are built off. They delete data, so each needs the owner's own yes before it is turned on. The owner said yes to PR-UDF-179 and PR-UDF-180 on 31 December 2026 (R1-D-809). The plan of PR-UDF-178 has the owner's yes too (R1-D-812), and a product whose law asks for more than eight years sets the longer time.
 
-| Request    | What it is                                                          | State                                                     |
-| ---------- | ------------------------------------------------------------------- | --------------------------------------------------------- |
-| PR-UDF-179 | A job that deletes old messages, and sent envelopes in every outbox | Built, off (R1-D-806; guide §7qz)                         |
-| PR-UDF-180 | A workspace that has left is erased by the product's own people     | Planned below; built after this release                   |
-| PR-UDF-178 | The oldest part of the ledger ends, and the chain stays provable    | Planned below; built later. The first line is due in 2034 |
+| Request    | What it is                                                          | State                                                            |
+| ---------- | ------------------------------------------------------------------- | ---------------------------------------------------------------- |
+| PR-UDF-179 | A job that deletes old messages, and sent envelopes in every outbox | Built, off (R1-D-806; guide §7qz)                                |
+| PR-UDF-180 | A workspace that has left is erased by the product's own people     | Built, off (R1-D-822; guide §7ri)                                |
+| PR-UDF-178 | The oldest part of the ledger ends, and the chain stays provable    | Built, off (R1-D-826; guide §7rl). The first line is due in 2034 |
 
 ## PR-UDF-180: the workspace that has left
 

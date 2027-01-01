@@ -63,6 +63,10 @@ export const ADR_BASES = [
 ] as const;
 export type AdrBasis = (typeof ADR_BASES)[number];
 
+/** Who pays the conciliator, as the lender's invitation says: the lender all of it, or half each. */
+export const ADR_COST_BEARERS = ["LENDER", "HALF_EACH"] as const;
+export type AdrCostBearer = (typeof ADR_COST_BEARERS)[number];
+
 /** What both forms of the referral say about its basis. */
 const basisFields = {
   process: z.enum(ADR_PROCESSES),
@@ -89,6 +93,13 @@ const basisFields = {
    * a date in India (v1.6, PR-086). Without it, show the period that the law gives.
    */
   answer_by: date.optional(),
+  /**
+   * With `CONCILIATION_INVITATION` only (v1.8, PR-100): who pays the conciliator. Without it, name no
+   * cost and say that the lender's invitation has it.
+   */
+  cost_borne_by: z.enum(ADR_COST_BEARERS).optional(),
+  /** With `HALF_EACH` only: the most that the borrower would pay. It asks for no payment. */
+  borrower_share_paise: paisePositive.optional(),
 };
 type BasisView = z.infer<z.ZodObject<typeof basisFields>>;
 
@@ -121,6 +132,18 @@ export function adrBasisProblem(
 const basisHolds = (r: BasisView, ctx: z.RefinementCtx) => {
   const message = adrBasisProblem(r);
   if (message) ctx.addIssue({ code: "custom", path: ["basis"], message });
+  if (r.cost_borne_by !== undefined && r.basis !== "CONCILIATION_INVITATION")
+    ctx.addIssue({
+      code: "custom",
+      path: ["cost_borne_by"],
+      message: "only an invitation to conciliate says who pays the conciliator",
+    });
+  if ((r.cost_borne_by === "HALF_EACH") !== (r.borrower_share_paise !== undefined))
+    ctx.addIssue({
+      code: "custom",
+      path: ["borrower_share_paise"],
+      message: "the borrower's share goes with HALF_EACH, and only with it",
+    });
   if (r.answer_by === undefined) return;
   const wrong =
     r.basis !== "CONCILIATION_INVITATION"
@@ -225,6 +248,8 @@ export function adrReferralBorrowerView(
     ...(data.consent ? { consent: data.consent } : {}),
     referred_at: data.referred_at,
     ...(data.answer_by ? { answer_by: data.answer_by } : {}),
+    ...(data.cost_borne_by ? { cost_borne_by: data.cost_borne_by } : {}),
+    ...(data.borrower_share_paise ? { borrower_share_paise: data.borrower_share_paise } : {}),
     udofin_presentation_permitted: data.udofin_presentation_permitted,
   });
 }

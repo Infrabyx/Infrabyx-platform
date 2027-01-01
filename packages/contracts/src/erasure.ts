@@ -38,6 +38,20 @@ export const ERASURE_MOVE_DAYS = 7;
 export const ERASURE_NOTICE_HOURS = 48;
 export const ERASURE_MAX_TARGETS = 500;
 
+/** The client's written yes to the erasure of its workspace: a stored file, by key and hash. */
+export const ErasureAgreement = z.strictObject({
+  /** The storage key; never a name or an address. */
+  key: z
+    .string()
+    .min(1)
+    .max(1024)
+    .regex(/^[^\s@\p{Cc}]+$/u, "a key, never an address"),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  /** The day of the client's yes, in India. */
+  on: z.iso.date(),
+});
+export type ErasureAgreement = z.infer<typeof ErasureAgreement>;
+
 export const ErasureRequestInput = z.strictObject({
   kind: z.enum(ERASURE_KINDS),
   tenantId: z.string().min(1).max(255),
@@ -61,6 +75,12 @@ export const ErasureRequestInput = z.strictObject({
    * own staff ask and approve, in place of the workspace's. For `objects` alone, and off by itself.
    */
   periodOver: z.literal(true).optional(),
+  /**
+   * PR-UDF-180: a workspace that has left. Three people of the product's own staff ask and approve, in
+   * place of the workspace's, and the client's written yes is on record. For `workspace` alone, and off
+   * by itself.
+   */
+  left: ErasureAgreement.optional(),
 });
 export type ErasureRequestInput = z.infer<typeof ErasureRequestInput>;
 
@@ -88,7 +108,14 @@ export type ErasureState =
   | ErasureEndState;
 
 /** Why a run stands still or a step is refused. `unknown`: a check gave no clear answer. */
-export type ErasureStop = "hold" | "open_request" | "retention" | "switched_off" | "unknown";
+export type ErasureStop =
+  | "hold"
+  | "open_request"
+  | "retention"
+  /** A workspace that has left: its exit is not complete, or the client's written yes is not there. */
+  | "exit"
+  | "switched_off"
+  | "unknown";
 
 export interface Erasure {
   id: string;
@@ -122,6 +149,8 @@ export interface Erasure {
   staysClosed: boolean;
   /** Asked for and approved by the platform's staff, for files whose period is over (PR-LD-75). */
   periodOver: boolean;
+  /** Asked for and approved by the product's staff, for a workspace that has left (PR-UDF-180). */
+  left: ErasureAgreement | null;
   /** 1, and one more each time that an approval grew old while the account stayed closed. */
   round: number;
   /** The first of the two people who open such an account again; it counts for 14 days. */
@@ -197,7 +226,24 @@ export type ErasureNoticeKind =
   | "cancelled"
   | "lapsed"
   /** For the checkers: an account stays closed, and its approval has grown old. */
-  | "approve_again";
+  | "approve_again"
+  /** For the owners: somebody who approved signed in to the closed workspace, to start (PR-UDF-180). */
+  | "checker_signed_in";
+/**
+ * One checker of a closed workspace, let in for the start alone (PR-UDF-180). Keep it on your server,
+ * by a cookie of its own; it opens nothing else.
+ */
+export interface ErasureVisit {
+  erasureId: string;
+  tenantId: string;
+  personId: string;
+  /** 15 minutes after the sign-in. */
+  until: Date;
+  /** `cancel` only for who may cancel alone: who asked, or an owner. */
+  may: readonly ("start" | "cancel")[];
+}
+export const ERASURE_VISIT_MINUTES = 15;
+
 export interface ErasureNotice {
   notice: ErasureNoticeKind;
   erasureId: string;
@@ -209,6 +255,8 @@ export interface ErasureNotice {
   purgesAt: Date | null;
   /** The platform's staff asked, because the period of these deleted files is over (PR-LD-75). */
   periodOver?: true;
+  /** The product's staff asked, because this workspace has left (PR-UDF-180). */
+  left?: true;
 }
 
 /** What a handler is told for each step. */
@@ -224,6 +272,8 @@ export interface ErasureWork {
   extra?: Readonly<Record<string, unknown>>;
   /** These files were deleted already: `reopen` leaves them deleted (PR-LD-75). */
   periodOver?: true;
+  /** The client's written yes, for a workspace that has left (PR-UDF-180). */
+  left?: Readonly<ErasureAgreement>;
 }
 
 /**

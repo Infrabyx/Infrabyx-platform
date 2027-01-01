@@ -169,6 +169,10 @@ const WIDENED_CHECKS: Record<string, ReadonlyArray<readonly [string, number]>> =
     // PR-FBX-940 (R1-D-753): a link's right may be more than reading. The one right that the released
     // code can write (`directory.professional:read`) passes the new check, so an older app works on.
     ["0059_links_of_bound_clients.sql", 1],
+    // PR-UDF-180 (R1-D-822): one more reason why an erasure is held, `exit`.
+    ["0069_erasure_held_exit.sql", 1],
+    // PR-FBX-2004 (R1-D-823): two more kinds of an outside reader.
+    ["0071_external_grantee_kinds.sql", 1],
   ],
   // PR-042 (R1-D-95): the UNIT tier in the tier and scope checks of setting_value and setting_change.
   // PR-FBX-15 part (1) (R1-D-525): PRODUCT, BRANCH and ROLE in the tier and scope checks of

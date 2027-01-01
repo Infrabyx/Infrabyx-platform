@@ -4773,9 +4773,76 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 ### 3.461 The messages of Specification 1.8 (`contracts`; R1-D-820)
 
 - **S, T (somebody tells a borrower that a debt is back, or that a pledge will be sold):** `LoanReopened`, `PaymentReversed` and `CollateralSaleNoticeGiven` are signed messages. An unsigned one is refused and never shown.
+- **T, I (a borrower is told a wrong cost, or reads who decided):** the share of the borrower goes with `HALF_EACH` only, and no message asks for a payment (R1-D-827). A review names a role by its code, never a person, and one that is later than its message is found.
 - **I (a lender's recovery system gets what the borrower wrote, where they are or whom they know):** each kind of the feed has a closed list of fields. A kind agreed with a lender takes no sentence. Both are searched for telephone numbers, e-mail addresses, PAN and Aadhaar numbers.
 - **I (an audit message names a customer):** samples are masked references, the scope is codes, and the words of a finding do not travel.
 - **T (a daily file is changed on its way):** the manifest is signed and has the hash of the bytes. A file that does not agree with itself is found before it is compared.
+
+### 3.462 A workspace that has left (`tenancy`; PR-UDF-180; R1-D-822)
+
+- **S, E (a member of the staff erases a client that never left):** three people with a hardware passkey, who held their roles before the request; nobody who ever changed the switch; the client's written yes with its hash; the product's own check that the exit is complete. The owners are told at the request, before the closing and before the purge, and any of them stops it alone.
+- **T (a court's order comes after the client has left):** the platform's security officer or data protection officer records the hold from outside. PostgreSQL then refuses every step and every batch, even when the product's own check is wrong. The client's people cannot lift it.
+- **T (the exit is opened again while a batch runs):** the product takes the client's lock from the platform's workspace; the batch ends first and the next one sees the change.
+- **T (an old yes is used again after the client said no):** refused by its hash.
+- **Left open:** PostgreSQL does not see an open request of a person, because another module keeps it. The product's check answers for it.
+- **E (a role named for this approves or carries out something else):** PostgreSQL refuses it for every erasure that the workspace asked for. The named roles see these erasures alone.
+- **T (the written yes is changed later):** its key, hash and day are fixed in the request, in the ledger and in the signed register. A repetition after a restore must have the same.
+- **D (what the checks read is erased in the middle):** the erasure is held and says `exit`; nothing more goes.
+- **E (the visit becomes a way into the workspace):** it names one erasure and at most two steps, and every rule of the step is checked again. It gives no context and no read. A product that makes an ordinary session of it would still be refused by the kernel, because the workspace is closed.
+
+### 3.463 An outside reader: branches and the audit ledger (`tenancy`, `audit`; PR-FBX-2004; R1-D-823)
+
+- **I (the reader sees another branch):** the kernel takes the branches from the approved grant in the same transaction and overwrites the caller's. The restrictive policy of the table counts as well.
+- **I (the ledger shows more than the grant covers):** closed unless the grant says `audit_trail`. A line names no legal entity, so a grant that leaves one out sees nothing without branches. A legal entity that is added later closes it by itself.
+- **I (an address, a browser or a short content is guessed from its hash; old values):** no right on any hash, and none on the edit log.
+- **E (a grant becomes wider after its approval):** the database refuses a change of what a grant covers, of its person and of its days. An empty list of branches no longer means all.
+- **T, R:** the role only reads, and every read is a line in the ledger.
+
+### 3.464 Texts carried to another environment (`cms`; PR-EQ-1012; R1-D-824)
+
+- **T (the file is changed on the way):** a hash for each text and one over all, and the reader must give the approved hash from another source. A file with new hashes is another file and is refused.
+- **T (script or a strange link in the file):** every text goes through the same schema and the same sanitiser as one that is typed, and the file has a strict shape with limits.
+- **E (the file goes round the second person):** it makes drafts and proposals only, by the Studio's own methods, with the roles of the reader. A service or an agent is refused.
+- **I (something unpublished or a person's id leaves):** only published revisions and policies in effect are read; no ids of people; the parameters of policies only on request.
+- **R:** both sides have a line in the ledger with the hash and the counts.
+
+### 3.465 The end of the ledger's oldest part (`audit`; PR-UDF-178; R1-D-826)
+
+- **T, R (somebody removes lines that speak against them):** a cut takes whole days from the oldest side only, never a line younger than eight years, and needs two people of the platform with a hardware passkey, a count, and 72 hours. Every step is a line of the same ledger, and the cut begins only when the ledger names both people with what they decided on.
+- **T (the app or a person with the app's rights deletes directly):** only `svc_ledger_cutter` can delete; nobody signs in with it. Its one function takes only the lines of a cut that has begun, never under an open legal hold, only in a transaction that sees a hold committed just before, and counts them. PostgreSQL compares the lanes of a cut with the anchor and with the lines that are there, and counts what would go. The guard of the ledger checks the eight years once more for each line.
+- **T (a false cut hides a deletion):** the row of the cut is signed and holds the anchor's signed file. `verify` checks both signatures and compares them with the row of the anchor, which nobody can change. If one does not fit, the chain is broken and `LedgerChainBroken` is raised. The job checks the same before each batch, a new cut before it is asked for, and the anchors pass a false cut over. So nobody can put an honest cut on top of a false one. A row in a form that no cut has is a break too, not an error, in `verify`, in the anchors and in the restore drill.
+- **T (a line that a hold keeps is changed or goes missing during a cut that stopped):** these lines are checked from the first one that is left up to the signed head, in `verify`, in the check with the anchor files and in the restore drill. Before the job goes on they are checked again, so a changed line does not go. The number of lines here, the count in the row and the last line of the ledger about the cut must agree, so a missing line at the front and a deletion that nobody wrote down show too.
+- **T (half a day goes):** refused when the anchor was signed before its day was over, or when a line of that day lies behind it or a later day's line before it.
+- **S (an anchor signed with another key of the same KMS):** only the anchor key of today and the named retired ones count.
+- **R (a break is cut away):** the lines that would go are checked against the anchor before the request and again before the first deletion.
+- **D (evidence that a court or a client needs is gone):** any legal hold in the workspace stops it, also between two batches: those of the platform's packages (`LegalHolds`, `consent`, `trust`) in the code and in PostgreSQL, the product's own through `stays`. Each package answers for its own holds with a function; if that is missing, the job fails and nothing goes. The product says from which day on something must stay. No answer means that nothing goes.
+- **Left over (1):** PostgreSQL does not know the holds that a product keeps in tables of its own, and it cannot check a signature or tell who a person is: for that it relies on the app. What the app does wrongly here shows in `verify` and in the lines of the ledger. Products place a hold with `LegalHolds`, so that PostgreSQL knows it. **(2)** A false cut stays as a break for good, and no later cut is possible in that workspace until the platform offers a way to set it aside. Lines then stay longer than planned; nothing is lost. **(3)** The owner of the database can switch every guard off. Then the signed files of the anchors still show what was there. Their lock in the bucket ends after eight years; the row of the cut keeps the file of its own anchor. **(4)** A restore can bring back an open cut that was cancelled, or lose a hold. The guide says what to do before the switch goes on again.
+
+### 3.466 The short form of a recovery message, and the calls of a facility (`contracts`; PR-130; R1-D-828)
+
+- **I (the lender's side reaches the borrower's product):** the short forms are closed at every level, so the sacrifice, the approver, a reserve price or another party's details are refused. A test tries them on each form.
+- **I (personal data in a free field):** every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number.
+- **T (a drawdown to another account):** the request has no field for an account, and one that brings such a field is refused.
+- **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
+- **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
+
+### 3.468 Staff without an address, and a passkey that can be proved (`contracts`, `connectors`; PR-OH-58; R1-D-830)
+
+- **S (a password passes for a passkey):** the word `hwk` is given by a step that Keycloak runs only after a passkey, and a later sign-in with a password in the same browser takes it away. Both are tried on a real server. `applyRealm` compares the conditions of the flow and builds it anew when somebody changed one.
+- **E (the flow is half built):** it is bound to the realm only when it is whole, and the realm goes back to Keycloak's own flow while it is built anew. Without the step `amr` says less, never more.
+- **E (a recovery code opens a protected role):** the token says `recovery`, which is on no list of second factors, so the role is refused.
+- **S (somebody gives themselves the address of another person):** in a realm of accounts without an address only an administrator can set one, and nobody signs in with one. A user name has no `@`.
+- **I (a first password that stays in use):** it always works once only; the adapter leaves no other choice.
+- **D (a passkey is not found at the next sign-in):** Keycloak now gives the browser the word it knows, so that the key is kept with its account.
+- **Left over:** `hwk` does not tell a hardware key from a passkey that syncs; `hardwarePasskeys` does.
+
+### 3.467 A loss guarantee, and what no licence takes away (`contracts`, `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
+
+- **T (a loan is put into the set afterwards):** the message carries the number of loans and a hash over them, and the guide says to compare it at each renewal. The package does not keep the set.
+- **R (a guarantee outside the law is hidden):** a schema does not refuse it, so it reaches a person; the calculator names the breach.
+- **I (personal data in a free field):** every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number. An address on the web with a user name or a password in it is refused.
+- **T (somebody shows a payment of the guarantee as one of the borrower):** the message says it is a share between lender and provider; the guide forbids it on the borrower's page.
+- **D (a licence that ended locks a client out of its data):** `mayIn` answers yes to reading and to both exports without looking at a licence. It gives no right by itself: role and row-level security decide as before.
 
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 

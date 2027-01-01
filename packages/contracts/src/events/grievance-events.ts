@@ -11,6 +11,7 @@
 // enforced; where it names a field without its values (channel, category, status, level) the
 // value is a code from the host's published list (R1-D-414, owner question #260).
 import { z } from "zod";
+import { indiaDate } from "../ports/pledge-dep.js";
 import { domainEventSpec, domainIdempotencyKey, type DomainEventSpec } from "./domain-events.js";
 
 /** The schema version every type below starts at (the envelope's `schemaver`). */
@@ -51,16 +52,52 @@ export const GrievanceRaisedData = z
   .loose();
 export type GrievanceRaisedData = z.infer<typeof GrievanceRaisedData>;
 
-/** Idempotency key (grievance_id, seq): one update per status or response. */
+/** Why no Internal Ombudsman reviewed an answer. `NOT_REQUIRED`: the lender has none at all. */
+export const NO_INTERNAL_OMBUDSMAN = ["STAFF", "COURT", "CREDIT_BUREAU", "NOT_REQUIRED"] as const;
+
+const REVIEW = ["reviewed_by_role", "reviewed_at", "internal_ombudsman"] as const;
+
+/**
+ * Idempotency key (grievance_id, seq): one update per status or response. The three fields of a
+ * review at the lender (v1.8, PR-104) come all or none; without them nothing is known about a review.
+ */
 export const GrievanceUpdatedData = z
   .object({
     grievance_id: ref,
     seq,
     status: code,
     response: text(8000).optional(),
+    /** The lender's code for the role that read the answer, never a name. */
+    reviewed_by_role: code.optional(),
+    reviewed_at: at.optional(),
+    internal_ombudsman: z
+      .union([
+        z.object({ reviewed_on: z.iso.date() }).strict(),
+        z.object({ not_applicable: z.enum(NO_INTERNAL_OMBUDSMAN) }).strict(),
+      ])
+      .optional(),
   })
-  .loose();
+  .loose()
+  .superRefine((d, ctx) => {
+    const missing = REVIEW.filter((k) => d[k] === undefined);
+    if (missing.length > 0 && missing.length < REVIEW.length)
+      for (const k of missing)
+        ctx.addIssue({ code: "custom", path: [k], message: "a review has all three fields" });
+  });
 export type GrievanceUpdatedData = z.infer<typeof GrievanceUpdatedData>;
+
+/**
+ * Why a review cannot be true beside the envelope's `time`, or null (§6.12): nobody reviewed the
+ * answer after it was sent. A message without a review has no problem.
+ */
+export function grievanceReviewProblem(d: GrievanceUpdatedData, time: string): string | null {
+  if (d.reviewed_at !== undefined && Date.parse(d.reviewed_at) > Date.parse(time))
+    return "reviewed_at is after the message";
+  const io = d.internal_ombudsman;
+  return io && "reviewed_on" in io && io.reviewed_on > indiaDate(new Date(time))
+    ? "reviewed_on is after the day of the message"
+    : null;
+}
 
 /**
  * Idempotency key (grievance_id, level). `adr_suggested` is a suggestion only: only the RE refers

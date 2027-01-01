@@ -55,6 +55,8 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   // whether a module is licensed, for the transaction's own tenant; and the sweep's list, which
   // returns nothing outside a platform context.
   "tenancy.entitlement_limit",
+  // Yes or no: whether the grant lists every legal entity (tenancy/0070, R1-D-823).
+  "tenancy.external_covers_every_entity",
   // The same, with 0 for a meter that a newer licence leaves out (tenancy/0067, R1-D-819).
   "tenancy.entitlement_limit_kept",
   "tenancy.entitlement_module",
@@ -94,6 +96,9 @@ export const DEFAULT_ALLOWED_DEFINERS = [
   "tenancy.workspace_closed",
   "tenancy.erasure_count",
   "tenancy.erasure_rows",
+  // The end of the ledger's oldest part (audit/0018; R1-D-826): lines that are older than eight years, only
+  // of the transaction's own tenant, in a cut that two people decided and that has begun.
+  "audit.ledger_cut_rows",
 ];
 const SYSTEM = "('pg_catalog', 'information_schema', 'pg_toast')";
 

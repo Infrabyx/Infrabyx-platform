@@ -240,6 +240,7 @@ export class ZitadelIdentity implements IdentityPort {
       "authenticate.saml": "unsupported",
       "issueToken.actor": "unsupported",
       "provisionUser.mfaRequired": "emulated",
+      provisionNamedUser: "unsupported",
       "refreshSession.reuseDetection": "emulated",
       discoverIdentityProvider: "emulated",
     },
