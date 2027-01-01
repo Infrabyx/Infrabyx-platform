@@ -72,6 +72,15 @@ export interface TrialOffer {
   days: number;
 }
 
+/**
+ * What no licence can take away (PR-OH-59): a client reads its own data and takes it out, also
+ * without a licence, with one that ended, and while it leaves.
+ */
+export const LICENCE_NEVER_TAKES = ["READ", "EXPORT", "EXIT_EXPORT"] as const;
+export type LicenceNeverTakes = (typeof LICENCE_NEVER_TAKES)[number];
+/** What somebody wants to do in a module; `WORK` is everything that needs a licence. */
+export type LicenceUse = LicenceNeverTakes | "WORK";
+
 export interface HubLicencesOptions {
   kernel: MutationKernel;
   audit: AuditSink;
@@ -321,6 +330,17 @@ export class HubLicences {
       module,
     ]);
     return r.rows[0]!.y;
+  }
+
+  /**
+   * Whether the workspace's licence lets somebody do this in a module. Reading, an export and the
+   * export of an exit are always allowed, whatever the licence says; `WORK` needs the module. It is
+   * about the licence alone: the person's role and the workspace's isolation still decide.
+   */
+  async mayIn(tx: Tx, module: string, use: LicenceUse): Promise<boolean> {
+    if ((LICENCE_NEVER_TAKES as readonly string[]).includes(use)) return true;
+    if (use !== "WORK") throw new RangeError(`not a use of a module: ${String(use)}`);
+    return this.moduleIn(tx, module);
   }
 
   /** Starts the workspace's one trial: by a person of it, never by staff of the platform. */

@@ -4814,6 +4814,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
 - **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
 
+### 3.467 A loss guarantee, and what no licence takes away (`contracts`, `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
+
+- **T (a loan is put into the set afterwards):** the message carries the number of loans and a hash over them, and the guide says to compare it at each renewal. The package does not keep the set.
+- **R (a guarantee outside the law is hidden):** a schema does not refuse it, so it reaches a person; the calculator names the breach.
+- **I (personal data in a free field):** every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number. An address on the web with a user name or a password in it is refused.
+- **T (somebody shows a payment of the guarantee as one of the borrower):** the message says it is a share between lender and provider; the guide forbids it on the borrower's page.
+- **D (a licence that ended locks a client out of its data):** `mayIn` answers yes to reading and to both exports without looking at a licence. It gives no right by itself: role and row-level security decide as before.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
