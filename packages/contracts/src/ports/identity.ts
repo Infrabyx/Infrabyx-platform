@@ -95,8 +95,35 @@ export interface FoundIdentityUser {
   passwordPending: boolean;
 }
 
+/**
+ * A user name that is no mail address: 3 to 64 small letters, digits, `.`, `_` and `-`, with a letter
+ * or digit first and last. It has no `@`, so it is never taken for somebody's address.
+ */
+export const IdentityUsernameSchema = z
+  .string()
+  .regex(/^[a-z0-9][a-z0-9._-]{1,62}[a-z0-9]$/, "a user name of 3 to 64 a-z 0-9 . _ -");
+
+/** An account for a person without a mail address (OperationsHub PR-OH-58). */
+export const ProvisionNamedUserSchema = z.strictObject({
+  username: IdentityUsernameSchema,
+  /** Works once: the provider asks for a password of the person's own at the first sign-in. */
+  firstPassword: z.string().min(12).max(128),
+  displayName: z.string().trim().min(1).max(200),
+  tenantId: z.string().min(1).max(64),
+  roles: z.array(RoleSchema).max(64),
+  mfaRequired: z.boolean(),
+  /** As in `ProvisionUserSpec`; a malformed one is refused here, and not at the first sign-in. */
+  userId: idSchema("usr").optional(),
+});
+export type ProvisionNamedUserSpec = z.infer<typeof ProvisionNamedUserSchema>;
+
 export interface IdentityProvisioning {
   provisionUser(spec: ProvisionUserSpec): Promise<{ id: string }>;
+  /**
+   * Opens an account with a user name and no address. Absent where the adapter cannot. The methods
+   * that take an address (`setPassword`, `findUser`) do not find such an account.
+   */
+  provisionNamedUser?(spec: ProvisionNamedUserSpec): Promise<{ id: string }>;
   setPassword(email: string, password: string, temporary: boolean): Promise<void>;
 }
 

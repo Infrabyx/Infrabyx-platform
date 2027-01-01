@@ -11,6 +11,7 @@
 import { IpbError } from "@infrabyx/contracts/errors";
 import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import { lockErasures } from "@infrabyx/tenancy";
 
 /** IPB-05 template 9: marketing leads with no customer relationship, from the last interaction. */
 export const FORM_LEAD_LIFE_MONTHS = 24;
@@ -168,6 +169,8 @@ export class ConsentSubjects {
         principal: { id: "svc_consent_legal_hold", type: "service", roles: [] },
       },
       async (tx) => {
+        // A hold and a batch of a deletion never pass each other (R1-D-667, R1-D-826).
+        await lockErasures(tx);
         await this.upsert(tx, ref, { hold: { on: h.on, reason: h.reason.trim() } });
         await this.o.audit.record(tx, {
           action: h.on ? "consent.legal_hold.placed" : "consent.legal_hold.lifted",

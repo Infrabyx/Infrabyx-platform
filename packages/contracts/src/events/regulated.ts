@@ -88,6 +88,9 @@ export const REGULATED_MESSAGE_EVENTS = Object.freeze([
   "PaymentReversed",
   "LoanReopened",
   "CollateralSaleNoticeGiven",
+  // Proposed in PR-131: the question before a lender pays somebody else, and the borrower's answer
+  "PayeeConfirmationRequested",
+  "PayeeConfirmationAnswered",
 ] as const);
 export type RegulatedMessageEvent = (typeof REGULATED_MESSAGE_EVENTS)[number];
 

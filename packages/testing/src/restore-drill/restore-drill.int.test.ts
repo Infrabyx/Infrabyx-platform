@@ -4,8 +4,9 @@
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { lanePosition, lanesRoot, type LaneHead, type LedgerEntry } from "@infrabyx/audit";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
-import { newId, randomBytes, toHex, ulid } from "@infrabyx/crypto";
+import { canonicalDigest, newId, randomBytes, toHex, ulid } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/fakes";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import { withTenant } from "../context.js";
 import { PG_TEST_IMAGE, startPostgres, type TestDatabase } from "../postgres.js";
 import { main } from "./cli.js";
 import {
+  checkLedger,
   checkRestored,
   compareFingerprints,
   fingerprintDatabase,
@@ -312,5 +314,95 @@ describe("what a restore can lose", () => {
     expect(toolErrors('pg_dump: error: a\nCONTEXT: COPY x, line 1: "a row"')).toBe(
       "pg_dump: error: a",
     );
+  });
+});
+
+describe("a ledger whose oldest part has ended (PR-UDF-178)", () => {
+  it("is checked from its last cut on, and a cut that is not its anchor's is found", async () => {
+    const c = new pg.Client({ connectionString: copyUrl });
+    await c.connect();
+    try {
+      await c.query("set session_replication_role = replica");
+      const all = (
+        await c.query<LedgerEntry>(
+          "select * from audit.ledger where tenant_id = 'tnt_b' order by seq",
+        )
+      ).rows;
+      const gone = all.slice(0, 2);
+      const heads = new Map<number, LaneHead>();
+      for (const e of gone) {
+        const { lane, pos } = lanePosition(e);
+        heads.set(lane, { lane, seq: pos, hash: e.entry_hash });
+      }
+      const lanes = [...heads.values()].sort((a, b) => a.lane - b.lane);
+      const file = {
+        format: "infrabyx-audit-anchor/3",
+        tenant_id: "tnt_b",
+        anchor_date: "2020-01-01",
+        seq: Number(gone[1]!.seq),
+        head_hash: lanesRoot(lanes),
+        lanes,
+        signature: { alg: "ecdsa-p256-sha256", value: "s", key_id: "k" },
+      };
+      const [anchor, cut] = [newId("anc"), newId("lct")];
+      await c.query(
+        `insert into audit.anchor (id, tenant_id, anchor_date, seq, head_hash, signature, alg, key_id, storage_key)
+         values ($1, 'tnt_b', '2020-01-01', $2, $3, 's', 'ecdsa-p256-sha256', 'k', 'x')`,
+        [anchor, file.seq, file.head_hash],
+      );
+      await c.query(
+        `insert into audit.ledger_cut (id, tenant_id, decision, keep_years, through_day, anchor_id, anchor_seq,
+           anchor_hash, anchor_file, lanes, entries, gone, last_at, requested_by, approved_by, approved_at, begun_at, signature)
+         values ($1, 'tnt_b', 'D', 8, '2020-01-01', $2, $3, $4, $5, $6, 2, 1, now(), 'a', 'b', now(), now(), '{}')`,
+        [cut, anchor, file.seq, file.head_hash, JSON.stringify(file), JSON.stringify(lanes)],
+      );
+      /** What the ledger says about the cut, and what its row counts. */
+      const say = async (n: number) => {
+        await c.query("update audit.ledger_cut set gone = $1", [n]);
+        await c.query("set session_replication_role = origin");
+        await c.query("select set_config('app.tenant_id', 'tnt_b', false)");
+        await c.query(
+          `insert into audit.ledger (id, tenant_id, seq, actor_id, actor_type, action, resource_type, resource_id,
+             after_digest, occurred_at, prev_hash, entry_hash)
+           values ($1, 'tnt_b', 0, 'svc_ledger_cut', 'service', 'audit.ledger_cut.batch', 'ledger_cut', $2, $3, now(), $4, $4)`,
+          [newId("led"), cut, canonicalDigest({ gone: n, left: 2 - n }), "0".repeat(64)],
+        );
+        await c.query("set session_replication_role = replica");
+      };
+      // A hold keeps the second line: it is checked too.
+      await c.query("delete from audit.ledger where id = $1", [gone[0]!.id]);
+      // The ledger says nothing yet about the line that went.
+      expect((await checkLedger(c))!.broken).toEqual([
+        { tenantId: "tnt_b", reason: "cut-mismatch" },
+      ]);
+      await say(1);
+      expect((await checkLedger(c))!.broken).toEqual([]);
+      await c.query("update audit.ledger set resource_id = 'x' || resource_id where id = $1", [
+        gone[1]!.id,
+      ]);
+      expect((await checkLedger(c))!.broken).toMatchObject([{ tenantId: "tnt_b" }]);
+      await c.query("delete from audit.ledger where id = $1", [gone[1]!.id]);
+      await say(2);
+      const before = await checkLedger(c);
+      expect(before!.broken).toEqual([]);
+      await c.query("update audit.ledger_cut set anchor_seq = anchor_seq + 1");
+      expect((await checkLedger(c))!.broken).toEqual([
+        { tenantId: "tnt_b", reason: "cut-mismatch" },
+      ]);
+      // A row that somebody made up, in a form that no cut has: a break, and the drill goes on.
+      for (const [col, v] of [
+        ["lanes", "[5]"],
+        ["anchor_file", '{"lanes": 5}'],
+      ]) {
+        await c.query(`update audit.ledger_cut set ${col} = $1`, [v]);
+        expect((await checkLedger(c))!.broken).toEqual([
+          { tenantId: "tnt_b", reason: "cut-mismatch" },
+        ]);
+      }
+      await c.query("delete from audit.ledger_cut");
+      expect((await checkLedger(c))!.broken).toMatchObject([{ tenantId: "tnt_b" }]);
+    } finally {
+      await c.end();
+    }
   });
 });
