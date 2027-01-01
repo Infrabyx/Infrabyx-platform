@@ -4,6 +4,7 @@
 // looks at one that your provider restored from a backup, which is the real test of the backup.
 import {
   chainStart,
+  cutCounts,
   cutMatchesAnchor,
   laneHeadMismatch,
   lastCut,
@@ -141,7 +142,7 @@ export async function checkLedger(c: pg.ClientBase): Promise<LedgerCheck | null>
       const cut = cuts.rows[0]?.ok ? await lastCut(c, t.id) : null;
       if (cut) {
         ({ lanes, through } = await chainStart(c, cut, t.id));
-        if (!cutMatchesAnchor(cut)) reason = "cut-mismatch";
+        if (!cutMatchesAnchor(cut) || !(await cutCounts(c, cut, t.id))) reason = "cut-mismatch";
       }
       while (!reason) {
         const page = await c.query<

@@ -8,6 +8,7 @@ export * from "./sweep.js";
 export {
   anchorLanes,
   chainStart,
+  cutCounts,
   cutMatchesAnchor,
   lastCut,
   type LedgerCutStart,

@@ -5,8 +5,11 @@
 --   ledger_cut            one row for each cut, for good: up to which signed anchor, where every lane begins
 --                         afterwards, how many lines, who asked and who approved. Signed when it begins.
 --   svc_ledger_cutter     the only role that deletes lines. It cannot sign in, and no other role holds it.
---   ledger_cut_rows       its only way to delete: lines at or before that anchor, in a cut that has begun.
--- PostgreSQL holds the floor, whatever the code does: no line that is younger than eight years.
+--   ledger_cut_rows       its only way to delete: lines at or before that anchor, in a cut that has begun,
+--                         while no legal hold of `tenancy.legal_hold` is open. It counts what went.
+-- PostgreSQL holds these whatever the code does: no line that is younger than eight years, the platform's
+-- own legal holds, two people who each left a line in the ledger, the 72 hours, and that the anchor's heads
+-- are the last lines there are. The lines and the row about the cut are compared by `AuditService.verify`.
 -- Not part of it: the edit log that the law asks for (audit.capture) and audit.security_event.
 set lock_timeout = '5s';
 set statement_timeout = '60s';
@@ -18,7 +21,9 @@ begin
   end if;
 end
 $$;
-grant usage on schema audit to svc_ledger_cutter;
+grant usage on schema audit, tenancy to svc_ledger_cutter;
+grant execute on function tenancy.erasure_lock() to svc_ledger_cutter;
+grant select (tenant_id, lifted_at) on tenancy.legal_hold to svc_ledger_cutter;
 
 create table audit.ledger_cut (
   id                 text        primary key check (id ~ '^lct_[0-9A-HJKMNP-TV-Z]{26}$'),
@@ -35,6 +40,8 @@ create table audit.ledger_cut (
   -- The last line that goes, for every lane: number and hash. The chain begins there afterwards.
   lanes              jsonb       not null check (jsonb_typeof(lanes) = 'array' and jsonb_array_length(lanes) > 0),
   entries            bigint      not null check (entries > 0),
+  -- How many of them are gone. Only the function that deletes counts.
+  gone               bigint      not null default 0,
   last_at            timestamptz not null,
   requested_by       text        not null,
   requested_subject  text,
@@ -58,7 +65,8 @@ create table audit.ledger_cut (
   check (begun_at is null or approved_at is not null),
   check ((signature is null) = (begun_at is null)),
   check (done_at is null or begun_at is not null),
-  check (stopped_by is null or done_at is not null)
+  check (stopped_by is null or done_at is not null),
+  check (gone between 0 and entries and (gone = 0 or begun_at is not null))
 );
 comment on table audit.ledger_cut is 'The cuts of the ledger''s oldest part (PR-UDF-178, R1-D-826): ids, numbers, hashes and times.';
 comment on column audit.ledger_cut.id is 'dataclass:INTERNAL';
@@ -72,6 +80,7 @@ comment on column audit.ledger_cut.anchor_hash is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.anchor_file is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.lanes is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.entries is 'dataclass:INTERNAL';
+comment on column audit.ledger_cut.gone is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.last_at is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.requested_by is 'dataclass:INTERNAL';
 comment on column audit.ledger_cut.requested_subject is 'dataclass:INTERNAL';
@@ -101,6 +110,7 @@ grant select, insert,
   update (approved_by, approved_subject, approved_at, cancelled_by, cancelled_at, begun_at, signature, done_at, stopped_by)
   on audit.ledger_cut to app_rw;
 grant select on audit.ledger_cut to app_ro, svc_ledger_cutter;
+grant update (gone) on audit.ledger_cut to svc_ledger_cutter;
 select tenancy.erasure_covers('stay', array['audit.ledger_cut'],
   'where the audit ledger begins and who decided it: ids, numbers, hashes and times');
 
@@ -109,13 +119,22 @@ create function audit.ledger_cut_rules() returns trigger
   language plpgsql security invoker set search_path = pg_catalog
   as $$
   declare
+    going  record;
     act    text := coalesce(current_setting('app.action', true), '');
     staff  boolean := coalesce(current_setting('app.scope', true), '') = 'platform';
     person text := current_setting('app.actor_id', true);
     step   text;
   begin
+    -- The count of what went: by the function that deletes, and nothing with it.
+    if tg_op = 'UPDATE' and current_user = 'svc_ledger_cutter' then
+      if old.begun_at is not null and old.done_at is null and new.gone > old.gone
+         and (to_jsonb(new) - 'gone') = (to_jsonb(old) - 'gone') then
+        return new;
+      end if;
+      raise exception 'the count of a cut only grows' using errcode = '42501';
+    end if;
     if tg_op = 'INSERT' then
-      if act <> 'audit.ledger_cut.request' or not staff
+      if act <> 'audit.ledger_cut.request' or not staff or new.gone <> 0
          or num_nonnulls(new.approved_at, new.cancelled_at, new.begun_at, new.done_at, new.stopped_by) > 0 then
         raise exception 'a cut of the ledger begins with a request of the platform''s staff' using errcode = '42501';
       end if;
@@ -130,6 +149,32 @@ create function audit.ledger_cut_rules() returns trigger
       if new.last_at >= now() - make_interval(years => new.keep_years)
          or new.through_day >= ((now() at time zone 'UTC') - make_interval(years => new.keep_years))::date then
         raise exception 'a line of the ledger is kept for % years', new.keep_years using errcode = '42501';
+      end if;
+      -- The lanes are the ones that the anchor names, and each ends at a line that is here, or at the
+      -- last line of a cut before. Then what would go is counted, not believed.
+      select count(*) as n, count(distinct h.lane) as lanes,
+             bool_and(h.lane = 0 and h.seq = new.anchor_seq and h.hash = new.anchor_hash) as one,
+             encode(sha256(convert_to('[' || string_agg(format('{"hash":"%s","lane":%s,"seq":%s}', h.hash, h.lane, h.seq),
+                                                       ',' order by h.lane) || ']', 'UTF8')), 'hex') as root,
+             bool_and(exists (select 1 from audit.ledger l where l.tenant_id = new.tenant_id and l.entry_hash = h.hash
+                                 and l.lane = h.lane and l.lane_seq = h.seq)
+                   or (h.lane = 0 and exists (select 1 from audit.ledger l where l.tenant_id = new.tenant_id
+                                                 and l.entry_hash = h.hash and l.lane is null and l.seq = h.seq))
+                   or exists (select 1 from audit.ledger_cut c where c.tenant_id = new.tenant_id and c.begun_at is not null
+                                 and c.lanes @> jsonb_build_array(jsonb_build_object('lane', h.lane, 'seq', h.seq, 'hash', h.hash)))
+             ) as here
+        into going from jsonb_to_recordset(new.lanes) as h (lane integer, seq bigint, hash text);
+      if going.here is distinct from true or going.n <> going.lanes
+         or not (going.root = new.anchor_hash or (going.n = 1 and going.one))
+         or new.anchor_file ->> 'head_hash' is distinct from new.anchor_hash then
+        raise exception 'the lanes of a cut are those of its anchor' using errcode = '42501';
+      end if;
+      select count(*) as n, max(l.occurred_at) as last into going
+        from audit.ledger l
+        join jsonb_to_recordset(new.lanes) as h (lane integer, seq bigint) on h.lane = coalesce(l.lane, 0)
+       where l.tenant_id = new.tenant_id and l.seq <= new.anchor_seq and coalesce(l.lane_seq, l.seq) <= h.seq;
+      if going.n <> new.entries or going.last is distinct from new.last_at then
+        raise exception 'the lines of a cut are counted' using errcode = '42501';
       end if;
       new.requested_by := person;
       new.requested_at := now();
@@ -151,7 +196,7 @@ create function audit.ledger_cut_rules() returns trigger
        or (step <> 'cancel' and (new.cancelled_at, new.cancelled_by) is distinct from (old.cancelled_at, old.cancelled_by))
        or (step <> 'begin' and (new.begun_at, new.signature) is distinct from (old.begun_at, old.signature))
        or (step not in ('end', 'stop') and new.done_at is distinct from old.done_at)
-       or (step <> 'stop' and new.stopped_by is distinct from old.stopped_by) then
+       or (step <> 'stop' and new.stopped_by is distinct from old.stopped_by) or new.gone <> old.gone then
       raise exception 'a cut of the ledger takes one step at a time' using errcode = '42501';
     end if;
     case step
@@ -173,11 +218,21 @@ create function audit.ledger_cut_rules() returns trigger
           raise exception 'a cut of the ledger begins between 72 hours and 30 days after its approval'
             using errcode = '42501';
         end if;
+        -- Both people left a line in the ledger, which nobody can change.
+        if not exists (select 1 from audit.ledger l where l.tenant_id = old.tenant_id and l.resource_type = 'ledger_cut'
+                          and l.resource_id = old.id and l.action = 'audit.ledger_cut.request' and l.actor_id = old.requested_by)
+           or not exists (select 1 from audit.ledger l where l.tenant_id = old.tenant_id and l.resource_type = 'ledger_cut'
+                             and l.resource_id = old.id and l.action = 'audit.ledger_cut.approve' and l.actor_id = old.approved_by) then
+          raise exception 'the ledger names who asked for a cut and who approved it' using errcode = '42501';
+        end if;
         new.begun_at := now();
       else
         -- The end, or a person of the staff who stops it.
         if old.begun_at is null then
           raise exception 'this cut of the ledger has not begun' using errcode = '42501';
+        end if;
+        if step = 'end' and old.gone <> old.entries then
+          raise exception 'lines of this cut are left' using errcode = '42501';
         end if;
         new.done_at := now();
         new.stopped_by := case step when 'stop' then person end;
@@ -237,12 +292,17 @@ create function audit.ledger_cut_rows(p_cut text, p_size integer) returns bigint
     ids text[];
     n   bigint;
   begin
+    -- A hold that is being placed waits for this, or this waits for it. Then the holds are read anew.
+    perform tenancy.erasure_lock();
     select * into c from audit.ledger_cut x
      where x.id = p_cut and x.tenant_id = current_setting('app.tenant_id', true)
        and x.begun_at is not null and x.done_at is null;
     if not found or p_size is null or p_size not between 1 and 10000
        or coalesce(current_setting('app.action', true), '') <> 'audit.ledger_cut.batch' then
       raise exception 'lines of the ledger go in a batch of a cut that has begun' using errcode = '42501';
+    end if;
+    if exists (select 1 from tenancy.legal_hold h where h.tenant_id = c.tenant_id and h.lifted_at is null) then
+      raise exception 'a legal hold in the workspace keeps the whole ledger' using errcode = '42501', detail = 'legal_hold';
     end if;
     select array_agg(g.id) into ids from (
       select l.id
@@ -257,6 +317,7 @@ create function audit.ledger_cut_rows(p_cut text, p_size integer) returns bigint
     delete from audit.batch_member m where m.tenant_id = c.tenant_id and m.ledger_id = any (ids);
     delete from audit.ledger l where l.tenant_id = c.tenant_id and l.id = any (ids);
     get diagnostics n = row_count;
+    update audit.ledger_cut x set gone = x.gone + n where x.id = c.id and x.tenant_id = c.tenant_id;
     return n;
   end
   $$;

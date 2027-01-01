@@ -16,5 +16,5 @@
   "0015_retire_as_owner.sql": "e4ea026e5269c4ccebdd752eba77e7cc4d13a97ece0653f6ab3996e4481a9b0c",
   "0016_workspace_erasure.sql": "c4e7783ff16afcb4f1855c09a8bfd62f1debb653640165cfa388a682265a7aab",
   "0017_external_read.sql": "44bcf5701a2090bd0128ae1eb1d509471b8a7de032cf2e090f0c038fe23ba1fb",
-  "0018_ledger_cut.sql": "36c3180f4239223d3a556fa804e6b72482ce0497314a80605bf61346237a61d7"
+  "0018_ledger_cut.sql": "c5be4ed834079c931e7b93c6f19563364ab7c454b314d6d08a126c987f37f6ac"
 }

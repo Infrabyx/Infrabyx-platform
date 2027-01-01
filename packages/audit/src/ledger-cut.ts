@@ -5,6 +5,7 @@
 //   Two people of the platform's staff decide, each with a hardware passkey: one asks, after a count, and
 //   another one approves. 72 hours later the job begins, at most 30 days after the approval.
 //   Never a line that is younger than the years of the product, and PostgreSQL holds eight as the least.
+//   No legal hold of `tenancy.legal_hold` may be open; PostgreSQL asks that too before each batch.
 //   The product says before every step whether anybody in the workspace is under a legal hold, and from
 //   which day on something must stay. If it cannot say, nothing goes. A day of which one line must stay
 //   does not go, and no later day either.
@@ -13,7 +14,7 @@ import { IpbError } from "@infrabyx/contracts/errors";
 import { inClosedWorkspaces } from "@infrabyx/contracts/kernel";
 import type { KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import type { KmsPort, StoragePort, VerifiedClaims } from "@infrabyx/contracts/ports";
-import { canonicalize, newId, signRecord } from "@infrabyx/crypto";
+import { canonicalDigest, canonicalize, newId, signRecord } from "@infrabyx/crypto";
 import {
   assertHardwarePasskey,
   assertPlatformPerson,
@@ -31,11 +32,14 @@ import {
   chainStart,
   CUT_COLUMNS,
   cutBody,
+  cutCounts,
   cutHolds,
   cutMatchesAnchor,
+  cutProgress,
   lastCut,
   signatureHolds,
   toCut,
+  type AnchorKeys,
   type LedgerCutStart,
 } from "./cut-start.js";
 import { toEntry, type AnchorFile, type LedgerRow } from "./service.js";
@@ -52,7 +56,10 @@ export const LEDGER_CUT_ROLES = ["PLT_SUPER_ADMIN", "PLT_SECURITY_OFFICER"] as c
 
 /** What the product says before every step. */
 export interface LedgerStay {
-  /** `none` only when nobody and nothing in the workspace is under a legal hold. */
+  /**
+   * `none` only when nobody and nothing in the workspace is under a legal hold of your own. The holds of
+   * `LegalHolds` are read here as well.
+   */
   hold: "none" | "held";
   /**
    * The first day (`YYYY-MM-DD`, UTC) of which a line must stay: for a law, a running contract, open
@@ -69,6 +76,8 @@ export interface LedgerCutsOptions {
   kms: KmsPort;
   /** The key that signs the anchors; it signs the row of a cut too. */
   anchorKeyId: string;
+  /** The keys that signed anchors before. An anchor of any other key is refused. */
+  retiredAnchorKeyIds?: readonly string[];
   /** As in the setting `trust.cleanup.decisions`: `product:ledger:years:decision`. */
   product: string;
   /** For how many years a line is kept: 8 at least. */
@@ -98,6 +107,8 @@ export interface LedgerCut {
   id: string;
   throughDay: string;
   entries: number;
+  /** How many of them went. */
+  gone: number;
   lastAt: string;
   keepYears: number;
   decision: string;
@@ -143,6 +154,7 @@ export class LedgerCuts {
   private readonly entry: string;
   private readonly batch: number;
   private readonly now: () => number;
+  private readonly keys: AnchorKeys;
 
   constructor(private readonly o: LedgerCutsOptions) {
     if (!Number.isInteger(o.keepYears) || o.keepYears < LEDGER_MIN_YEARS || o.keepYears > 100)
@@ -157,6 +169,7 @@ export class LedgerCuts {
     this.kernel = inClosedWorkspaces(o.kernel);
     this.entry = `${o.product}:ledger:${o.keepYears}:${o.decision}`;
     this.now = o.now ?? Date.now;
+    this.keys = { kms: o.kms, keyIds: [o.anchorKeyId, ...(o.retiredAnchorKeyIds ?? [])] };
   }
 
   /** What a cut up to the end of `day` (UTC) would take. It changes nothing. */
@@ -214,13 +227,9 @@ export class LedgerCuts {
             caller.principal.subject ?? null,
           ],
         );
-        await this.note(tx, "request", id, {
-          through_day: r.day,
-          entries: p.entries,
-          keep_years: this.o.keepYears,
-          decision: this.o.decision,
-        });
-        return view(await this.find(tx, id));
+        const c = await this.find(tx, id);
+        await this.note(tx, "request", id, said(c, "request"));
+        return view(c);
       },
       { action: "audit.ledger_cut.request" },
     );
@@ -252,7 +261,7 @@ export class LedgerCuts {
           "update audit.ledger_cut set approved_at = now(), approved_by = $2, approved_subject = $3 where id = $1",
           [c.id, caller.principal.id, caller.principal.subject ?? null],
         );
-        await this.note(tx, "approve", c.id, { entries: c.entries });
+        await this.note(tx, "approve", c.id, said(c, "approve"));
         return view(await this.find(tx, c.id));
       },
       { action: "audit.ledger_cut.approve" },
@@ -292,12 +301,11 @@ export class LedgerCuts {
         const c = await this.find(tx, r.id, true);
         this.assertOpen(c);
         if (!c.begun_at) throw new ConflictError("this cut has not begun: cancel it");
-        const left = await this.going(tx, c.lanes, c.anchor_seq);
         await tx.query(
           "update audit.ledger_cut set done_at = now(), stopped_by = $2 where id = $1",
           [c.id, caller.principal.id],
         );
-        await this.note(tx, "stop", c.id, { left: left.entries });
+        await this.note(tx, "stop", c.id, cutProgress(c, c.gone));
         return view(await this.find(tx, c.id));
       },
       { action: "audit.ledger_cut.stop" },
@@ -340,6 +348,7 @@ export class LedgerCuts {
         return { gone: 0, state: "waits" };
       await this.begin(ctx, open);
     }
+    await this.proveLeft(ctx, open.id);
     let gone = 0;
     for (;;) {
       // Switched off in between: it stops here.
@@ -358,6 +367,7 @@ export class LedgerCuts {
     if (anchor.id !== c.anchor_id || !cutMatchesAnchor({ ...c, anchor: anchor.row }))
       throw new ConflictError("the anchor of this cut has changed");
     await this.assertSigned(c.anchor_file);
+    await this.kernel.read(ctx, (tx) => this.assertWholeDay(tx, c.anchor_file, c.last_at));
     await this.proveChain(ctx, c.lanes, c.anchor_seq, c.entries);
     await this.kernel.mutate(
       ctx,
@@ -366,6 +376,7 @@ export class LedgerCuts {
         const now = await this.find(tx, c.id, true);
         this.assertOpen(now);
         await this.assertMayGo(tx, now.through_day, now.last_at);
+        await this.assertTwoPeople(tx, now);
         const body = cutBody(now);
         const signature = await signRecord(this.o.kms, this.o.anchorKeyId, canonicalize(body), {
           now: new Date(this.now()),
@@ -383,7 +394,7 @@ export class LedgerCuts {
   private async step(ctx: KernelContext, id: string): Promise<number> {
     // Nothing goes for a cut that is not signed as it stands. After the begin nobody can change the row.
     const begun = await this.kernel.read(ctx, (tx) => lastCut(tx));
-    if (begun?.id !== id || !(await cutHolds(this.o.kms, begun)))
+    if (begun?.id !== id || !(await cutHolds(this.keys, begun)))
       throw refuse("the signature of this cut is not good", "cut_signature");
     const gone = await this.kernel.mutate(
       ctx,
@@ -397,7 +408,7 @@ export class LedgerCuts {
           this.batch,
         ]);
         const n = Number(r.rows[0]!.n);
-        await this.note(tx, "batch", id, { deleted: n });
+        await this.note(tx, "batch", id, cutProgress(c, c.gone + n));
         return n;
       },
       { action: "audit.ledger_cut.batch" },
@@ -408,8 +419,6 @@ export class LedgerCuts {
         async (tx) => {
           const c = await this.find(tx, id, true);
           this.assertOpen(c);
-          const left = await this.going(tx, c.lanes, c.anchor_seq);
-          if (left.entries) throw new Error(`${left.entries} lines of the cut ${id} are left`);
           await tx.query("update audit.ledger_cut set done_at = now() where id = $1", [id]);
           await this.note(tx, "end", id, { entries: c.entries, through_day: c.through_day });
         },
@@ -457,6 +466,9 @@ export class LedgerCuts {
     );
     if (!old.rows[0]?.ok)
       throw refuse(`a line of the ledger is kept for ${this.o.keepYears} years`, "too_young");
+    const held = await tx.query("select 1 from tenancy.legal_hold where lifted_at is null limit 1");
+    if (held.rows.length)
+      throw refuse("a legal hold in the workspace keeps the whole ledger", "legal_hold");
     const s: Partial<LedgerStay> | undefined = await this.o.stays(tx, {
       tenantId: tx.ctx.tenantId,
       throughDay,
@@ -467,6 +479,27 @@ export class LedgerCuts {
       throw refuse("the product cannot say from which day on something must stay", "stay_unknown");
     if (throughDay >= s.keepFrom || Date.parse(lastAt) >= Date.parse(`${s.keepFrom}T00:00:00Z`))
       throw refuse(`something of ${s.keepFrom} or later must stay`, "must_stay");
+  }
+
+  /** The two people are in the ledger, each with what they decided on. */
+  private async assertTwoPeople(tx: Tx, c: CutRow): Promise<void> {
+    for (const [step, who] of [
+      ["request", c.requested_by],
+      ["approve", c.approved_by],
+    ] as const) {
+      const r = await tx.query<{ actor_id: string; after_digest: string | null }>(
+        `select actor_id, after_digest from audit.ledger
+          where resource_type = 'ledger_cut' and resource_id = $1 and action = $2`,
+        [c.id, `audit.ledger_cut.${step}`],
+      );
+      const [line] = r.rows;
+      if (
+        r.rows.length !== 1 ||
+        line!.actor_id !== who ||
+        line!.after_digest !== canonicalDigest(said(c, step))
+      )
+        throw refuse(`the ledger does not name who did: ${step}`, "not_decided");
+    }
   }
 
   // ---- what goes
@@ -489,6 +522,8 @@ export class LedgerCuts {
     const g = await this.kernel.read(ctx, (tx) => this.going(tx, lanes, file.seq));
     if (!g.entries || !g.lastAt)
       throw new ConflictError(`no line of the ledger is as old as ${day}`);
+    const last = g.lastAt;
+    await this.kernel.read(ctx, (tx) => this.assertWholeDay(tx, file, last));
     return { anchorId: id, file, lanes, entries: g.entries, lastAt: g.lastAt };
   }
 
@@ -514,9 +549,28 @@ export class LedgerCuts {
     };
   }
 
+  /**
+   * A day goes as a whole or not at all: its anchor was signed when the day was over, no line of it or of
+   * an earlier day lies behind the anchor, and no line of a later day before it.
+   */
+  private async assertWholeDay(tx: Tx, file: AnchorFile, lastAt: string): Promise<void> {
+    const over = Date.parse(`${file.anchor_date}T00:00:00Z`) + 86_400_000;
+    const behind = await tx.query(
+      `select 1 from audit.ledger l
+         left join jsonb_to_recordset($1::jsonb) as h (lane integer, seq bigint) on h.lane = coalesce(l.lane, 0)
+        where l.occurred_at < $2 and coalesce(l.lane_seq, l.seq) > coalesce(h.seq, 0) limit 1`,
+      [JSON.stringify(anchorLanes(file)), new Date(over).toISOString()],
+    );
+    if (!(Date.parse(file.created_at) >= over) || Date.parse(lastAt) >= over || behind.rows.length)
+      throw refuse(
+        `the anchor of ${file.anchor_date} does not end with that day: take another day`,
+        "day_split",
+      );
+  }
+
   private async assertSigned(file: AnchorFile): Promise<void> {
     const { signature, ...body } = file;
-    if (!(await signatureHolds(this.o.kms, signature, body)))
+    if (!(await signatureHolds(this.keys, signature, body)))
       throw refuse("the signature of the anchor is not good", "anchor_signature");
   }
 
@@ -526,6 +580,19 @@ export class LedgerCuts {
       [JSON.stringify(lanes), seq],
     );
     return { entries: Number(r.rows[0]!.n), lastAt: r.rows[0]!.last?.toISOString() ?? null };
+  }
+
+  /**
+   * Before every run, also of a cut that a hold had stopped: what is left is whole up to the anchor, and
+   * nothing is missing. A line that was changed in between is evidence and does not go.
+   */
+  private async proveLeft(ctx: KernelContext, id: string): Promise<void> {
+    const c = await this.kernel.read(ctx, (tx) => lastCut(tx));
+    if (c?.id !== id || !(await cutHolds(this.keys, c)))
+      throw refuse("the signature of this cut is not good", "cut_signature");
+    if (!(await this.kernel.read(ctx, (tx) => cutCounts(tx, c))))
+      throw refuse("lines of this cut are missing that nobody wrote down", "chain_broken");
+    await this.proveChain(ctx, c.lanes, c.anchor_seq, c.entries - c.gone);
   }
 
   /** The lines that go are whole and end at the anchor. A break is evidence, and evidence stays. */
@@ -541,7 +608,7 @@ export class LedgerCuts {
       async (tx) => {
         // A cut that somebody made up is no beginning: a new one on top of it would hide it.
         const before = await lastCut(tx);
-        if (before && !(await cutHolds(this.o.kms, before))) return false;
+        if (before && !(await cutHolds(this.keys, before))) return false;
         const start = await chainStart(tx, before);
         let lanes = start.lanes;
         let after = 0;
@@ -600,10 +667,21 @@ export class LedgerCuts {
   }
 }
 
+/** What the line of a person's step says; its hash is compared before a cut begins. */
+const said = (c: CutRow, step: "request" | "approve") => ({
+  step,
+  through_day: c.through_day,
+  anchor_hash: c.anchor_hash,
+  entries: c.entries,
+  keep_years: c.keep_years,
+  decision: c.decision,
+});
+
 const view = (c: CutRow): LedgerCut => ({
   id: c.id,
   throughDay: c.through_day,
   entries: c.entries,
+  gone: c.gone,
   lastAt: c.last_at,
   keepYears: c.keep_years,
   decision: c.decision,

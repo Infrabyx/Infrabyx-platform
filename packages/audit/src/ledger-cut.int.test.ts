@@ -89,7 +89,7 @@ async function asPast<T>(work: () => Promise<T>): Promise<T> {
 /** Old days with a signed anchor each, on `lanes` lanes (`null`: written before the lanes). */
 async function past(
   tenantId: string,
-  days: { day: string; lines: number }[],
+  days: { day: string; lines: number; signedAt?: string }[],
   lanes: number | null,
 ) {
   const heads = new Map<number, LaneHead>();
@@ -143,7 +143,8 @@ async function past(
         head_hash: lanesRoot(list),
         head_entry_id: all.at(-1)!.id,
         lanes: list,
-        created_at: `${d.day}T23:59:59.000Z`,
+        created_at:
+          d.signedAt ?? new Date(Date.parse(`${d.day}T00:05:00Z`) + 86_400_000).toISOString(),
       };
       const signature = await signRecord(kms, LOCAL_KMS_KEYS.anchorSigning, canonicalize(body));
       const file: AnchorFile = { ...body, signature };
@@ -355,7 +356,7 @@ describe("@IPB-02-51 @IPB-02-52 the end of the ledger's oldest part (PR-UDF-178)
         "approved_by",
       ),
     ).toBe("cut-mismatch");
-    expect(await change("update audit.ledger_cut set entries = 3 where id = $1", "entries")).toBe(
+    expect(await change("update audit.ledger_cut set entries = 5 where id = $1", "entries")).toBe(
       "cut-mismatch",
     );
     expect(
@@ -639,23 +640,322 @@ describe("@IPB-02-51 @IPB-02-52 the end of the ledger's oldest part (PR-UDF-178)
   });
 });
 
+describe("what an independent review found (PR-UDF-178)", () => {
+  const holdOn = async (t: string) => {
+    const id = newId("hld");
+    await asPast(() =>
+      db.admin.query(
+        `insert into tenancy.legal_hold (id, tenant_id, holds, why, placed_by) values ($1, $2, 'all', 'a court asks for it', 'usr_h')`,
+        [id, t],
+      ),
+    );
+    return () => asPast(() => db.admin.query("delete from tenancy.legal_hold where id = $1", [id]));
+  };
+  /** A cut of six lines that a hold of the product stopped after the first two. */
+  const halfway = async (t: string) => {
+    const r = await past(
+      t,
+      [
+        { day: day(12, "04-01"), lines: 6 },
+        { day: day(2, "04-01"), lines: 3 },
+      ],
+      2,
+    );
+    const id = await decide(t, day(12, "04-01"), 6);
+    let asked = 0;
+    const late = cuts({
+      batch: 2,
+      stays: async () => (++asked > 2 ? { ...stay, hold: "held" } : stay),
+    });
+    expect(await code(late.run(tenant(t)))).toBe("legal_hold");
+    expect(await lines(t)).toBe(7);
+    return { ...r, id };
+  };
+
+  it("the platform's own legal hold stops every step, also when the product knows of none", async () => {
+    const t = "tnt_hold";
+    await past(t, [{ day: day(12, "04-01"), lines: 4 }], 2);
+    const r = { tenantId: t, day: day(12, "04-01"), entries: 4 };
+    let lift = await holdOn(t);
+    expect(await code(cuts().request(staff("usr_a"), passkey("usr_a"), r))).toBe("legal_hold");
+    await lift();
+    const { id } = await cuts().request(staff("usr_a"), passkey("usr_a"), r);
+    lift = await holdOn(t);
+    const yes = () => cuts().approve(staff("usr_b"), passkey("usr_b"), { tenantId: t, id });
+    expect(await code(yes())).toBe("legal_hold");
+    await lift();
+    await yes();
+    await shift(id, 73);
+    lift = await holdOn(t);
+    expect(await code(cuts().run(tenant(t)))).toBe("legal_hold");
+    expect(await lines(t)).toBe(4);
+    await lift();
+    expect(await cuts().run(tenant(t))).toEqual({ gone: 4, state: "done" });
+  });
+
+  it("the approver too needs the role, a passkey and the switch, and decides on the same words", async () => {
+    const t = "tnt_yes";
+    await past(t, [{ day: day(12, "04-01"), lines: 2 }], 1);
+    const r = { tenantId: t, day: day(12, "04-01"), entries: 2 };
+    const { id } = await cuts().request(staff("usr_a"), passkey("usr_a"), r);
+    const yes = (who = staff("usr_b"), key = passkey("usr_b"), c = cuts()) =>
+      code(c.approve(who, key, { tenantId: t, id }));
+    expect(await yes(staff("usr_b", ["PLT_SUPPORT"]))).not.toBe("went through");
+    expect(await yes(undefined, { ...passkey("usr_b"), acr: "aal2" } as VerifiedClaims)).toBe(
+      "passkey",
+    );
+    settings.list = [];
+    expect(await yes()).toBe("switched_off");
+    settings.list = ["UDF:ledger:9:R1-D-950"];
+    expect(await yes(undefined, undefined, cuts({ keepYears: 9, decision: "R1-D-950" }))).toBe(
+      "ConflictError",
+    );
+    reset();
+    // The line of the ledger about the request says something else than the row: nothing begins.
+    expect(await yes()).toBe("went through");
+    await shift(id, 73);
+    await asPast(() =>
+      db.admin.query(
+        "update audit.ledger set after_digest = repeat('0', 64) where resource_id = $1 and action = 'audit.ledger_cut.approve'",
+        [id],
+      ),
+    );
+    expect(await code(cuts().run(tenant(t)))).toBe("not_decided");
+    expect(await lines(t)).toBe(2);
+  });
+
+  it("a day goes as a whole: not with an anchor from before its end, nor when it is mixed with another day", async () => {
+    const t = "tnt_day";
+    const d = day(12, "04-01");
+    await past(t, [{ day: d, lines: 2, signedAt: `${d}T23:00:00.000Z` }], 1);
+    expect(await code(cuts().count(staff("usr_a"), t, d))).toBe("day_split");
+    const late = "tnt_day2";
+    await past(
+      late,
+      [
+        { day: d, lines: 2 },
+        { day: day(11, "04-01"), lines: 2 },
+      ],
+      1,
+    );
+    expect(await code(cuts().count(staff("usr_a"), late, d))).toBe("went through");
+    // A line of that day that the anchor does not know, and one of a later day before it.
+    const move = (seq: number, at: string) =>
+      asPast(() =>
+        db.admin.query(
+          "update audit.ledger set occurred_at = $3 where tenant_id = $1 and seq = $2",
+          [late, seq, at],
+        ),
+      );
+    await move(3, `${d}T23:59:59.999Z`);
+    expect(await code(cuts().count(staff("usr_a"), late, d))).toBe("day_split");
+    await move(3, `${day(11, "04-01")}T10:00:00Z`);
+    await move(2, `${day(12, "04-02")}T00:00:00Z`);
+    expect(await code(cuts().count(staff("usr_a"), late, d))).toBe("day_split");
+  });
+
+  it("what changed between the approval and the start: the cut does not begin", async () => {
+    const t = "tnt_between";
+    const d = day(12, "04-01");
+    await past(
+      t,
+      [
+        { day: d, lines: 2 },
+        { day: day(11, "04-01"), lines: 1 },
+      ],
+      1,
+    );
+    const id = await decide(t, d, 2);
+    const starts = async (c = cuts()) => {
+      const why = await code(c.run(tenant(t)));
+      expect((await c.list(tenant(t)))[0]).toMatchObject({ id, begunAt: null, gone: 0 });
+      return why;
+    };
+    expect(await starts(cuts({ anchorKeyId: "local:sign:anchor-next" }))).toBe("anchor_signature");
+    const line = (set: string, seq: number) =>
+      asPast(() =>
+        db.admin.query(`update audit.ledger set ${set} where tenant_id = $1 and seq = $2`, [
+          t,
+          seq,
+        ]),
+      );
+    await line("resource_id = 'x' || resource_id", 2);
+    expect(await starts()).toBe("chain_broken");
+    await line("resource_id = substr(resource_id, 2)", 2);
+    await line(`occurred_at = '${d}T22:00:00Z'`, 3);
+    expect(await starts()).toBe("day_split");
+    // Another file for that day, with a good signature, is not the one that the anchor's row names.
+    const key = (
+      await db.admin.query(
+        "select storage_key from audit.anchor where tenant_id = $1 and anchor_date = $2",
+        [t, d],
+      )
+    ).rows[0].storage_key as string;
+    const { signature: _, ...body } = JSON.parse(new TextDecoder().decode(files.get(key)!));
+    body.created_at = `${day(12, "04-02")}T09:00:00.000Z`;
+    const signature = await signRecord(kms, LOCAL_KMS_KEYS.anchorSigning, canonicalize(body));
+    files.set(key, new TextEncoder().encode(JSON.stringify({ ...body, signature })));
+    expect(await code(cuts().count(staff("usr_a"), t, d))).toBe("ConflictError");
+  });
+
+  it("a line that was changed while a hold lasted does not go, and the break stays", async () => {
+    const t = "tnt_late";
+    await halfway(t);
+    await asPast(() =>
+      db.admin.query(
+        "update audit.ledger set resource_id = 'other' where tenant_id = $1 and seq = 5",
+        [t],
+      ),
+    );
+    expect(await code(cuts().run(tenant(t)))).toBe("chain_broken");
+    expect(await lines(t)).toBe(7);
+    expect((await svc.verify(tenant(t))).ok).toBe(false);
+  });
+
+  it("a line that goes missing from the front of a stopped cut shows, and so does a deletion that nobody wrote down", async () => {
+    const t = "tnt_front";
+    const { id } = await halfway(t);
+    await cuts().stop(staff("usr_c"), { tenantId: t, id });
+    expect((await cuts().list(tenant(t)))[0]).toMatchObject({ entries: 6, gone: 2 });
+    expect(await svc.verify(tenant(t))).toMatchObject({ ok: true });
+    const count = (gone: number) =>
+      asPast(() =>
+        db.admin.query("update audit.ledger_cut set gone = $2 where id = $1", [id, gone]),
+      );
+    await count(1);
+    expect((await svc.verify(tenant(t))).break?.reason).toBe("cut-mismatch");
+    await count(2);
+    await asPast(() =>
+      db.admin.query("delete from audit.ledger where tenant_id = $1 and seq = 3", [t]),
+    );
+    expect((await svc.verify(tenant(t))).break?.reason).toBe("cut-mismatch");
+    // Also when the row counts it: the ledger says another number.
+    await count(3);
+    expect((await svc.verify(tenant(t))).break?.reason).toBe("cut-mismatch");
+
+    const u = "tnt_quiet";
+    await halfway(u);
+    await kernel.mutate(
+      tenant(u),
+      async (tx) => {
+        await tx.query(
+          "select audit.ledger_cut_rows((select id from audit.ledger_cut where done_at is null), 2)",
+        );
+        await sink.record(tx, { action: "x.y", resourceType: "x", resourceId: "x" });
+      },
+      { action: "audit.ledger_cut.batch" },
+    );
+    expect(await lines(u)).toBe(5);
+    expect((await svc.verify(tenant(u))).break?.reason).toBe("cut-mismatch");
+    expect(await code(cuts().run(tenant(u)))).toBe("chain_broken");
+  });
+
+  it("only the keys that sign anchors count, today's and the retired ones", async () => {
+    const t = "tnt_keys";
+    await past(t, [{ day: day(12, "04-01"), lines: 2 }], 1);
+    const NEXT = "local:sign:anchor-next";
+    const d = day(12, "04-01");
+    expect(await code(cuts({ anchorKeyId: NEXT }).count(staff("usr_a"), t, d))).toBe(
+      "anchor_signature",
+    );
+    const c = cuts({ anchorKeyId: NEXT, retiredAnchorKeyIds: [LOCAL_KMS_KEYS.anchorSigning] });
+    await decide(t, d, 2, c);
+    expect(await c.run(tenant(t))).toEqual({ gone: 2, state: "done" });
+    const check = (anchorKeyId: string, retiredAnchorKeyIds: string[]) =>
+      new AuditService({
+        kernel,
+        sink,
+        product: "UDF",
+        storage,
+        kms,
+        anchorKeyId,
+        retiredAnchorKeyIds,
+      });
+    expect((await check(NEXT, [LOCAL_KMS_KEYS.anchorSigning]).verify(tenant(t))).ok).toBe(true);
+    expect((await check(NEXT, []).verify(tenant(t))).break?.reason).toBe("cut-mismatch");
+    // A cut that is not genuine does not tell where the ledger begins.
+    expect(await check(NEXT, []).beginsAfter(tenant(t))).toBeNull();
+    await expect(
+      new AuditService({ kernel, sink, product: "UDF" }).verify(tenant(t)),
+    ).rejects.toThrow(/needs the KMS/);
+  });
+
+  it("switched off between two batches: it stops there", async () => {
+    const t = "tnt_offs";
+    await past(t, [{ day: day(12, "04-01"), lines: 6 }], 1);
+    await decide(t, day(12, "04-01"), 6);
+    let asked = 0;
+    const c = cuts({
+      batch: 2,
+      stays: async () => {
+        if (++asked === 2) settings.list = [];
+        return stay;
+      },
+    });
+    expect(await c.run(tenant(t))).toEqual({ gone: 2, state: "waits" });
+    reset();
+    expect(await cuts().run(tenant(t))).toEqual({ gone: 4, state: "done" });
+  });
+
+  it("a hold that is being placed and a batch wait for each other", async () => {
+    const t = "tnt_wait";
+    await past(t, [{ day: day(12, "04-01"), lines: 2 }], 1);
+    await decide(t, day(12, "04-01"), 2);
+    let free!: () => void;
+    const gate = new Promise<void>((ok) => (free = ok));
+    let took!: () => void;
+    const taken = new Promise<void>((ok) => (took = ok));
+    const placing = kernel.mutate(
+      tenant(t),
+      async (tx) => {
+        await lockErasures(tx);
+        took();
+        await gate;
+        await sink.record(tx, { action: "x.y", resourceType: "x", resourceId: "x" });
+      },
+      { action: "x.y" },
+    );
+    await taken;
+    let ended = false;
+    const job = cuts()
+      .run(tenant(t))
+      .then((r) => ((ended = true), r));
+    await new Promise((ok) => setTimeout(ok, 300));
+    expect(ended).toBe(false);
+    expect(await lines(t)).toBe(2);
+    free();
+    await placing;
+    expect(await job).toEqual({ gone: 2, state: "done" });
+  });
+});
+
 describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () => {
   const t = "tnt_sql";
-  const run = (sql: string, p: unknown[] = [], action = "audit.ledger_cut.batch", scope = true) =>
+  const run = (
+    sql: string,
+    p: unknown[] = [],
+    action = "audit.ledger_cut.batch",
+    scope = true,
+    at: { tenant?: string; by?: string; cut?: string } = {},
+  ) =>
     kernel
       .mutate(
         {
-          ...tenant(t),
+          ...tenant(at.tenant ?? t),
           ...(scope
             ? {
                 scope: "platform" as const,
-                principal: { id: "usr_a", type: "user" as const, roles: ["PLT_SUPER_ADMIN"] },
+                principal: {
+                  id: at.by ?? "usr_a",
+                  type: "user" as const,
+                  roles: ["PLT_SUPER_ADMIN"],
+                },
               }
             : {}),
         },
         async (tx) => {
           await tx.query(sql, p);
-          await sink.record(tx, { action, resourceType: "ledger_cut", resourceId: "x" });
+          await sink.record(tx, { action, resourceType: "ledger_cut", resourceId: at.cut ?? "x" });
         },
         { action },
       )
@@ -690,7 +990,7 @@ describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () =>
         anchor_seq, anchor_hash, anchor_file, lanes, entries, last_at, requested_by)
       select $1, $2, 'D', $3, $4::date, a.id, $5, $6, $7, $8, 4, $9, 'usr_z' from audit.anchor a
        where a.anchor_date = $4::date`;
-    const old = `${day(9, "01-15")}T10:00:05Z`;
+    const old = `${day(9, "01-15")}T10:00:03Z`;
     const asks = "audit.ledger_cut.request";
     expect(await run(INSERT, row(anchors[1]!, `${day(4, "01-15")}T10:00:05Z`), asks)).toMatch(
       /kept for 8 years/,
@@ -701,8 +1001,40 @@ describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () =>
     // Nor can the day be younger, whatever the row says about its lines.
     expect(await run(INSERT, row(anchors[1]!, old), asks)).toMatch(/kept for 8 years/);
     const good = row(anchors[0]!, old);
-    expect(await run(INSERT, good, asks)).toBe("went through");
     const id = good[0] as string;
+    // What would go is counted, and the lanes are the anchor's.
+    expect(await run(INSERT, row(anchors[0]!, `${day(9, "01-15")}T10:00:02Z`), asks)).toMatch(
+      /are counted/,
+    );
+    expect(await run(INSERT.replace("$8, 4,", "$8, 3,"), row(anchors[0]!, old), asks)).toMatch(
+      /are counted/,
+    );
+    const lanesOf = (l: unknown) => Object.assign(row(anchors[0]!, old), { 7: JSON.stringify(l) });
+    const [l0, l1] = anchors[0]!.lanes!;
+    for (const l of [
+      [l0],
+      [l0, l1, { lane: 7, seq: 3, hash: "b".repeat(64) }],
+      [l0, { ...l1!, seq: 1 }],
+      [l0, l1, l1],
+    ])
+      expect(await run(INSERT, lanesOf(l), asks)).toMatch(/those of its anchor/);
+    // An anchor that somebody made up over lines that are not there.
+    const made = [{ lane: 0, seq: 2, hash: "c".repeat(64) }];
+    await asPast(() =>
+      db.admin.query(
+        `insert into audit.anchor (id, tenant_id, anchor_date, seq, head_hash, signature, alg, key_id, storage_key)
+         values ($1, $2, $3, 4, $4, 's', 'ecdsa-p256-sha256', 'k', 'x')`,
+        [newId("anc"), t, day(9, "01-20"), lanesRoot(made)],
+      ),
+    );
+    const fake = {
+      ...anchors[0]!,
+      anchor_date: day(9, "01-20"),
+      head_hash: lanesRoot(made),
+      lanes: made,
+    };
+    expect(await run(INSERT, row(fake, old), asks)).toMatch(/those of its anchor/);
+    expect(await run(INSERT, good, asks, true, { cut: id })).toBe("went through");
     const who = await db.admin.query("select requested_by from audit.ledger_cut where id = $1", [
       id,
     ]);
@@ -715,7 +1047,11 @@ describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () =>
       ),
     );
     const set = (sql: string, action: string) =>
-      run(`update audit.ledger_cut set ${sql} where id = '${id}'`, [], action);
+      run(`update audit.ledger_cut set ${sql} where id = '${id}'`, [], action, true, {
+        cut: id,
+        ...(action.endsWith("approve") ? { by } : {}),
+      });
+    let by = "usr_a";
     expect(await set("begun_at = now(), signature = '{}'", "audit.ledger_cut.begin")).toMatch(
       /between 72 hours/,
     );
@@ -724,12 +1060,43 @@ describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () =>
       await set("approved_at = now(), approved_by = 'usr_b'", "audit.ledger_cut.approve"),
     ).toMatch(/check constraint/);
     expect(await set("done_at = now()", "audit.ledger_cut.end")).toMatch(/not begun/);
+    // A second person that only the row names.
     await asPast(() =>
       db.admin.query(
         "update audit.ledger_cut set approved_by = 'usr_b', approved_at = now() - interval '73 hours' where id = $1",
         [id],
       ),
     );
+    expect(await set("begun_at = now(), signature = '{}'", "audit.ledger_cut.begin")).toMatch(
+      /names who asked/,
+    );
+    await asPast(() =>
+      db.admin.query(
+        "update audit.ledger_cut set approved_by = null, approved_at = null where id = $1",
+        [id],
+      ),
+    );
+    by = "usr_b";
+    // Staff alone approves and cancels.
+    for (const step of ["approve", "cancel"])
+      expect(
+        await run(
+          `update audit.ledger_cut set ${step === "approve" ? "approved_at" : "cancelled_at"} = now() where id = '${id}'`,
+          [],
+          `audit.ledger_cut.${step}`,
+          false,
+          { cut: id },
+        ),
+      ).toMatch(/one step at a time/);
+    expect(
+      await set("approved_at = now(), approved_by = 'usr_x'", "audit.ledger_cut.approve"),
+    ).toBe("went through");
+    await shift(id, 30 * 24 + 1);
+    expect(await set("begun_at = now(), signature = '{}'", "audit.ledger_cut.begin")).toMatch(
+      /30 days/,
+    );
+    await shift(id, -(27 * 24));
+    expect(await set("gone = 1", "audit.ledger_cut.batch")).toMatch(/permission denied/);
     expect(await set("begun_at = now(), signature = '{}'", "audit.ledger_cut.begin")).toBe(
       "went through",
     );
@@ -737,8 +1104,52 @@ describe("PostgreSQL holds the rule, whatever the code does (audit/0018)", () =>
     const stop = `update audit.ledger_cut set done_at = now(), stopped_by = 'usr_z' where id = '${id}'`;
     expect(await run(stop, [], "audit.ledger_cut.stop", false)).toMatch(/one step at a time/);
     expect(await run(stop, [], "audit.ledger_cut.end")).toMatch(/one step at a time/);
-    expect(await run("select audit.ledger_cut_rows($1, 100)", [id])).toBe("went through");
+    expect(
+      await set("cancelled_at = now(), cancelled_by = 'usr_b'", "audit.ledger_cut.cancel"),
+    ).toMatch(/has begun/);
+    expect(await set("done_at = now()", "audit.ledger_cut.end")).toMatch(/are left/);
+    const take = (at: { tenant?: string } = {}) =>
+      run("select audit.ledger_cut_rows($1, 100)", [id], undefined, true, at);
+    expect(await take({ tenant: "tnt_else" })).toMatch(/has begun/);
+    // The platform's own legal hold, whatever the code asked before.
+    const hold = newId("hld");
+    await asPast(() =>
+      db.admin.query(
+        `insert into tenancy.legal_hold (id, tenant_id, holds, ref, why, placed_by)
+         values ($1, $2, 'all', null, 'a court asks for it', 'usr_h')`,
+        [hold, t],
+      ),
+    );
+    expect(await take()).toMatch(/legal hold/);
+    expect(await lines(t)).toBe(8);
+    await asPast(() => db.admin.query("delete from tenancy.legal_hold where id = $1", [hold]));
+    // The function waits by itself for whoever places a hold.
+    await db.admin.query("begin");
+    await db.admin.query(
+      "select pg_advisory_xact_lock(hashtextextended('tenancy.erasure:' || $1, 0))",
+      [t],
+    );
+    const waits = take();
+    const first = await Promise.race([
+      waits,
+      new Promise((ok) => setTimeout(() => ok("waits"), 300)),
+    ]);
+    await db.admin.query("commit");
+    expect(first).toBe("waits");
+    expect(await waits).toBe("went through");
     expect(await lines(t)).toBe(4);
+    const gone = await db.admin.query("select gone::int from audit.ledger_cut where id = $1", [id]);
+    expect(gone.rows[0].gone).toBe(4);
+    // The guard of the lines holds the eight years once more, apart from the function and its row.
+    await db.admin.query("grant svc_ledger_cutter to postgres");
+    await db.admin.query("begin");
+    await db.admin.query("set local role svc_ledger_cutter");
+    await db.admin.query("select set_config('app.tenant_id', $1, true)", [t]);
+    await expect(
+      db.admin.query("delete from audit.ledger where tenant_id = $1", [t]),
+    ).rejects.toThrow(/append-only/);
+    await db.admin.query("rollback");
+    await db.admin.query("revoke svc_ledger_cutter from postgres");
     await expect(
       db.admin.query("delete from audit.ledger_cut where id = $1", [id]),
     ).rejects.toThrow(/append-only/);

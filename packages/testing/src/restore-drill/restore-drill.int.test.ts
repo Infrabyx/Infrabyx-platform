@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { lanePosition, lanesRoot, type LaneHead, type LedgerEntry } from "@infrabyx/audit";
 import type { KernelContext, Tx } from "@infrabyx/contracts/kernel";
-import { newId, randomBytes, toHex, ulid } from "@infrabyx/crypto";
+import { canonicalDigest, newId, randomBytes, toHex, ulid } from "@infrabyx/crypto";
 import { MemoryStorage } from "@infrabyx/fakes";
 import pg from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -352,18 +352,37 @@ describe("a ledger whose oldest part has ended (PR-UDF-178)", () => {
       );
       await c.query(
         `insert into audit.ledger_cut (id, tenant_id, decision, keep_years, through_day, anchor_id, anchor_seq,
-           anchor_hash, anchor_file, lanes, entries, last_at, requested_by, approved_by, approved_at, begun_at, signature)
-         values ($1, 'tnt_b', 'D', 8, '2020-01-01', $2, $3, $4, $5, $6, 2, now(), 'a', 'b', now(), now(), '{}')`,
+           anchor_hash, anchor_file, lanes, entries, gone, last_at, requested_by, approved_by, approved_at, begun_at, signature)
+         values ($1, 'tnt_b', 'D', 8, '2020-01-01', $2, $3, $4, $5, $6, 2, 1, now(), 'a', 'b', now(), now(), '{}')`,
         [cut, anchor, file.seq, file.head_hash, JSON.stringify(file), JSON.stringify(lanes)],
       );
+      /** What the ledger says about the cut, and what its row counts. */
+      const say = async (n: number) => {
+        await c.query("update audit.ledger_cut set gone = $1", [n]);
+        await c.query("set session_replication_role = origin");
+        await c.query("select set_config('app.tenant_id', 'tnt_b', false)");
+        await c.query(
+          `insert into audit.ledger (id, tenant_id, seq, actor_id, actor_type, action, resource_type, resource_id,
+             after_digest, occurred_at, prev_hash, entry_hash)
+           values ($1, 'tnt_b', 0, 'svc_ledger_cut', 'service', 'audit.ledger_cut.batch', 'ledger_cut', $2, $3, now(), $4, $4)`,
+          [newId("led"), cut, canonicalDigest({ gone: n, left: 2 - n }), "0".repeat(64)],
+        );
+        await c.query("set session_replication_role = replica");
+      };
       // A hold keeps the second line: it is checked too.
       await c.query("delete from audit.ledger where id = $1", [gone[0]!.id]);
+      // The ledger says nothing yet about the line that went.
+      expect((await checkLedger(c))!.broken).toEqual([
+        { tenantId: "tnt_b", reason: "cut-mismatch" },
+      ]);
+      await say(1);
       expect((await checkLedger(c))!.broken).toEqual([]);
       await c.query("update audit.ledger set resource_id = 'x' || resource_id where id = $1", [
         gone[1]!.id,
       ]);
       expect((await checkLedger(c))!.broken).toMatchObject([{ tenantId: "tnt_b" }]);
       await c.query("delete from audit.ledger where id = $1", [gone[1]!.id]);
+      await say(2);
       const before = await checkLedger(c);
       expect(before!.broken).toEqual([]);
       await c.query("update audit.ledger_cut set anchor_seq = anchor_seq + 1");

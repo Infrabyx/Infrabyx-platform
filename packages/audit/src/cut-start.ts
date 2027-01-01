@@ -2,7 +2,13 @@
 // anchor of its last cut. A cut without a good anchor is a broken chain.
 import type { Tx } from "@infrabyx/contracts/kernel";
 import type { KmsPort } from "@infrabyx/contracts/ports";
-import { canonicalize, fromBase64Url, toBytes, type SignatureRecord } from "@infrabyx/crypto";
+import {
+  canonicalDigest,
+  canonicalize,
+  fromBase64Url,
+  toBytes,
+  type SignatureRecord,
+} from "@infrabyx/crypto";
 import { lanesRoot, startAtCut, type LaneHead, type LedgerEntry } from "./chain.js";
 import type { AnchorFile } from "./service.js";
 
@@ -22,6 +28,8 @@ export interface LedgerCutStart {
   anchor_file: AnchorFile;
   lanes: LaneHead[];
   entries: number;
+  /** How many of them went, as PostgreSQL counted. Not signed: `cutCounts` compares it. */
+  gone: number;
   /** ISO 8601, UTC: the time of the youngest line that goes. */
   last_at: string;
   requested_by: string;
@@ -36,7 +44,7 @@ export interface LedgerCutStart {
 /** The columns of a cut, times as text, for `LedgerCutStart` and the list. */
 export const CUT_COLUMNS = `c.id, c.tenant_id, c.decision, c.keep_years, c.through_day::text as through_day,
   c.anchor_id, c.anchor_seq::int8::text as anchor_seq, c.anchor_hash, c.anchor_file, c.lanes,
-  c.entries::text as entries, c.last_at, c.requested_by, c.requested_at, c.approved_by, c.approved_at,
+  c.entries::text as entries, c.gone::text as gone, c.last_at, c.requested_by, c.requested_at, c.approved_by, c.approved_at,
   c.cancelled_by, c.cancelled_at, c.begun_at, c.done_at, c.stopped_by, c.signature`;
 
 const iso = (v: unknown): string | null =>
@@ -48,6 +56,7 @@ export function toCut<T extends Record<string, unknown>>(r: T) {
     ...r,
     anchor_seq: Number(r.anchor_seq),
     entries: Number(r.entries),
+    gone: Number(r.gone),
     last_at: iso(r.last_at),
     requested_at: iso(r.requested_at),
     approved_at: iso(r.approved_at),
@@ -103,6 +112,41 @@ export async function chainStart(
   return startAtCut(cut.lanes, r.rows);
 }
 
+/** What the ledger says after every batch, and when somebody stops a cut. */
+export const cutProgress = (c: { entries: number }, gone: number) => ({
+  gone,
+  left: c.entries - gone,
+});
+
+/**
+ * Whether the lines that are here, the row of the cut and the last line of the ledger about it give the same
+ * count. So a line that goes missing from the front of a stopped cut shows, and so does a deletion that
+ * nobody wrote down.
+ */
+export async function cutCounts(
+  tx: Pick<Tx, "query">,
+  c: LedgerCutStart,
+  tenantId: string | null = null,
+): Promise<boolean> {
+  const r = await tx.query<{ here: string; said: string | null }>(
+    `select (select count(*) from audit.ledger l
+               join jsonb_to_recordset($1::jsonb) as h (lane integer, seq bigint)
+                 on h.lane = coalesce(l.lane, 0) and coalesce(l.lane_seq, l.seq) <= h.seq
+              where l.tenant_id = w.id and l.seq <= $2)::text as here,
+            (select l.after_digest from audit.ledger l
+              where l.tenant_id = w.id and l.resource_type = 'ledger_cut' and l.resource_id = $3
+                and l.action in ('audit.ledger_cut.batch', 'audit.ledger_cut.stop')
+              order by l.seq desc limit 1) as said
+       from (select coalesce($4, current_setting('app.tenant_id', true)) as id) w`,
+    [JSON.stringify(c.lanes), c.anchor_seq, c.id, tenantId],
+  );
+  const { here, said } = r.rows[0]!;
+  const gone = c.entries - Number(here);
+  return (
+    gone === c.gone && (said === null ? gone === 0 : said === canonicalDigest(cutProgress(c, gone)))
+  );
+}
+
 /** Every lane's head that an anchor signed; before the lanes there was one chain, lane 0. */
 export function anchorLanes(file: AnchorFile): LaneHead[] {
   if (file.lanes) return file.lanes.map(({ lane, seq, hash }) => ({ lane, seq, hash }));
@@ -110,7 +154,9 @@ export function anchorLanes(file: AnchorFile): LaneHead[] {
 }
 
 /** What the signature of a cut covers. */
-export function cutBody(c: Omit<LedgerCutStart, "signature" | "anchor">): Record<string, unknown> {
+export function cutBody(
+  c: Omit<LedgerCutStart, "signature" | "anchor" | "gone">,
+): Record<string, unknown> {
   return {
     format: LEDGER_CUT_FORMAT,
     id: c.id,
@@ -154,13 +200,21 @@ export function cutMatchesAnchor(c: LedgerCutStart): boolean {
   );
 }
 
+/** The KMS, and the ids of the keys that sign anchors: the one of today and the retired ones. */
+export interface AnchorKeys {
+  kms: KmsPort;
+  keyIds: readonly string[];
+}
+
+/** A good signature of another key of the same KMS is no signature of an anchor. */
 export async function signatureHolds(
-  kms: KmsPort,
+  { kms, keyIds }: AnchorKeys,
   signature: SignatureRecord,
   body: unknown,
 ): Promise<boolean> {
   return (
     signature.alg === "ecdsa-p256-sha256" &&
+    keyIds.includes(signature.key_id) &&
     (await kms.verify(
       signature.key_id,
       toBytes(canonicalize(body)),
@@ -171,13 +225,13 @@ export async function signatureHolds(
 }
 
 /** The anchor is good and the cut is signed as it stands. A KMS that does not answer throws. */
-export async function cutHolds(kms: KmsPort, c: LedgerCutStart): Promise<boolean> {
+export async function cutHolds(keys: AnchorKeys, c: LedgerCutStart): Promise<boolean> {
   // What is not a signature at all is a cut that somebody made up, not an error.
   if (!c.anchor_file?.signature?.value || !c.signature?.value || !cutMatchesAnchor(c)) return false;
   const { signature, ...body } = c.anchor_file;
   return (
-    (await signatureHolds(kms, signature, body)) &&
-    (await signatureHolds(kms, c.signature, cutBody(c)))
+    (await signatureHolds(keys, signature, body)) &&
+    (await signatureHolds(keys, c.signature, cutBody(c)))
   );
 }
 
@@ -187,9 +241,9 @@ export async function cutHolds(kms: KmsPort, c: LedgerCutStart): Promise<boolean
  */
 export async function lastGoodCut(
   tx: Pick<Tx, "query">,
-  kms: KmsPort,
+  keys: AnchorKeys,
 ): Promise<LedgerCutStart | null> {
   let cut = await lastCut(tx);
-  while (cut && !(await cutHolds(kms, cut))) cut = await lastCut(tx, null, cut.anchor_seq);
+  while (cut && !(await cutHolds(keys, cut))) cut = await lastCut(tx, null, cut.anchor_seq);
   return cut;
 }

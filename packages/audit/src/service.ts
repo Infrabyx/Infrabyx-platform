@@ -39,9 +39,11 @@ import {
 import {
   anchorLanes,
   chainStart,
+  cutCounts,
   cutHolds,
   lastCut,
   lastGoodCut,
+  type AnchorKeys,
   type LedgerCutStart,
 } from "./cut-start.js";
 import type { PgAuditSink } from "./sink.js";
@@ -174,6 +176,11 @@ export interface AuditServiceOptions {
   kms?: KmsPort;
   /** KMS signing key for anchors, e.g. LOCAL_KMS_KEYS.anchorSigning with LocalKms. */
   anchorKeyId?: string;
+  /**
+   * The keys that signed anchors before. Needed once a ledger has a cut (PR-UDF-178): its signatures count
+   * only from these keys and `anchorKeyId`.
+   */
+  retiredAnchorKeyIds?: readonly string[];
   pseudonymKey?: SecretKey;
   retentionDays?: number;
 }
@@ -383,7 +390,9 @@ export class AuditService {
    * correction names is "older than the ledger" (PR-UDF-178).
    */
   async beginsAfter(ctx: KernelContext): Promise<{ day: string; at: string } | null> {
-    const cut = await this.checks.read(ctx, (tx) => lastCut(tx));
+    const cut = await this.checks.read(ctx, async (tx) =>
+      (await lastCut(tx)) ? lastGoodCut(tx, this.anchorKeys()) : null,
+    );
     return cut && { day: cut.through_day, at: cut.last_at };
   }
 
@@ -393,10 +402,12 @@ export class AuditService {
    */
   async verify(ctx: KernelContext): Promise<VerifyResult> {
     let cut: LedgerCutStart | null = null;
+    let counted = true;
     let result = await this.checks.read(
       ctx,
       async (tx) => {
         cut = await lastCut(tx);
+        if (cut) counted = await cutCounts(tx, cut);
         const r = verifyChain(
           await this.select(tx, {}),
           cut ? await chainStart(tx, cut) : undefined,
@@ -422,8 +433,7 @@ export class AuditService {
     );
     const began = cut as LedgerCutStart | null;
     if (began) {
-      if (!this.o.kms) throw new Error("the ledger has a cut: its verification needs the KMS");
-      if (!(await cutHolds(this.o.kms, began)))
+      if (!counted || !(await cutHolds(this.anchorKeys(), began)))
         result = {
           ...result,
           ok: false,
@@ -507,7 +517,7 @@ export class AuditService {
           date,
         );
         // A lane whose lines all went keeps its head: the one that the cut's anchor signed.
-        const cut = await lastGoodCut(tx, kms);
+        const cut = await lastGoodCut(tx, this.anchorKeys());
         if (cut && date <= cut.through_day)
           throw new Error(`the ledger begins after ${cut.through_day}: no anchor for ${date}`);
         for (const l of cut?.lanes ?? [])
@@ -585,6 +595,13 @@ export class AuditService {
       },
       { action: "audit.anchor.write" },
     );
+  }
+
+  private anchorKeys(): AnchorKeys {
+    const { kms, anchorKeyId, retiredAnchorKeyIds = [] } = this.o;
+    if (!kms || !anchorKeyId)
+      throw new Error("the ledger has a cut: its check needs the KMS and anchorKeyId");
+    return { kms, keyIds: [anchorKeyId, ...retiredAnchorKeyIds] };
   }
 
   private async select(tx: Tx, f: LedgerFilter): Promise<LedgerEntry[]> {

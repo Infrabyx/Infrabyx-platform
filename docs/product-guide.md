@@ -11162,7 +11162,11 @@ const cuts = new LedgerCuts({
   product: "UDF",
   keepYears: 10, // 8 at least; longer when a law or your contracts ask for it
   decision: "UDF-D-901", // the owner's decision; the setting names the same one
-  stays: async (tx, { throughDay }) => ({ hold: "none", keepFrom: "2027-04-01" }),
+  // the platform's own holds (`LegalHolds`) are asked for you; answer for what only you know
+  stays: async (tx, { throughDay }) => ({
+    hold: (await ownHoldIsOpen(tx)) ? "held" : "none",
+    keepFrom: await firstDayThatMustStay(tx),
+  }),
 });
 const { entries } = await cuts.count(caller, tenantId, "2026-12-31");
 const { id } = await cuts.request(caller, claims, { tenantId, day: "2026-12-31", entries });
@@ -11173,10 +11177,14 @@ await tenants.withClosed().run((ctx) => cuts.run(ctx));
 
 - **Turn it on** with `UDF:ledger:10:UDF-D-901` in `trust.cleanup.decisions`. Two people change that setting. The years are never fewer than `ipb.sec.ledger_retention_years`.
 - **`stays` is asked before every step.** `hold` is `none` only when nobody in the workspace is under a legal hold. `keepFrom` is the first day of which one line must stay: the oldest loan that still runs, open proceedings, your own policy. If you cannot say it, throw: nothing goes. Where you place a hold, take `lockErasures(tx)` first.
-- **A day goes as a whole or not at all,** and only a day with a signed anchor.
+- **Place every legal hold with `LegalHolds`** (`place`, or `placeByStaff` for a workspace whose people are gone). PostgreSQL then refuses each batch by itself. A hold in a table of your own stops the job only through `stays`.
+- **All days here are UTC days,** as the anchors are. A loan that began on 1 April in India, before 05:30, lies in the UTC day of 31 March: give that day as `keepFrom`, or simply the day before.
+- **A day goes as a whole or not at all,** and only a day with a signed anchor that was written after the day was over. `day_split` means: take another day.
 - **Two people of the platform's staff** ask and approve, each with a hardware passkey. The job begins 72 hours after the approval and at most 30 days after it. One person alone cancels before that.
 - **When a cut has begun,** one person alone can `stop` it, for good: the lines that are left stay and are still checked, and a later cut can take them. `run` answers `blocked` when a cut began under other years or another decision: stop it and ask anew.
-- **`AuditService` needs `kms`** in the worker that calls `verify`, once a ledger has a cut. Without it `verify` throws. Keep the old signing keys for checking, and give the app the right to verify with your own keys only.
+- **`AuditService` needs `kms` and `anchorKeyId`** in the worker that calls `verify`, and on the page that calls `beginsAfter`, once a ledger has a cut. Without them it throws. After a change of the anchor key, name the old ones in `retiredAnchorKeyIds`, here and in `LedgerCuts`, and keep them for checking.
+- **After a restore** leave the switch off. A restored database can hold an open cut that was cancelled since, and can lack a hold. Place the holds again, cancel or stop every open cut, run `verify`, and only then switch it on.
+- **Keep the files of the anchors** for as long as the ledger, also after their lock has ended.
 - **A chain break has a new reason,** `cut-mismatch`. If your code lists the reasons one by one, add it.
 - **On your page of the audit trail:** `beginsAfter(ctx)` says up to which day the lines are gone. A correction that names such a line keeps its reference; show it as "older than the ledger".
 - **For an auditor** who has the lines and the anchor files: `verifyAgainstAnchor(entries, file, publicKey, from)`. `from` is the anchor file of the last cut.
