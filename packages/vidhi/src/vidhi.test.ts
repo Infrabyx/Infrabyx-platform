@@ -5,7 +5,7 @@ import { productCeiling } from "./ceilings.js";
 import { coveredCategories, KERNEL_LOCKED_LIST, lockedCategory, toolWords } from "./locked.js";
 import { aiLabel, asksForAdvice, assistantName, labelDate, modelFamily } from "./persona.js";
 import { lintManifest } from "./manifest-lint.js";
-import { SkillRegistry } from "./skills.js";
+import { callClass, SkillRegistry } from "./skills.js";
 
 const manifest = (over: Record<string, unknown> = {}) => ({
   key: "oh.vendor_payment_prepare",
@@ -115,6 +115,52 @@ describe("skill manifests (IPB-03-61)", () => {
     const r = new SkillRegistry().load([manifest()], { promptExists: () => false });
     expect(r.keys()).toEqual([]);
     expect(r.issues[0]!.reason).toMatch(/not in the registry/);
+  });
+});
+
+describe("the class of a waiting call (PR-OH-60)", () => {
+  const tool = (args_class?: string) => ({
+    name: "drafts.send",
+    kind: "service",
+    write: true,
+    locked: false,
+    ...(args_class ? { args_class } : {}),
+  });
+  const of = (args_class: string | undefined, call: unknown) => {
+    const s = new SkillRegistry().load([
+      { ...manifest(), data_class_max: "CONFIDENTIAL", tools: [tool(args_class)] },
+    ]);
+    const m = s.get("oh.vendor_payment_prepare")!;
+    return callClass(m.manifest, m.tools.get("drafts.send")!.tool, call);
+  };
+  const plain = { draft: "drf_01J", sha256: "a".repeat(64), on: "2027-01-04", n: 3, ok: true };
+
+  it("is the skill's class without args_class", () => {
+    expect(of(undefined, plain)).toBe("CONFIDENTIAL");
+  });
+  it("is args_class while the call holds only ids, codes, numbers and hashes", () => {
+    expect(of("INTERNAL", plain)).toBe("INTERNAL");
+    expect(of("INTERNAL", { ids: ["a_1", "a_2"], none: null })).toBe("INTERNAL");
+  });
+  it.each([
+    { note: "please pay him" },
+    { to: "someone@mail.example" },
+    { phone: "9876543210" },
+    { phone: 9_876_543_210 },
+    { pan: "ABCPE1234F" },
+    { deep: [{ x: "two words" }] },
+    { "a key of words": 1 },
+    { text: "नमस्ते" },
+    { long: "a".repeat(257) },
+  ])("is the skill's class as soon as it holds anything else: %j", (x) => {
+    expect(of("INTERNAL", { ...plain, ...x })).toBe("CONFIDENTIAL");
+  });
+  it("refuses a skill with a tool whose args_class is above its own", () => {
+    const r = new SkillRegistry().load([
+      { ...manifest(), data_class_max: "INTERNAL", tools: [tool("CONFIDENTIAL")] },
+    ]);
+    expect(r.issues[0]?.reason).toContain("args_class");
+    expect(r.keys()).toEqual([]);
   });
 });
 

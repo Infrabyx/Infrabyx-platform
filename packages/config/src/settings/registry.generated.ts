@@ -1493,6 +1493,22 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     "note": "another product may ask this one about a company that a link names (tenancy.product_link); off closes every such answer at once, whatever the links say"
   },
   {
+    "key": "int.hub.silence_days",
+    "tier": "PLATFORM",
+    "type": "int",
+    "default": 7,
+    "min": 1,
+    "max": 30,
+    "locked": false,
+    "userOverride": false,
+    "change": [
+      "PLT_SUPER_ADMIN"
+    ],
+    "mc": "R2",
+    "source": "Ecosystem Spec §6.27; PR-124, owner answer #426, R1-D-836",
+    "note": "after how many days without an answer of the Operations Hub the product tells its own staff, and again after as many more; it changes no licence and tells no client; nothing runs until a product starts the job"
+  },
+  {
     "key": "int.tenant_keys.enabled",
     "tier": "PLATFORM",
     "type": "bool",
@@ -8305,6 +8321,7 @@ export type SettingValueMap = {
   "int.workflow.history_ttl_days": number;
   "int.email.provider": "ses" | "brevo" | "smtp" | "mailpit";
   "int.machine_links.enabled": boolean;
+  "int.hub.silence_days": number;
   "int.tenant_keys.enabled": boolean;
   "int.email.smtp.enabled": boolean;
   "int.email.mailpit.enabled": boolean;

@@ -1,6 +1,6 @@
 # Lenders under a signed agreement: words of the shared papers to change
 
-**Date:** 31 December 2026. **State:** a proposal. It waits for the owner's yes. No file under `docs/ipb` or `docs/ecosystem` is changed before that. It names no client and quotes no agreement.
+**Date:** 31 December 2026. **State:** approved by the owner on 1 January 2027, as written (R1-D-836). Version 1.9 of the Specification (#970) and version 1.4 of the Standard (#979) hold the words. It names no client and quotes no agreement.
 
 ## The point
 
@@ -39,11 +39,11 @@ The Specification would become 1.9 and the Standard 1.4, each in a pull request 
 | Where     | What                                                                                                                                                                           | Needed?                                              |
 | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
 | `tenancy` | A licence that is over without an end date, and a meter that is left out (PR-OH-57)                                                                                            | Built; next release                                  |
-| `tenancy` | A job that tells the product's own staff when the Hub has not answered for 7 days. A setting: 1 to 30 days, 7 at first. It changes no licence                                  | Small, additive, off. We build it after the yes      |
+| `tenancy` | A job that tells the product's own staff when the Hub has not answered for 7 days. A setting: 1 to 30 days, 7 at first. It changes no licence                                  | Built (`HubSilence`, guide §7rv); off                |
 | `cms`     | The templates `terms` and `payment_terms` hold no words for these clauses, only a mark that a legal reviewer writes them from IPB-05                                           | No. The reviewer of each product takes the new words |
 | Hub       | Leave these clients out of the step "restricted", and send them none of the three messages of PR-125                                                                           | In the Hub                                           |
 | Products  | We searched the code of Finbyx, Udofin, LawDocsComply, LawDocs and Equator on 31 December: none of it reacts to an unpaid invoice of the client or limits the age of a licence | No                                                   |
 
-## The question to the owner
+## The answer of the owner
 
-Yes to PR-124 to PR-129 as written? Then the texts go in with the other waiting texts (PR-122, PR-123), and the job of 7 days is built.
+Yes to all, as written (1 January 2027).

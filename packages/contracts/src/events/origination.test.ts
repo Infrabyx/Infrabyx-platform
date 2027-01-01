@@ -509,6 +509,20 @@ describe("the udf_ext v1 fields (PR-UDF-061)", () => {
         status_text: "Your application is with our credit team.",
       }).success,
     ).toBe(true);
+    const named = (lsp_application_ref: unknown) =>
+      ApplicationStatusChangedData.safeParse({
+        application_id: "app_1",
+        seq: 1,
+        from: "SUBMITTED",
+        to: "UNDER_REVIEW",
+        lsp_application_ref,
+      }).success;
+    expect([named("lspapp_1"), named(undefined), named(""), named(7)]).toEqual([
+      true,
+      true,
+      false,
+      false,
+    ]);
     const d = {
       application_id: "app_1",
       decision_version: 1,

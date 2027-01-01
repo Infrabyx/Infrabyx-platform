@@ -12,15 +12,19 @@
 //   records the provisioning request id in the ledger entry;
 // - `openSelfServe`: a workspace that a customer opens themselves (LawDocs PR-LD-16), in every
 //   environment. The product publishes `TenantSelfServeCreated` in the same transaction.
+// - `ensurePlatform`: the line of the platform itself (`tnt_platform`), in every environment (Hub
+//   PR-OH-61; R1-D-834). The seeds write it, and they never run in production.
 // All run in a platform context: the caller's PLT_* principal (the kernel checks it), with the
 // transaction's tenant set to the new tenant so its settings and ledger entry land in that tenant.
 import { isSeedRefused, type AppEnv } from "@infrabyx/contracts/env";
 import { IpbError } from "@infrabyx/contracts/errors";
 import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
 import { TenantSelfServeCreatedData, type SelfServeOrigin } from "@infrabyx/contracts/events";
+import { PLATFORM_TENANT_ID } from "@infrabyx/contracts/ids";
 import { ConflictError } from "./errors.js";
 
 export const TENANT_BOOTSTRAP_ACTION = "tenancy.tenant.bootstrap";
+export const PLATFORM_ENSURE_ACTION = "tenancy.tenant.ensure_platform";
 export const TENANT_PRODUCTS = ["LD", "LDC", "EQ", "FBX", "UDF", "OH"] as const;
 export type TenantProduct = (typeof TENANT_PRODUCTS)[number];
 const TENANT_ID = /^tnt_[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -156,6 +160,60 @@ export class TenantBootstrap {
       requestId: opening.signUpId,
       opened: (tx) => opening.publish(tx, data),
     });
+  }
+
+  /**
+   * The line of the platform itself, written once, with its ledger entry, in every environment
+   * (PR-OH-61). Membership of the platform's staff and every approval that waits there, such as the
+   * promotion of a model, refer to it. Safe to call at each start: when the line is there, nothing
+   * is written and its name stays. It gives nobody a role.
+   */
+  async ensurePlatform(
+    ctx: KernelContext,
+    input: { name?: string } = {},
+  ): Promise<TenantBootstrapResult> {
+    if (ctx.scope !== "platform" || ctx.tenantId !== PLATFORM_TENANT_ID)
+      throw new IpbError("IPB-SEC-005", {
+        detail: "the platform's own line is written in the platform tenant, in a platform context",
+      });
+    const name = (input.name ?? "Infrabyx").trim();
+    if (name.length < 1 || name.length > 200) throw new RangeError("a name of 1 to 200 characters");
+    const result = (created: boolean) => ({ tenantId: PLATFORM_TENANT_ID, created });
+    const there = async (tx: Pick<Tx, "query">): Promise<boolean> => {
+      const have = (
+        await tx.query<{ product: string; status: string }>(
+          "select product, status from tenancy.tenant where id = $1",
+          [PLATFORM_TENANT_ID],
+        )
+      ).rows[0];
+      if (have && (have.product !== "PLATFORM" || have.status !== "active"))
+        throw new ConflictError(
+          `${PLATFORM_TENANT_ID} is there as ${have.product}, ${have.status}; it must be PLATFORM and active`,
+        );
+      return have !== undefined;
+    };
+    if (await this.o.kernel.read(ctx, there)) return result(false);
+    return this.o.kernel.mutate(
+      ctx,
+      async (tx) => {
+        const r = await tx.query(
+          `insert into tenancy.tenant (id, product, name) values ($1, 'PLATFORM', $2)
+           on conflict (id) do nothing`,
+          [PLATFORM_TENANT_ID, name],
+        );
+        const created = r.rowCount === 1;
+        // Another start of the product was first: the same answer, and the ledger says so.
+        if (!created) await there(tx);
+        await this.o.audit.record(tx, {
+          action: PLATFORM_ENSURE_ACTION,
+          resourceType: "tenant",
+          resourceId: PLATFORM_TENANT_ID,
+          after: { product: "PLATFORM", name, created },
+        });
+        return result(created);
+      },
+      { action: PLATFORM_ENSURE_ACTION },
+    );
   }
 
   private async run(
