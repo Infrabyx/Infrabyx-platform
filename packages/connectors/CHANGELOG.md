@@ -1,5 +1,36 @@
 # @infrabyx/connectors
 
+## 1.90.0
+
+### Minor Changes
+
+- 368f6a6: PR-OH-55: `VaultSecrets` takes `auth: { kind: "token-provider", token: async () => … }`, as `VaultTransit` does. The token is asked for at each call, so a renewed one needs no new start. Both adapters refuse an empty token before anything is sent, and never show what the provider threw. R1-D-819; guide §7re.
+- acedfdc: PR-OH-58 (Keycloak, off until the realm's specification asks for it): `passkeyProof` makes the token say `hwk` after a sign-in with a passkey alone; `accountsWithoutEmail` and `provisionNamedUser` for people without a mail address; the list of known passwords is in `policy/keycloak/`. Repaired for every realm at the next `applyRealm`: a browser is asked for a passkey that it can find again (`required`, where `Yes` was sent). R1-D-830; guide §7ro.
+
+### Patch Changes
+
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [1891651]
+- Updated dependencies [65b0e32]
+- Updated dependencies [27af0f4]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/tenancy@1.68.0
+  - @infrabyx/config@1.62.0
+  - @infrabyx/crypto@1.33.0
+
 ## 1.89.0
 
 ### Minor Changes

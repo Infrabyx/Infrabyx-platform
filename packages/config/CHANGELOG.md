@@ -1,5 +1,31 @@
 # @infrabyx/config
 
+## 1.62.0
+
+### Minor Changes
+
+- 27af0f4: PR-124: `HubSilence` tells the product's own staff when the Operations Hub has not answered for some days (setting `int.hub.silence_days`, 1 to 30, 7 at first). It changes no licence and tells no client. Off until a product runs it. Migration `tenancy/0072`. R1-D-836; guide §7rv.
+
+### Patch Changes
+
+- c35652a: PR-UDF-178: `LedgerCuts` ends the oldest part of the audit ledger, off. Whole days go up to a signed anchor, after eight years at least; two people of the platform's staff decide, and any legal hold stops it, also in PostgreSQL: of `LegalHolds`, of `consent` and of `trust`. `verify` compares what went with what the ledger says. `AuditService.verify`, the anchors and the restore drill begin at the last cut; `verifyAgainstAnchor` takes the anchor to begin from. `beginsAfter` says where the ledger begins. `retiredAnchorKeyIds` names the anchor keys of before. `@infrabyx/audit` now depends on `@infrabyx/tenancy`. Migrations `audit/0018`, `consent/0011`, `trust/0006`. R1-D-826; guide §7rl.
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [65b0e32]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/crypto@1.33.0
+
 ## 1.61.0
 
 ### Minor Changes
