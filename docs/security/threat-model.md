@@ -4815,6 +4815,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **D (evidence that a court or a client needs is gone):** any legal hold in the workspace stops it, also between two batches. The product says from which day on something must stay. No answer means that nothing goes.
 - **Left over (1):** PostgreSQL holds the eight years, the two people and the 72 hours, but it does not know the product's legal holds. Code of the product itself that runs SQL against the rules could pass a hold; `verify` then reports the break, and no later cut hides it. **(2)** A signature is checked with the key that it names, and that name must equal the one in the row of the anchor. Give the app the right to verify with your own keys only. **(3)** The owner of the database can switch every guard off. Then the signed files of the anchors, in the locked bucket, still show what was there. The restore drill has no key: it compares a cut with its anchor, and the weekly check verifies the signatures.
 
+### 3.466 The short form of a recovery message, and the calls of a facility (`contracts`; PR-130; R1-D-828)
+
+- **I (the lender's side reaches the borrower's product):** the short forms are closed at every level, so the sacrifice, the approver, a reserve price or another party's details are refused. A test tries them on each form.
+- **I (personal data in a free field):** every text and unknown field is searched for an Aadhaar number, a PAN, an e-mail address and a phone number.
+- **T (a drawdown to another account):** the request has no field for an account, and one that brings such a field is refused.
+- **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
+- **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.

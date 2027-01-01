@@ -286,3 +286,49 @@ describe("recovery, court and consent messages", () => {
     expect(RECOVERY_EVENTS).not.toHaveProperty("SettlementRequested");
   });
 });
+
+describe("the parts that §6.8 names (v1.9; PR-130, R1-D-828)", () => {
+  const schedule = [{ instalment_no: 1, due_date: day, amount_paise: 100 }];
+  const answers = { settlement_id: "stl_1", offer_version: 1 };
+  it.each<[RecoveryEventName, Record<string, unknown>, Record<string, unknown>]>([
+    [
+      "SettlementApproved",
+      { terms: { amount_paise: 100, sacrifice_paise: 5, schedule } },
+      { terms: { schedule: [{ ...schedule[0], amount_paise: "100" }] } },
+    ],
+    [
+      "SettlementBreached",
+      { breach_details: { instalment_no: 1, due_date: day, unpaid_paise: 100 } },
+      { breach_details: { unpaid_paise: 1.5 } },
+    ],
+    [
+      "AssetRepossessed",
+      { inventory: [{ item: "Tractor", quantity: 1, condition: "Used" }] },
+      { inventory: [{ item: 5 }] },
+    ],
+    [
+      "LitigationCaseUpdated",
+      {
+        substitution: {
+          leaving_party_ref: "pty_1",
+          joining_party_ref: "pty_2",
+          order_id: "ord_1",
+        },
+      },
+      { substitution: { joining_party_ref: "a name" } },
+    ],
+  ])("%s", (name, good, bad) => {
+    const { schema } = RECOVERY_EVENTS[name];
+    const d = CASES[name][2];
+    expect(schema.safeParse({ ...d, ...good }).success).toBe(true);
+    expect(schema.safeParse({ ...d, ...bad }).success).toBe(false);
+  });
+
+  it("a request for a settlement says an amount, months, or both", () => {
+    const d = { ...about, request_id: "req_1" };
+    for (const proposal of [{ amount_paise: 100 }, { months: 6, answers }, { in_words: "less" }])
+      expect(SettlementRequestedData.safeParse({ ...d, proposal }).success).toBe(true);
+    for (const proposal of [{}, { amount_paise: 0 }, { months: 0 }, { answers: {} }])
+      expect(SettlementRequestedData.safeParse({ ...d, proposal }).success).toBe(false);
+  });
+});

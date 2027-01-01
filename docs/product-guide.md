@@ -11036,7 +11036,7 @@ const data = schema.parse(message);
 
 - **The reader first, then the sender.** A product with an older version refuses these messages as unknown.
 - **`LoanReopened` and `PaymentReversed`:** show the lender's wording and position. Ask for no payment of your own.
-- **The notice of a sale** has `amount_due_paise`, more than zero. The name is proposed (PR-130) until the Specification has it. For your tests, `FakeLender.saleNotice(loanId)` gives a signed notice, and `{ notice_ref, status: "WITHDRAWN" }` takes it back.
+- **The notice of a sale** has `amount_due_paise`, more than zero. The owner approved the name on 1 January 2027 (PR-130). For your tests, `FakeLender.saleNotice(loanId)` gives a signed notice, and `{ notice_ref, status: "WITHDRAWN" }` takes it back.
 - **Who pays the conciliator:** `cost_borne_by` (`LENDER` or `HALF_EACH`) and `borrower_share_paise` in `ADRReferralCreated`, with `CONCILIATION_INVITATION` only. Without them name no cost, and say that the lender's invitation has it. **The borrower's product takes this version first:** its view is strict, and an older one refuses a referral with these fields.
 - **An answer that was reviewed at the lender:** `reviewed_by_role`, `reviewed_at` and `internal_ombudsman` in `GrievanceUpdated`, all or none. Ask `grievanceReviewProblem(data, event.time)` too; it answers `null` when the review is not later than the message.
 - **The feed:** `basis` and `basis_ref` say why an item may go; without them it is refused. `RECOVERY_FEED_PAYLOADS` lists what each kind may hold. Never give a lender on Finbyx both the feed and the messages themselves.
@@ -11180,3 +11180,16 @@ await tenants.withClosed().run((ctx) => cuts.run(ctx));
 - **For an auditor** who has the lines and the anchor files: `verifyAgainstAnchor(entries, file, publicKey, from)`. `from` is the anchor file of the last cut.
 - **Not part of it:** the edit log that the law asks for (`audit.capture`) and the security events. Nothing deletes them.
 - **Your installation:** `@infrabyx/audit` now needs `@infrabyx/tenancy`. Every product has it already.
+
+## 7rm. The names of Specification 1.9 (minor of `contracts`; PR-130; R1-D-828)
+
+No migration. Nothing is sent and no lender is called: these are schemas, for the two sides to build on.
+
+- **A lender answers, an LSP asks:** `LoanPicture` (`GET /v1/loans/{loan_id}`), `DrawdownRequest` and `DrawdownAnswer`, `FacilitySummary`, and `SecuritiesList`. The paths are constants beside them.
+  - Check the signature of the picture and of the list before you parse them, and refuse one without it.
+  - Take a picture only if its `seq` is not older than what you have. A `409` means: ask again later.
+  - A drawdown names no account. One with an extra field is refused.
+  - Show `available_paise` as the lender sent it.
+- **The borrower's product gets the short form:** `RECOVERY_PROJECTIONS[name]`, with the subject `projectionSubject(name)`. It refuses every unknown field, also inside its parts. The lender builds it from these fields and never by taking fields out of the full message. `LegalNoticeIssued` goes out only if the lender permits the copy.
+- **The full recovery messages:** the parts of `proposal`, `terms`, `breach_details`, `inventory` and `substitution` are checked where you use the Specification's names. **Look at what you send today under these names:** a text in `amount_paise`, for example, is now refused.
+- **`LoanDisbursed` takes `drawdown_id`** when the money answers a drawdown.
