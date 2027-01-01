@@ -4892,3 +4892,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S, T (somebody hides the silence):** the line is written in platform scope in `tnt_platform` only, which row-level security holds too, and each write is in the ledger. A product that calls `answered` without an answer of the Hub hides it, so the call belongs behind a checked signature or a good reply.
 - **R (nobody was told):** the ledger has each notice. If the notice fails, nothing is recorded and the next run tells again.
 - **I:** three times, no client and no person.
+
+### 3.475 Societies, groups of borrowers, and the catalogue of fees (`contracts`; PR-UDF-1008 to PR-UDF-1010; R1-D-837)
+
+Shapes only. Nothing is sent or stored by the platform.
+
+- **A surety whom nobody asked:** `SuretyOffered` and `SuretyAnswered` are regulated messages with a detached signature. The offer names the person's consent and the digest of the text that they read.
+- **A member number in logs:** it travels in the body of the call, not in the address. The answer has facts for an active member alone, and the guide says to show one neutral sentence for every other status.
+- **What people learn about each other:** no message says why a surety was not taken, why a member left, or what anybody paid in a meeting. `SuretyAnswered`, `GroupMemberLeft` and `CentreMeetingHeld` refuse every other field.
+- **Identity numbers:** every open shape refuses what looks like an Aadhaar number, a PAN, a mail address or a telephone number. A name in free words cannot be recognised.
+- **A false list of prices:** a product checks the signature before it reads the document, and never takes an older one, or one with a module that it does not know. A price of an unknown model is not shown.
+- **Left:** a name inside `place`, `purpose` or the reason of a refusal. The producer looks at these.

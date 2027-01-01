@@ -11422,3 +11422,49 @@ await hub.tell(platformContext); // once a day, from your scheduler
 - It changes no licence. `HubLicences` knows no greatest age of a licence, for any client.
 
 Migration `tenancy/0072` adds one table with at most one line. It is off until you call it.
+
+## 7rw. Societies, groups of borrowers, and the monthly counts (minor of `contracts`; PR-UDF-1008 to PR-UDF-1010; R1-D-837)
+
+No migration, no setting. Nothing is sent. **The names are proposed** (PR-134, PR-135; `docs/plans/societies-groups-and-monthly-counts.md`) until the owner has said yes.
+
+```ts
+import { MEMBER_EVENTS, memberIdempotencyKey } from "@infrabyx/contracts/events";
+
+const data = MEMBER_EVENTS.SuretyOffered.schema.parse(facts);
+const key = memberIdempotencyKey("SuretyOffered", data);
+```
+
+**A society's loan:**
+
+- **Ask whether a person is a member** with `MemberCheckRequest` at `MEMBER_CHECK_PATH`. The number goes in the body, never in an address. Only an active member has facts in the answer. Show everybody else "please contact your society", and not the status.
+- **An application for membership** holds what the person wrote. Seal it, and empty it once the society has answered with `MemberAdmitted` or `MembershipRefused`. An Aadhaar number or a PAN in it is refused.
+- **Put `lender_type: "NON_RE_SOCIETY"`** on `ApplicationSubmitted`, and no `offer_ref`. Without the field the lender is one that the Reserve Bank regulates.
+- **Sureties:** send `SuretyOffered` only after the person said yes in their own account, with the digest of the text that they read. The society checks the signature and sends `SuretyAnswered`. Neither says why.
+- **Everything else has its message already:** the loan sheet is `KFSIssued` with `share_capital_paise` and `dispute_forum`, the yes `BorrowerAccepted`, a paper signed at the society `LoanStepRecorded` with `AGREEMENT_SIGNED`, shares `ShareCapitalPosted`, the money `LoanDisbursed`, the end `LoanClosed` (`COOLING_OFF_EXIT` for a loan given back).
+
+**Groups:**
+
+- Show a group as recognised only after `GroupFormed`. Without a centre, use the `group_id` as `centre_id`.
+- `CentreMeetingHeld` says who came. An amount, a receipt or words about a person are refused; money comes with `GroupCollectionPosted`, which has no schema yet.
+- `MeetingPlaceAgreed` needs the yes of every member. When one takes it back, send the next `version` with `ENDED`.
+- `GroupLoanRequested`: each member's own part with that member's own yes, and the parts together are the amount. Withdraw the request when a member takes the yes back.
+- **Check the hours and the law yourself.** A meeting before 08:00 passes the schema, so that a person sees it.
+
+**The counts of a month, for a lender:** send `UsageRecorded` with the meters `APPLICATIONS`, `LOANS`, `PAID_OUT` (rupees, such as "125000.00"), `ACTIVE_LOANS`, `CONNECTOR_CALLS` and `SITE_DAYS`, `meter_kind` `USAGE`. A count that was corrected has a higher `statement_version`.
+
+**The catalogue of fees:**
+
+```ts
+import { FeeCatalogueDocument, feeCatalogueRefusal } from "@infrabyx/contracts";
+import { canonicalize, verifyDetachedJws } from "@infrabyx/crypto";
+
+const bytes = new TextEncoder().encode(canonicalize(body)); // the answer as it came
+const signed = verifyDetachedJws(jws, bytes, hubKey); // the pinned key of the Hub
+if (!signed.ok || signed.kid !== hubKid) return keepWhatYouHave("signature");
+const doc = FeeCatalogueDocument.parse(body);
+const no = feeCatalogueRefusal(doc, { product: "UDF", modules, holds: numberYouHave });
+if (no) return keepWhatYouHave(no);
+```
+
+- Show no price of a `model` that is not in `FEE_PRICE_MODELS`. What a client pays is in its own signed agreement, never in this list.
+- **Operations Hub:** sign and send the document that you have today; no field changes. Answer `GET /v1/catalogue/versions/{v}` for a number and for `current`. A fee that is a share of an amount needs a price model that the Hub does not have yet.

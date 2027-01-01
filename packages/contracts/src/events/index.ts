@@ -34,6 +34,8 @@ export * from "./recovery-projections.js";
 export * from "./v18-events.js";
 export * from "./dlg-events.js";
 export * from "./later-loan-events.js";
+export * from "./member-events.js";
+export * from "./society-calls.js";
 export * from "./loan-calls.js";
 export * from "./daily-file.js";
 export * from "./legal-events.js";
