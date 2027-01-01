@@ -1,5 +1,29 @@
 # @infrabyx/crypto
 
+## 1.33.0
+
+### Minor Changes
+
+- 368f6a6: PR-OH-57: `EntitlementChanged` takes an optional, signed `state: "OVER"`: the licence is over from that version on, without an end date. `HubLicences` answers `REVOKED` for it, and `HubLicence` has `over`. New option `leftOutMeter: "zero"`, and `tenancy.entitlement_limit_kept` in SQL: a meter that a newer version leaves out counts as 0. Without either nothing changes. Migration `tenancy/0067`. R1-D-819; guide §7rf.
+
+### Patch Changes
+
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [65b0e32]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+
 ## 1.32.1
 
 ### Patch Changes
