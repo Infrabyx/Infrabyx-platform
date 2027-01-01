@@ -4880,3 +4880,8 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **A customer's owner reaches the register of models:** not possible. `ORG_OWNER` has no platform scope, and the promotion still needs `PLT_SECURITY_OFFICER` and two people.
 - **Several starts at the same time:** one line, and each start that wrote or met it is in the ledger.
 - **A line with the same id that is not the platform's, or is suspended:** the call stops. It repairs nothing by itself.
+
+### 3.473 The application named in a status (`contracts`; PR-UDF-183; R1-D-835)
+
+- **S, T (a lender names the application of another lender's borrower):** the service provider looks only among the applications that it sent to this lender, and never replaces a number that is there. The guide says both.
+- **I (a reference tells something about the borrower):** it is the provider's own reference, which the lender holds already. It carries no personal data.

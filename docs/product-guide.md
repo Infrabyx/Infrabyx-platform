@@ -11382,3 +11382,16 @@ await new TenantBootstrap({ kernel, audit, appEnv }).ensurePlatform(platformCont
 `ORG_OWNER` alone cannot ask. Take a service that asked in place of a person out again.
 
 No migration, no setting. Nothing is turned on.
+
+## 7ru. The application named in a status (minors of `contracts`, `fakes` and `testing`; PR-UDF-183; R1-D-835)
+
+**Why:** the lender answers an application with a receipt and no content. Its first message then carries its own number alone, and the service provider cannot tell which application that is.
+
+**What is new:** `ApplicationStatusChanged` has the optional field `lsp_application_ref`, the value of `ApplicationSubmitted`.
+
+- **The lender** sends it in the first status of each application. It may send it in every one.
+- **The service provider** finds its application by it, once, and keeps the lender's `application_id` with it. Look only among the applications that you sent to **this** lender. Refuse a status that names an application of yours which already has another number of that lender.
+- **No need to wait for the release to try it:** the schema of today lets an unknown field pass. Until you take the new version, check the value yourself.
+- **The contract of the lender** has a new case, "the first status of an application names the reference that the LSP gave it". It is red for a lender until it sends the field.
+
+The name is proposed (PR-133) until the owner has approved the text. No migration. Nothing is turned on.

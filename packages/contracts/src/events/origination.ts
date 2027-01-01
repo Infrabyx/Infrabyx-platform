@@ -331,6 +331,12 @@ export const ApplicationStatusChangedData = z
     reason_code: code.optional(),
     /** R1-D-232 (item 7): the lender's words for the status, shown as they are. */
     status_text: lenderText(1000).optional(),
+    /**
+     * The LSP's own reference, as `ApplicationSubmitted` gave it (proposed, PR-133; Udofin
+     * PR-UDF-183). Given at least in the first one: a message is answered with a receipt and no
+     * content, so nothing else tells the LSP which application `application_id` is.
+     */
+    lsp_application_ref: ref.optional(),
   })
   .loose()
   .refine((e) => e.from !== e.to, "from and to differ");
