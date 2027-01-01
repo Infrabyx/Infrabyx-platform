@@ -11317,7 +11317,7 @@ await identity.provisionNamedUser({
 - **Before you turn `passkeyProof` on:** if you changed the browser flow of the realm by hand, this one takes its place. To go back, choose the flow `browser` in Keycloak and take the option out.
 - **Adopt:** apply the realm again and take your own steps for the same thing out. No migration, setting or environment variable.
 
-## 7rr. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
+## 7rs. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
 
 No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
 
