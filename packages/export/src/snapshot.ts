@@ -113,6 +113,37 @@ async function hiddenByBranch(tx: Tx, sources: readonly string[]): Promise<strin
   return r.rows.map((x) => x.source);
 }
 
+/** Every `standsFor` names a table that the entity's view reads (LDC-1002); a typing error is told. */
+async function assertStandsFor(tx: Tx, map: ExportMap, entities: readonly string[]): Promise<void> {
+  const named = entities.flatMap((n) => {
+    const e = map.entities[n];
+    return e?.standsFor ? [{ n, source: e.source, table: e.standsFor }] : [];
+  });
+  if (!named.length) return;
+  const r = await tx.query<{ n: string }>(
+    `with recursive named as (
+       select * from jsonb_to_recordset($1::jsonb) as x(n text, source text, "table" text)
+     ), rel as (
+         select named.n, to_regclass(named.source)::oid as id from named
+       union
+         select rel.n, d.refobjid
+           from rel
+           join pg_catalog.pg_rewrite w on w.ev_class = rel.id
+           join pg_catalog.pg_depend d
+             on d.classid = 'pg_catalog.pg_rewrite'::regclass and d.objid = w.oid
+            and d.refclassid = 'pg_catalog.pg_class'::regclass and d.refobjid <> rel.id
+     )
+     select named.n from named
+       join rel on rel.n = named.n and rel.id = to_regclass(named."table")::oid
+      where named.source <> named."table"`,
+    [JSON.stringify(named)],
+  );
+  const found = new Set(r.rows.map((x) => x.n));
+  for (const x of named)
+    if (!found.has(x.n))
+      throw new Error(`export map ${x.n}: ${x.source} is not a view that reads ${x.table}`);
+}
+
 /** Entities an export of `scope` covers (FULL_TENANT: all; DATASET: the listed ones; AUDIT_PACK). */
 export function entitiesFor(map: ExportMap, scope: { type: string; ref: string | null }): string[] {
   const all = Object.keys(map.entities).sort();
@@ -219,6 +250,17 @@ function scopeFilter(
     parts.push(`t.${q(column)} <= ${p(cut)}`);
   }
   let windowed = false;
+  const changed = e.changedAt?.column;
+  if (changed && !all.some((c) => c.name === changed))
+    throw new Error(
+      `export map changedAt column ${name}.${changed} does not exist in the database`,
+    );
+  if (window && changed) {
+    const from = new Date(window.since.getTime() - window.overlapSeconds * 1000);
+    // A row that does not say when it was changed may have been: it is carried each time.
+    parts.push(`(t.${q(changed)} > ${p(from)} or t.${q(changed)} is null)`);
+    windowed = true;
+  }
   if (window && column) {
     const from = new Date(window.since.getTime() - window.overlapSeconds * 1000);
     parts.push(`t.${q(column)} > ${p(from)}`);
@@ -328,6 +370,16 @@ export async function readSnapshot(
         );
         let rows = r.rows;
         let cols = columns;
+        // Rows that change in place can also go: every id there is now says which are still there.
+        let ids: DatasetInput["ids"];
+        if (e.changedAt && where.windowed) {
+          const now = datasetFilter(ctx, name, e, all, cut, undefined, o.subject);
+          const k = await tx.query<{ id: string }>(
+            `select t.${q(e.id)}::text as id from ${q(schema)}.${q(table)} t ${now.sql}`,
+            now.params,
+          );
+          ids = { column: e.id, values: k.rows.map((x) => x.id) };
+        }
         // What the rules left out is counted, never named. A row counts for the first rule it meets.
         const leftOut: Array<{ rows: number; reason: string }> = [];
         if (e.leaveOut) {
@@ -368,6 +420,7 @@ export async function readSnapshot(
           rows,
           ...(sealed.length ? { sealed } : {}),
           ...(leftOut.length ? { leftOut } : {}),
+          ...(ids ? { ids } : {}),
           ...(e.attach
             ? {
                 files: rows
@@ -397,17 +450,29 @@ export async function readSnapshot(
          join pg_attribute af on af.attrelid = c.confrelid and af.attnum = c.confkey[1]
         where c.contype = 'f' and array_length(c.conkey, 1) = 1`,
       );
-      const bySource = new Map(
-        entities.map((n) => [map.entities[n]?.source as string, n] as const),
+      const bySource = new Map<string, string[]>(
+        entities.map((n) => [map.entities[n]?.source as string, [n]] as const),
       );
+      // A view has no foreign key of its own: it is listed with those of the table it stands for.
+      await assertStandsFor(tx, map, entities);
+      for (const n of entities) {
+        const table = map.entities[n]?.standsFor;
+        if (table) bySource.set(table, [...(bySource.get(table) ?? []), n]);
+      }
       const relationships: Relationship[] = [];
       for (const k of fk.rows) {
-        const from = bySource.get(k.ft);
-        const to = bySource.get(k.tt);
-        if (!from || !to) continue;
-        if (!map.entities[from]?.fields.includes(k.fc) || !map.entities[to]?.fields.includes(k.tc))
-          continue;
-        relationships.push({ fromDataset: from, fromField: k.fc, toDataset: to, toField: k.tc });
+        for (const from of bySource.get(k.ft) ?? [])
+          for (const to of bySource.get(k.tt) ?? [])
+            if (
+              map.entities[from]?.fields.includes(k.fc) &&
+              map.entities[to]?.fields.includes(k.tc)
+            )
+              relationships.push({
+                fromDataset: from,
+                fromField: k.fc,
+                toDataset: to,
+                toField: k.tc,
+              });
       }
       // Reconcile: each table counted again in the same transaction, under the same filter.
       for (const d of datasets) {

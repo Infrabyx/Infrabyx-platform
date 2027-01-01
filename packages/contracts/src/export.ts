@@ -31,6 +31,23 @@ export const ExportMapEntity = z
       .strict()
       .optional(),
     /**
+     * The column that says when a row was last changed, for a table whose rows change in place
+     * (LDC-1004): an incremental then carries the rows changed in its window, and the ids of every
+     * row there is, so that a row the list no longer names is gone. The product sets the column at
+     * each change; a row without a value is always carried. A past as-of stays refused. Adding or
+     * changing it is a minor bump.
+     */
+    changedAt: z.object({ column: COLUMN }).strict().optional(),
+    /**
+     * The table a view stands for, when `source` is a view (LDC-1002): the archive's list of
+     * relationships is made from that table's foreign keys. The view has to read the table, and keep
+     * the names of its key columns.
+     */
+    standsFor: z
+      .string()
+      .regex(/^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/)
+      .optional(),
+    /**
      * The column that marks a row as the reversal of another (its id), for an incremental's
      * `reversals/` (PR-FBX-913): a posting is reversed by a new entry, never deleted. Needs `asOf`.
      */
@@ -61,6 +78,7 @@ export const ExportMapEntity = z
     /**
      * The file each row keeps in STORAGE, carried beside the tables (PR-LD-25; R1-D-605): the
      * columns with its key, its SHA-256 and its name, and the folder it goes to, e.g. `03 Documents`.
+     * For a dataset in a restricted folder that folder is inside the sealed one (LDC-1001).
      */
     attach: z
       .object({
@@ -109,6 +127,18 @@ export const ExportMapEntity = z
   .refine((e) => !e.reversalOf || e.asOf, {
     message: "reversalOf needs asOf: reversals are read from an incremental's window",
     path: ["reversalOf"],
+  })
+  .refine((e) => !(e.changedAt && e.asOf), {
+    message: "changedAt is for rows that change in place, asOf for rows that do not",
+    path: ["changedAt"],
+  })
+  .refine((e) => !e.changedAt || e.fields.includes(e.id), {
+    message: "changedAt needs the id among the fields",
+    path: ["fields"],
+  })
+  .refine((e) => !(e.changedAt || e.standsFor) || e.source !== "audit.ledger", {
+    message: "the audit trail has its own window and stands for itself",
+    path: ["source"],
   })
   .refine(
     (e) => {
@@ -188,6 +218,7 @@ export function requiredMapBump(before: ExportMap, after: ExportMap): "none" | "
     // The cut and reversal columns change what an as-of or incremental archive holds (PR-FBX-913).
     if (a.asOf?.column !== b.asOf?.column || a.reversalOf?.column !== b.reversalOf?.column)
       bump = "minor";
+    if (a.changedAt?.column !== b.changedAt?.column || a.standsFor !== b.standsFor) bump = "minor";
   }
   return bump;
 }

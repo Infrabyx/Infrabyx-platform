@@ -4867,3 +4867,14 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **The same for `contact_hash` of `LeadCaptured` and `candidate_hash` of `CareerApplicationReceived`** (#393, R1-D-720). A lead with another key or the old hash is refused by the receiver, because the hash does not fit the fields that it fetches. Nobody is written to by mistake.
 - **R, D (a withdrawal is lost because one product has another key or the old hash):** nothing fails there, so the guide has every product compare a value before the change. The person's opt-out in the product where it was given always holds.
 - **T (a message of the old form):** it has 64 hex characters too and cannot be told apart. It finds nobody; it never opts out a wrong person.
+
+### 3.476 Files in a sealed folder, and archives that carry changes (`export`; LDC-1001, LDC-1002, LDC-1004; R1-D-838)
+
+- **A file of a restricted folder outside its seal:** these files are collected apart from the others. They, their names and the list of those left out go into the inner archive before it is sealed, and never into a numbered part, which has no encryption. A test searches the whole outer archive for their names and words.
+- **More people who can read them:** none. Who may ask for the folder, the second person, the fresh key and its single release are the same as before. Without the class asked for, the datasets and their files stay out.
+- **A sealed folder exchanged while it waits:** it is stored already encrypted, and at delivery its SHA-256 has to be the one of the manifest.
+- **A file of another workspace or from quarantine:** the same checks as for every other file.
+- **Too much memory:** one limit for the files of all restricted folders of an archive (256 MiB at most).
+- **A deletion that nobody notices:** an incremental names the ids of all rows there are. The ids are in the archive only for a dataset that the archive holds anyway, and the rows that `leaveOut` keeps back are not among them.
+- **A wrong table in `standsFor`:** it would put false lines into the list of relationships. The database has to confirm that the view reads the table.
+- **Left:** a row changed without its time being set is missing until the next full archive.

@@ -90,6 +90,11 @@ export interface DatasetInput {
   windowed?: boolean;
   /** The column that marks a reversal entry (the export map's `reversalOf`). */
   reversalColumn?: string;
+  /**
+   * The ids of every row there is, beside the changed ones of an incremental (the map's `changedAt`,
+   * LDC-1004): `changes/<name>-ids.csv`. A row that the list does not name is gone.
+   */
+  ids?: { column: string; values: readonly string[] };
   /** Sealed columns still to be opened (`openDataset`); their values are in the rows as `#s<n>`. */
   sealed?: ReadonlyArray<{
     field: string;
@@ -152,8 +157,18 @@ export interface ArchiveInput {
   legalHold?: LegalHoldStatement;
   /** The files carried beside the tables (R1-D-605); their bytes are given to `zipArchive`. */
   attachments?: Attachments;
+  /**
+   * The files of datasets in a restricted folder (LDC-1001), by that folder: they and the list of
+   * those left out are written inside the sealed folder only.
+   */
+  sealedFiles?: ReadonlyMap<string, SealedFiles>;
   /** The one subject a product's own map was asked for. */
   subject?: string;
+}
+
+/** The files that go into one sealed folder, with their bytes by path. */
+export interface SealedFiles extends Attachments {
+  bytes: ReadonlyMap<string, Buffer>;
 }
 
 /** The product's statement of what is under legal hold, by dataset. */
@@ -330,8 +345,24 @@ interface ReadmeLayout {
   held: readonly string[];
   /** `dataset.field` of every value the product keeps sealed and this archive holds opened. */
   opened: readonly string[];
+  /** Tables with a list of the ids there are (LDC-1004). */
+  idLists: readonly string[];
   /** Tables that Excel cannot hold. */
   noExcel: readonly string[];
+}
+
+/** What an incremental carries of tables whose rows change in place (LDC-1004). */
+function idsSection(names: readonly string[]): Array<[string, string[]]> {
+  if (!names.length) return [];
+  return [
+    [
+      "Records that change or are deleted",
+      [
+        `For ${names.join(", ")}: \`${CHANGES}/<dataset>.jsonl\` holds the records added or changed in this archive's window, as they are now, and \`${CHANGES}/<dataset>-ids.csv\` the ids of all the records there are now. A record of an earlier archive that this list does not name was deleted since.`,
+        `To check a chain for it, oldest archive first: \`node "${START}/verify/verify-changes.mjs" <full archive> <incremental> ...\`.`,
+      ],
+    ],
+  ];
 }
 
 /** What the Excel files are, and which tables have none (PR-UDF-165). */
@@ -453,7 +484,7 @@ function readme(
         return f === START
           ? `${f}: this README, the manifests and signature, the data dictionary, relationships, code tables, JSON Schemas and the offline verifier.`
           : sealed
-            ? `${f}: restricted (${sealed.class}); one encrypted file holding the datasets ${sealed.datasets.join(", ")}, opened only with its released key.`
+            ? `${f}: restricted (${sealed.class}); one encrypted file holding the datasets ${sealed.datasets.join(", ")}, opened only with its released key.${i.sealedFiles?.get(f)?.files.length ? " The files of its records are inside it." : ""}`
             : f === DATA && layout.profile.id === FOLDER_PROFILE
               ? `${f}: one CSV (and one JSONL) per dataset: ${datasets.join(", ")}.`
               : layout.byDataFolder.has(f)
@@ -469,6 +500,7 @@ function readme(
     ],
     ...excelSection(layout),
     ...filesSection(i),
+    ...idsSection(layout.idLists),
     ...leftOutSection(layout.leftOut),
     ...openedSection(layout.opened),
     [
@@ -505,6 +537,14 @@ function readme(
       layout.restricted.length
         ? [
             `This archive contains ${layout.restricted.length === 1 ? "one restricted folder" : `${layout.restricted.length} restricted folders`}: ${layout.restricted.map((r) => `${r.folder} (${r.class})`).join(", ")}. Each is a separate ZIP encrypted under AES-256-GCM with its own data key; this archive holds only the encrypted file, which the checks above cover without the key.`,
+            ...(layout.restricted.some((r) => {
+              const x = i.sealedFiles?.get(r.folder);
+              return x && (x.files.length || x.leftOut.length);
+            })
+              ? [
+                  "The files of the records in a restricted folder are inside it. Once it is open, `file-list.csv` names the record of each, and `files-left-out.csv`, if it is there, the files that were left out and why.",
+                ]
+              : []),
             'The key is released once, to the person who asked for the export, after another person approves the release. Check a released key and open the folder with `node "00 Start Here/verify/verify.mjs" --key <key> --out <folder>`: it checks the key against the manifest, decrypts the folder, checks every file inside and writes them to the folder you name. Keep the key and the opened files as securely as the source records.',
           ]
         : [
@@ -730,6 +770,20 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
     records.push([`${CHANGES}/${d.name}.jsonl`, changes.length]);
     totals[`${CHANGES}.${d.name}`] = changes.length;
     folders.push(CHANGES);
+    if (d.ids) {
+      const path = `${CHANGES}/${d.name}-ids.csv`;
+      const column = d.ids.column;
+      const ids = [...d.ids.values].sort();
+      put(
+        path,
+        toCsv(
+          [column],
+          ids.map((x) => ({ [column]: x })),
+        ),
+      );
+      records.push([path, ids.length]);
+      totals[`ids.${d.name}`] = ids.length;
+    }
     if (rev !== undefined) {
       put(`${REVERSALS}/${d.name}.jsonl`, toJsonl(cols, reversals));
       records.push([`${REVERSALS}/${d.name}.jsonl`, reversals.length]);
@@ -768,6 +822,9 @@ export function renderDataset(i: ArchiveInput, d: DatasetInput): RenderedPart {
 function folderOrder(p: FolderProfile): string[] {
   return [START, ...p.folders.map((f) => f.name), auditFolder(p), CHANGES, REVERSALS];
 }
+
+/** A sealed folder's list of the files of its records. No dataset has a name with a hyphen. */
+const FILE_LIST = "file-list.csv";
 
 /** A restricted folder's sealed inner archive, as the package holds it. */
 interface SealedFolder {
@@ -816,6 +873,31 @@ function sealFolder(
     "data-dictionary.csv",
     toCsv(["dataset", "field", "type", "nullable", "data_class", "code_table", "source"], dict),
   );
+  const own = i.sealedFiles?.get(folder);
+  if (own) {
+    for (const f of own.files) {
+      const b = own.bytes.get(f.path);
+      if (!b) throw new Error("a file of a restricted folder was not read");
+      if (inner.has(f.path)) throw new Error(`two files at ${f.path}`);
+      inner.set(f.path, b);
+    }
+    if (own.files.length)
+      inner.set(
+        FILE_LIST,
+        toCsv(
+          ["path", "sha256", "bytes", "media_type", "dataset", "record_id"],
+          own.files.map((f) => ({
+            path: f.path,
+            sha256: f.sha256,
+            bytes: f.bytes,
+            media_type: attachmentMediaType(f.path),
+            dataset: f.dataset,
+            record_id: f.recordId,
+          })),
+        ),
+      );
+    if (own.leftOut.length) inner.set("files-left-out.csv", leftOutCsv(own.leftOut));
+  }
   const files = [...inner.keys()].sort().map((p) => {
     const b = inner.get(p) as Buffer;
     return { path: p, bytes: b.length, sha256: sha256Hex(b), records: records.get(p) ?? null };
@@ -994,6 +1076,15 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
     );
     put(`${START}/verify/verify-parts.mjs`, readFileSync(new URL("verify-parts.mjs", VERIFY_DIR)));
   }
+  const idLists = parts
+    .filter((p) => Object.hasOwn(p.totals, `ids.${p.dataset}`))
+    .map((p) => p.dataset)
+    .sort();
+  if (idLists.length)
+    put(
+      `${START}/verify/verify-changes.mjs`,
+      readFileSync(new URL("verify-changes.mjs", VERIFY_DIR)),
+    );
   const without = parts.flatMap((p) =>
     (p.leftOut ?? []).map((x) => ({ dataset: p.dataset, rows: x.rows, reason: x.reason })),
   );
@@ -1001,6 +1092,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
     put(`${START}/rows-left-out.csv`, toCsv(["dataset", "rows", "reason"], without));
   const r = readme(i, root, folders, datasetNames, fp, {
     leftOut: without,
+    idLists,
     noExcel: parts
       .filter((p) => p.noExcel)
       .map((p) => p.dataset)
@@ -1075,6 +1167,7 @@ export function packageArchive(i: ArchiveInput, parts: readonly RenderedPart[]):
       entries.map((e) => {
         const ds =
           /^(?!00 Start Here\/)[^/]+\/([a-z0-9_]+)\.(?:csv|jsonl|xlsx)$/.exec(e.path) ??
+          /^changes\/([a-z0-9_]+)-ids\.csv$/.exec(e.path) ??
           (e.path.startsWith(`${auditFolder(profile)}/`) ? [e.path] : null);
         const sealed = sealedFolders.find((s) => s.entry.file === e.path);
         const file = byPath.get(e.path);
