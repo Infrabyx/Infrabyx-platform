@@ -136,7 +136,10 @@ export interface ErasureOptions {
    * For a workspace that has left, whose people no longer sign in (PR-UDF-180). Left out: nobody can ask
    * in this way. The roles that may ask or approve are named in a migration (`tenancy.erasure_names_left_role`).
    * Both checks are asked at every step and before every batch, also after a restore. So keep what they
-   * read outside the workspace, or name it to stay: a batch erases the rest.
+   * read outside the workspace, or name it to stay: a batch erases the rest. `tx` is in the client's
+   * workspace, so what the platform's own workspace keeps is read in a transaction of its own. Whatever
+   * opens an exit again or takes a yes back calls `lockErasures(tx, tenantId)` first, with the client's
+   * id, or a batch can pass it. An open hold of `LegalHolds` stops this way in any case.
    */
   leftWorkspace?: {
     /** The owner's decision for this way alone; the platform setting names it too, for `workspace`. */
@@ -286,10 +289,12 @@ const wayOf = (r: Row): Way => (r.period_over ? "period_over" : r.left_key ? "le
 
 /**
  * The lock that placing a legal hold and erasing a batch share: take it in the transaction that places
- * the hold, before the hold is written. It ends with the transaction.
+ * the hold, before the hold is written. It ends with the transaction. `tenantId` is for the platform's
+ * own workspace, where the lock of another workspace is meant (PR-UDF-180).
  */
-export async function lockErasures(tx: Tx): Promise<void> {
-  await tx.query("select tenancy.erasure_lock()");
+export async function lockErasures(tx: Tx, tenantId?: string): Promise<void> {
+  if (tenantId === undefined) await tx.query("select tenancy.erasure_lock()");
+  else await tx.query("select tenancy.erasure_lock_of($1)", [tenantId]);
 }
 
 /** Closed, and its approval has grown old. */
@@ -526,6 +531,7 @@ export class Erasures {
           [i.targets],
         );
         if (twice.rows.length) throw new ConflictError("an erasure of this is open already");
+        if (i.left) await this.freshYes(tx, i.left);
         const plan = checkPlaces(await handler.plan(tx, work));
         const row = (
           await tx.query<Row>(
@@ -572,6 +578,26 @@ export class Erasures {
     );
     await this.tell(ctx, made, "requested");
     return this.get(caller, i.tenantId, id);
+  }
+
+  /** Somebody else cancelled an erasure with this yes, or the yes is older than the workspace. */
+  private async freshYes(tx: Tx, left: ErasureAgreement): Promise<void> {
+    const r = await tx.query<{ used: boolean; old: boolean }>(
+      `select exists (select 1 from tenancy.erasure e where e.tenant_id = t.id and e.left_sha256 = $2
+                         and e.end_state = 'cancelled'
+                         and e.ended_by not in (e.requested_by, coalesce(e.requested_subject, e.requested_by))) as used,
+              $3::date < (t.created_at at time zone 'Asia/Kolkata')::date as old
+         from tenancy.tenant t where t.id = $1`,
+      [tx.ctx.tenantId, left.sha256, left.on],
+    );
+    if (r.rows[0]?.used)
+      throw refuse(
+        "IPB-SEC-022",
+        "an erasure with this written yes was cancelled; the client gives a new one",
+        "yes_used",
+      );
+    if (r.rows[0]?.old)
+      throw refuse("IPB-SEC-022", "the written yes is older than the workspace", "yes_old");
   }
 
   approve(
@@ -868,7 +894,7 @@ export class Erasures {
    * For the page after a sign-in to a workspace that this erasure closed: whether this person may come
    * in to start it. Only somebody of the workspace who approved it and still holds the role, only from
    * the first day of the purge on, and with a sign-in of the last five minutes. Everybody else stays
-   * out. The owners are told, and it is in the ledger. Then `visit` does the one step.
+   * out. The owners are told first, and it is in the ledger. Then `visit` does the one step.
    */
   async letIn(
     claims: VerifiedClaims,
@@ -897,12 +923,13 @@ export class Erasures {
         until: new Date(this.now() + ERASURE_VISIT_MINUTES * 60_000),
         may: alone ? ["start", "cancel"] : ["start"],
       };
+      if (!(await this.say(r, "checker_signed_in")))
+        throw refuse("IPB-SEC-008", "the owners have to be told first; try again", "not_told");
       await this.kernel.mutate(
         ctx,
         (tx) => this.ledger(tx, "let_in", r, { until: visit.until.toISOString() }),
         { action: "tenancy.erasure.let_in" },
       );
-      await this.say(r, "checker_signed_in");
       return { visit, erasure: view(r, e.approvals) };
     });
   }
@@ -1686,6 +1713,11 @@ export class Erasures {
     }
     if (w.left) {
       if (!leftWorkspace) return "switched_off";
+      const held = await tx.query(
+        "select 1 from tenancy.legal_hold where tenant_id = $1 and lifted_at is null limit 1",
+        [w.tenantId],
+      );
+      if (held.rows.length) return "hold";
       all.push(
         [(t, x) => leftWorkspace.agreed(t, x), "exit"],
         [(t, x) => leftWorkspace.exitComplete(t, x), "exit"],
