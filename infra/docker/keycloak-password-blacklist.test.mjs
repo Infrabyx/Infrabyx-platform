@@ -50,6 +50,15 @@ describe("Keycloak breached-password list (PR-LDC-04, R1-D-83)", () => {
     expect(read(ROOT, "infra/docker/BASE_IMAGES.md")).toContain(FILE);
   });
 
+  it("is in the package too, byte for byte, for a product on the stock image (PR-OH-58 (5))", () => {
+    const shipped = join(ROOT, "packages/connectors/policy/keycloak");
+    expect(readFileSync(join(shipped, FILE)).equals(bytes)).toBe(true);
+    expect(read(shipped, "LICENSE.SecLists")).toBe(read(LISTS, "LICENSE.SecLists"));
+    const pkg = JSON.parse(read(ROOT, "packages/connectors/package.json"));
+    expect(pkg.files).toContain("policy");
+    expect(pkg.exports["./policy/*"]).toBe("./policy/*");
+  });
+
   it("is the file the realm option names (@infrabyx/connectors KEYCLOAK_PASSWORD_BLACKLIST)", () => {
     const src = read(ROOT, "packages/connectors/src/identity/keycloak.ts");
     expect(src).toContain(`export const KEYCLOAK_PASSWORD_BLACKLIST = "${FILE}";`);
