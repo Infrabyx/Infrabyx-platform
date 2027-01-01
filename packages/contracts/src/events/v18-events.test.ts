@@ -106,6 +106,9 @@ const CASES: Record<
     [
       { sale_not_before: day },
       { status: "SOLD" },
+      { amount_due_paise: undefined },
+      { amount_due_paise: 0 },
+      { amount_due_paise: 50.5 },
       { document_sha256: "x" },
       { note: "a@b.example" },
     ],

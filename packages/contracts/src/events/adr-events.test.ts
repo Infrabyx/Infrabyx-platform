@@ -194,6 +194,39 @@ describe("@IPB-01 §6.9 dispute events (PR-UDF-144)", () => {
     expect(clause.error?.issues.map((i) => i.path)).toEqual([["answer_by"]]);
   });
 
+  it("an invitation says who pays the conciliator and the borrower's share (PR-100)", () => {
+    const { clause: _clause, ...bare } = referral;
+    const invitation = {
+      ...bare,
+      basis: "CONCILIATION_INVITATION",
+      process: "CONCILIATION",
+      answer_by: "2099-12-31",
+    };
+    const half = { cost_borne_by: "HALF_EACH", borrower_share_paise: 250_000 };
+    for (const cost of [{}, { cost_borne_by: "LENDER" }, half]) {
+      const view = adrReferralBorrowerView(
+        ADRReferralCreatedData.parse({ ...invitation, ...cost }),
+        "pty_01JATEST",
+      );
+      expect(view).toMatchObject(cost);
+      expect(Object.keys(view).filter((k) => k in half)).toEqual(Object.keys(cost));
+    }
+    for (const bad of [
+      { cost_borne_by: "HALF_EACH" },
+      { ...half, borrower_share_paise: 0 },
+      { ...half, borrower_share_paise: 10.5 },
+      { ...half, cost_borne_by: "LENDER" },
+      { borrower_share_paise: 1 },
+      { cost_borne_by: "BORROWER" },
+    ])
+      expect(
+        ADRReferralCreatedData.safeParse({ ...invitation, ...bad }).success,
+        JSON.stringify(bad),
+      ).toBe(false);
+    for (const cost of [half, { cost_borne_by: "LENDER" }])
+      expect(ADRReferralCreatedData.safeParse({ ...referral, ...cost }).success).toBe(false);
+  });
+
   it("the borrower's answer: signed, YES or NO, once per person (PR-086)", () => {
     const spec = ADR_ANSWER_EVENTS.ADRInvitationAnswered;
     expect(spec).toMatchObject({

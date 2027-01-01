@@ -58,6 +58,8 @@ import {
   originationIdempotencyKey,
   originationSubject,
   type OriginationEventName,
+  V18_EVENTS,
+  v18IdempotencyKey,
 } from "@infrabyx/contracts/events";
 import {
   MemoryReplayStore,
@@ -115,6 +117,7 @@ export type LenderUnderTest = Pick<
       | "takeLoanEvent"
       | "referDispute"
       | "disputeEvent"
+      | "saleNotice"
       | "takeInvitationAnswer"
       | "invitationAnswers"
       | "takeRequest"
@@ -1586,6 +1589,63 @@ export function lenderContractCases(
             ["YES", data.answered_at],
             ["YES", afterwards],
           ]);
+      },
+    },
+    {
+      name: "an invitation says who pays the conciliator, and the borrower's share only where there is one",
+      async run(l) {
+        if (!l.referDispute) return;
+        const { applicationId } = await executed(l, "APP-ADR-4");
+        const { loanId } = await l.disburse(applicationId);
+        const basis = "CONCILIATION_INVITATION";
+        const half = { cost_borne_by: "HALF_EACH", borrower_share_paise: 250_000 };
+        for (const cost of [half, { cost_borne_by: "LENDER" }]) {
+          const m = await l.referDispute(loanId, { basis, ...cost });
+          expect(ADRReferralBorrowerView.parse(m.event.data)).toMatchObject(cost);
+          await verified(l, { event: m.event, jws: m.jws });
+        }
+        for (const over of [
+          { basis, cost_borne_by: "HALF_EACH" },
+          { basis, ...half, borrower_share_paise: 0 },
+          { basis, ...half, cost_borne_by: "LENDER" },
+          half,
+        ])
+          await expect(l.referDispute(loanId, over), JSON.stringify(over)).rejects.toThrow();
+      },
+    },
+    {
+      name: "the notice of a sale is signed, names the lender's day and the amount due, and is taken back under its own reference",
+      async run(l) {
+        if (!l.saleNotice) return;
+        const { applicationId } = await executed(l, "APP-SALE-1");
+        const { loanId } = await l.disburse(applicationId);
+        const spec = V18_EVENTS.CollateralSaleNoticeGiven;
+        const check = async (over: Record<string, unknown> = {}) => {
+          const m = await l.saleNotice!(loanId, over);
+          expect(m.event.type).toBe(spec.type);
+          expect(m.event.data.loan_id).toBe(loanId);
+          expect(spec.schema.safeParse(m.event.data).error).toBeUndefined();
+          await verified(l, { event: m.event, jws: m.jws });
+          expectNoAadhaarLike(m);
+          return m.event.data;
+        };
+        const first = await check();
+        expect(first.status).toBe("GIVEN");
+        const second = await check({ amount_due_paise: 90_000 });
+        const back = await check({ notice_ref: first.notice_ref, status: "WITHDRAWN" });
+        expect(back).toEqual({ ...first, status: "WITHDRAWN" });
+        const keys = [first, second, back].map((d) =>
+          v18IdempotencyKey("CollateralSaleNoticeGiven", d),
+        );
+        expect(new Set(keys).size).toBe(3);
+        for (const over of [
+          { amount_due_paise: 0 },
+          { amount_due_paise: undefined },
+          { sale_not_before: first.notice_given_on },
+          { notice_ref: "ntc_unknown", status: "WITHDRAWN" },
+        ])
+          await expect(l.saleNotice(loanId, over), JSON.stringify(over)).rejects.toThrow();
+        await expect(l.saleNotice("ln_unknown")).rejects.toMatchObject({ reason: "loan_unknown" });
       },
     },
     {

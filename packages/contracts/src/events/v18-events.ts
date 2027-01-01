@@ -147,7 +147,8 @@ export const CollateralSaleNoticeGivenData = z
     notice_given_on: date,
     /** The first day of a sale. */
     sale_not_before: date,
-    amount_due_paise: paise,
+    /** What is due on the day of the notice. The name is proposed (PR-130): §6.5 gives the words only. */
+    amount_due_paise: paisePositive,
     document_id: ref,
     document_sha256: sha256,
     status: z.enum(["GIVEN", "WITHDRAWN"]),

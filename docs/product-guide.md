@@ -11014,7 +11014,7 @@ In a policy of your own call `tenancy.entitlement_limit_kept('AI_CREDITS')` in p
 
 - **The products first, then the Hub.** A product with an older version refuses a message with `state`, and its inbox keeps it.
 
-## 7rg. The messages of Specification 1.8 (minor of `contracts`; PR-FBX-2001, 2003, 2007, 2009, 2012; R1-D-820)
+## 7rg. The messages of Specification 1.8 (minor of `contracts`; PR-FBX-2001, 2003, 2007, 2009, 2012, PR-UDF-171, 173, 174; R1-D-820, R1-D-827)
 
 No migration, no setting. Nothing is sent by the platform; the schemas are ready for the product that sends and the one that reads.
 
@@ -11036,6 +11036,9 @@ const data = schema.parse(message);
 
 - **The reader first, then the sender.** A product with an older version refuses these messages as unknown.
 - **`LoanReopened` and `PaymentReversed`:** show the lender's wording and position. Ask for no payment of your own.
+- **The notice of a sale** has `amount_due_paise`, more than zero. The name is proposed (PR-130) until the Specification has it. For your tests, `FakeLender.saleNotice(loanId)` gives a signed notice, and `{ notice_ref, status: "WITHDRAWN" }` takes it back.
+- **Who pays the conciliator:** `cost_borne_by` (`LENDER` or `HALF_EACH`) and `borrower_share_paise` in `ADRReferralCreated`, with `CONCILIATION_INVITATION` only. Without them name no cost, and say that the lender's invitation has it. **The borrower's product takes this version first:** its view is strict, and an older one refuses a referral with these fields.
+- **An answer that was reviewed at the lender:** `reviewed_by_role`, `reviewed_at` and `internal_ombudsman` in `GrievanceUpdated`, all or none. Ask `grievanceReviewProblem(data, event.time)` too; it answers `null` when the review is not later than the message.
 - **The feed:** `basis` and `basis_ref` say why an item may go; without them it is refused. `RECOVERY_FEED_PAYLOADS` lists what each kind may hold. Never give a lender on Finbyx both the feed and the messages themselves.
 - **The daily file:** `DailyReconciliationRow` for each line, `DailyReconciliationManifest` for its manifest. Check the signature and the SHA-256 of the bytes first, then `dailyReconciliationProblems(manifest, rows)`; an empty list means that the file agrees with itself. Comparing two files stays with you.
 - **Who may receive what:** an entry of `consent_purposes` takes `recipient` and `valid_until`; the codes are in `SHARING_PURPOSES`. A lender tells an LSP only what an entry covers whose recipient is that LSP.
