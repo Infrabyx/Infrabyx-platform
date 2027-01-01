@@ -332,7 +332,7 @@ export const ApplicationStatusChangedData = z
     /** R1-D-232 (item 7): the lender's words for the status, shown as they are. */
     status_text: lenderText(1000).optional(),
     /**
-     * The LSP's own reference, as `ApplicationSubmitted` gave it (proposed, PR-133; Udofin
+     * The LSP's own reference, as `ApplicationSubmitted` gave it (v1.9, PR-133; Udofin
      * PR-UDF-183). Given at least in the first one: a message is answered with a receipt and no
      * content, so nothing else tells the LSP which application `application_id` is.
      */

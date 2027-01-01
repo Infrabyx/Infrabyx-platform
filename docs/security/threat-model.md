@@ -4885,3 +4885,10 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 
 - **S, T (a lender names the application of another lender's borrower):** the service provider looks only among the applications that it sent to this lender, and never replaces a number that is there. The guide says both.
 - **I (a reference tells something about the borrower):** it is the provider's own reference, which the lender holds already. It carries no personal data.
+
+### 3.474 The Operations Hub does not answer (`tenancy`, `config`; PR-124; R1-D-836)
+
+- **D (silence stops a client's work):** nothing reads this table to decide about a licence. It only tells the product's own staff.
+- **S, T (somebody hides the silence):** the line is written in platform scope in `tnt_platform` only, which row-level security holds too, and each write is in the ledger. A product that calls `answered` without an answer of the Hub hides it, so the call belongs behind a checked signature or a good reply.
+- **R (nobody was told):** the ledger has each notice. If the notice fails, nothing is recorded and the next run tells again.
+- **I:** three times, no client and no person.

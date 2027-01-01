@@ -1,6 +1,6 @@
 # The application named in a status
 
-**Date:** 1 January 2027. **State:** text request PR-133 (question #433), proposed. No text of the Specification is changed before the owner's yes.
+**Date:** 1 January 2027. **State:** text request PR-133 (question #433), approved by the owner on 1 January 2027 (R1-D-836). Version 1.9 of the Specification (#970) holds the words.
 
 ## The point
 

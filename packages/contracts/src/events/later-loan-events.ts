@@ -1,7 +1,7 @@
 // The messages for loans with a property, a vehicle, a business, a course, an invoice, gold or a
 // household behind them (Udofin PR-UDF-1007; R1-D-831): what the borrower answered, a step that the
 // lender took, the question before the lender pays somebody else, and the lender's price of gold or
-// silver. **The names are proposed (PR-131) until the owner has approved them for the Specification.**
+// silver. The names are those of version 1.9 of the Specification (PR-131).
 //
 // A registry of its own, so older registries stay complete. Nothing here sends anything. Money is
 // whole paise, a percentage and a weight are text. A schema checks form and order; a message that the

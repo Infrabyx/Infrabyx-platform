@@ -11271,7 +11271,7 @@ No migration, no setting.
 
 ## 7rp. The messages for the later loans (minor of `contracts`; PR-UDF-1007; R1-D-831)
 
-No migration, no setting. Nothing is sent by the platform. **The names are proposed** (PR-131, #431) until the owner has approved them.
+No migration, no setting. Nothing is sent by the platform. The owner approved the names (PR-131) on 1 January 2027; version 1.9 of the Specification has them.
 
 ```ts
 import { LATER_LOAN_EVENTS, laterLoanIdempotencyKey } from "@infrabyx/contracts/events";
@@ -11343,7 +11343,7 @@ await identity.provisionNamedUser({
 
 ## 7rs. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
 
-No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
+No migration, no setting. The owner approved the names (PR-132) on 1 January 2027; version 1.9 of the Specification has them. Nothing is sent.
 
 **Product:**
 
@@ -11394,4 +11394,31 @@ No migration, no setting. Nothing is turned on.
 - **No need to wait for the release to try it:** the schema of today lets an unknown field pass. Until you take the new version, check the value yourself.
 - **The contract of the lender** has a new case, "the first status of an application names the reference that the LSP gave it". It is red for a lender until it sends the field.
 
-The name is proposed (PR-133) until the owner has approved the text. No migration. Nothing is turned on.
+The owner approved the name (PR-133) on 1 January 2027; version 1.9 of the Specification has it. No migration. Nothing is turned on.
+
+## 7rv. The Operations Hub does not answer (minors of `config` and `tenancy`; PR-124; R1-D-836)
+
+**Why:** for a regulated lender under a signed master agreement nothing stops when the Hub is silent. The last signed licence counts without a limit of time. So somebody of your own staff has to hear of it.
+
+```ts
+const hub = new HubSilence({
+  kernel,
+  audit,
+  settings,
+  onSilent: async (tx, { answeredAt, days }) => {
+    // Your own people on duty, by NOTIFY or an outbox event. Never a client.
+  },
+});
+
+await hub.answered(platformContext); // after each answer of the Hub
+await hub.tell(platformContext); // once a day, from your scheduler
+```
+
+- **What counts as an answer, you say.** Good signs are the Hub's daily `GET /v1/entitlements` and your own daily `GET /v1/catalogue/versions/{v}`. A message of the Hub counts too, but there can be none for months, so do not take messages alone.
+- `answered` writes at most once an hour. You can call it after every answer.
+- `tell` tells your staff when the days are over, and again after as many days more. An answer begins the count anew. The first run only begins to watch.
+- If `onSilent` fails, nothing is recorded and the next run tells them.
+- **The days:** the platform setting `int.hub.silence_days`, 1 to 30, 7 at first. A change needs a second person.
+- It changes no licence. `HubLicences` knows no greatest age of a licence, for any client.
+
+Migration `tenancy/0072` adds one table with at most one line. It is off until you call it.

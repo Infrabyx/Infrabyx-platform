@@ -2,8 +2,8 @@
 // events of §6.27 (Finbyx PR-FBX-2013 and PR-FBX-2014; R1-D-833):
 //   * `GET /v1/entitlements?tenant=`: the licences as the product applied them, for the daily comparison.
 //   * `POST /v1/usage-disputes`: a client says that a count is wrong.
-//   * `UsageDisputeAnswered`, Hub to product: what became of it. Proposed (PR-132, #432): §6.27 tells
-//     only that an upheld dispute is answered by a new `UsageRecorded`, and nothing of a refused one.
+//   * `UsageDisputeAnswered`, Hub to product: what became of it. New in v1.9 (PR-132):
+//     before, §6.27 told only that an upheld dispute is answered by a new `UsageRecorded`.
 //
 // Only aggregates reach the Hub: an unknown field is refused, and with it any id of a loan, a
 // borrower, a user or a record. `UsageRecorded` itself goes the way of every event (§3.1).
