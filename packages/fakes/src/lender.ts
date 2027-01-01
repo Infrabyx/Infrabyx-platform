@@ -55,6 +55,8 @@
 // R1-D-602 (PR-UDF-144): `referDispute` refers a dispute on a disbursed loan and `disputeEvent` sends
 // what follows, each in the borrower's view (`ADR_BORROWER_VIEWS`) as an LSP receives it, into
 // `disputeOutbox()`. This fake signs both sides of the case, the lender's and the institution's.
+// R1-D-827 (PR-UDF-173): `saleNotice` gives notice that the pledge will be sold, or takes it back, into
+// `saleNoticeOutbox()`.
 // R1-D-694 (PR-086): `takeInvitationAnswer` takes the borrower's signed answer to an invitation to
 // conciliate, once per person.
 // R1-D-697 (#386): `takeRequest` takes what a borrower asks through the LSP (`REQUEST_EVENTS`) and
@@ -101,7 +103,10 @@ import {
   type AdrEventName,
   type LoanEventName,
   type OriginationEventName,
+  V18_EVENTS,
+  V18_EVENTS_SCHEMA_VERSION,
 } from "@infrabyx/contracts/events";
+import { indiaDate } from "@infrabyx/contracts/ports";
 import {
   MemoryReplayStore,
   RegulatedKeyRing,
@@ -211,6 +216,13 @@ export interface DisputeMessage {
   name: AdrEventName;
   event: EcosystemEnvelope;
   jws?: string;
+}
+
+/** The signed notice that the lender will sell pledged security, or its withdrawal (§6.5). */
+export interface SaleNoticeMessage {
+  name: "CollateralSaleNoticeGiven";
+  event: EcosystemEnvelope;
+  jws: string;
 }
 
 /** Which interest certificate the fake issues: final or provisional, under either Act. */
@@ -336,6 +348,7 @@ export class FakeLender {
   private readonly shared: DocumentMessage[] = [];
   private readonly loanSent: LoanMessage[] = [];
   private readonly disputeSent: DisputeMessage[] = [];
+  private readonly saleNotices: SaleNoticeMessage[] = [];
   /** Dispute case ids by referral. */
   private readonly cases = new Map<string, string>();
   /** The referrals sent, as the borrower's product received them. */
@@ -389,6 +402,11 @@ export class FakeLender {
 
   disputeOutbox(): readonly DisputeMessage[] {
     return this.disputeSent;
+  }
+
+  /** Every notice of a sale the lender has sent, oldest first (test hook; not in `outbox`). */
+  saleNoticeOutbox(): readonly SaleNoticeMessage[] {
+    return this.saleNotices;
   }
 
   /** The events on loans taken from the LSP, each once (test hook). */
@@ -1110,6 +1128,45 @@ export class FakeLender {
       provisional: v.provisional ?? false,
       income_tax_act: v.act ?? "ITA_2025",
     });
+  }
+
+  /**
+   * Gives the borrower of a disbursed loan notice that the pledge will be sold (§6.5): a signed
+   * `CollateralSaleNoticeGiven`. `{ notice_ref, status: "WITHDRAWN" }` takes that notice back with
+   * the data it was given with. It sells nothing.
+   */
+  async saleNotice(loanId: string, over: Record<string, unknown> = {}): Promise<SaleNoticeMessage> {
+    if (!this.byLoan.has(loanId)) throw new LenderRefusal("loan_unknown");
+    const given = this.saleNotices.find(
+      (m) => m.event.data.loan_id === loanId && m.event.data.notice_ref === over.notice_ref,
+    );
+    if (over.status === "WITHDRAWN" && !given) throw new LenderRefusal("notice_unknown");
+    const days = (n: number) => indiaDate(new Date(this.now().getTime() + n * 86_400_000));
+    const noticeRef = this.id("ntc");
+    const data = {
+      loan_id: loanId,
+      notice_ref: noticeRef,
+      notice_given_on: days(0),
+      sale_not_before: days(15),
+      amount_due_paise: 125_000,
+      document_id: this.id("doc"),
+      document_sha256: sha256Hex(noticeRef),
+      status: "GIVEN",
+      ...given?.event.data,
+      ...over,
+    };
+    const spec = V18_EVENTS.CollateralSaleNoticeGiven;
+    spec.schema.parse(data);
+    const event = this.envelope(spec.type, loanId, V18_EVENTS_SCHEMA_VERSION, data);
+    const jws = await signRegulatedMessage({
+      event: event as unknown as Record<string, unknown>,
+      kid: this.signer.kid,
+      sign: this.signer.sign,
+      now: this.now(),
+    });
+    const msg: SaleNoticeMessage = { name: "CollateralSaleNoticeGiven", event, jws };
+    this.saleNotices.push(msg);
+    return msg;
   }
 
   /**

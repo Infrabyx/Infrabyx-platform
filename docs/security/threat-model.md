@@ -4773,6 +4773,7 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 ### 3.461 The messages of Specification 1.8 (`contracts`; R1-D-820)
 
 - **S, T (somebody tells a borrower that a debt is back, or that a pledge will be sold):** `LoanReopened`, `PaymentReversed` and `CollateralSaleNoticeGiven` are signed messages. An unsigned one is refused and never shown.
+- **T, I (a borrower is told a wrong cost, or reads who decided):** the share of the borrower goes with `HALF_EACH` only, and no message asks for a payment (R1-D-827). A review names a role by its code, never a person, and one that is later than its message is found.
 - **I (a lender's recovery system gets what the borrower wrote, where they are or whom they know):** each kind of the feed has a closed list of fields. A kind agreed with a lender takes no sentence. Both are searched for telephone numbers, e-mail addresses, PAN and Aadhaar numbers.
 - **I (an audit message names a customer):** samples are masked references, the scope is codes, and the words of a finding do not travel.
 - **T (a daily file is changed on its way):** the manifest is signed and has the hash of the bytes. A file that does not agree with itself is found before it is compared.

@@ -10,6 +10,8 @@ import {
   GrievanceRatedData,
   GrievanceReopenedData,
   GrievanceUpdatedData,
+  NO_INTERNAL_OMBUDSMAN,
+  grievanceReviewProblem,
   OMBUDSMAN_FORUMS,
   OMBUDSMAN_STAGES,
   OmbudsmanReferralRecordedData,
@@ -66,6 +68,44 @@ describe("@IPB-01 §6.12 grievance events (PR-FBX-902)", () => {
     expect(GrievanceRaisedData.safeParse(bytes).success).toBe(false);
     expect(GrievanceRaisedData.safeParse({ ...raised, description: "  " }).success).toBe(false);
     expect(GrievanceRaisedData.safeParse({ ...raised, channel: "web portal" }).success).toBe(false);
+  });
+
+  it("an answer that was reviewed at the lender: all three fields or none (PR-104)", () => {
+    const update = {
+      grievance_id: raised.grievance_id,
+      seq: 2,
+      status: "PARTLY_ACCEPTED",
+      response: "Half of the charge is refunded.",
+    };
+    const review = {
+      reviewed_by_role: "PRINCIPAL_NODAL_OFFICER",
+      reviewed_at: "2026-12-31T10:00:00+05:30",
+      internal_ombudsman: { reviewed_on: "2026-12-31" },
+    };
+    const ok = (over: object) => GrievanceUpdatedData.safeParse({ ...update, ...over }).success;
+    expect(ok({})).toBe(true);
+    expect(ok(review)).toBe(true);
+    for (const not_applicable of NO_INTERNAL_OMBUDSMAN)
+      expect(ok({ ...review, internal_ombudsman: { not_applicable } })).toBe(true);
+    for (const k of Object.keys(review)) expect(ok({ ...review, [k]: undefined }), k).toBe(false);
+    for (const bad of [
+      { reviewed_by_role: "A Name" },
+      { reviewed_at: "2026-12-31" },
+      { internal_ombudsman: {} },
+      { internal_ombudsman: { not_applicable: "BUSY" } },
+      { internal_ombudsman: { reviewed_on: "2026-12-31", not_applicable: "STAFF" } },
+    ])
+      expect(ok({ ...review, ...bad }), JSON.stringify(bad)).toBe(false);
+
+    const problem = (time: string, over: object = {}) =>
+      grievanceReviewProblem(GrievanceUpdatedData.parse({ ...update, ...review, ...over }), time);
+    expect(problem("2026-12-31T04:30:00Z")).toBeNull();
+    expect(problem("2026-12-31T04:29:59Z")).toMatch(/reviewed_at/);
+    // Half past midnight on the 1st in India is still the 31st in UTC.
+    const first = { internal_ombudsman: { reviewed_on: "2027-01-01" } };
+    expect(problem("2026-12-31T19:00:00Z", first)).toBeNull();
+    expect(problem("2026-12-31T18:00:00Z", first)).toMatch(/reviewed_on/);
+    expect(grievanceReviewProblem(GrievanceUpdatedData.parse(update), T)).toBeNull();
   });
 
   it("updates, escalations, reopenings and ratings", () => {
