@@ -2,7 +2,17 @@
 
 **Canonical contract for events, APIs, data ownership, identity and connectors across LawDocs, Finbyx, Udofin, the Infrabyx Operations Hub, Equator Resolution, LawDocsComply, the Recovery Suite (future Udolex), non-RE lenders, future ecosystem apps and third parties**
 
-Version 1.8 · 31 December 2026 · Companion to the Infrabyx Platform Baseline Standard (IPB) v1.0, the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, whose event, API and layout tables remain as summaries and point here as canonical · Supersedes v1.7 of 29 December 2026 (changes in Part 16.0) *(v1.8: owner-authorised amendment, owner's order of 31 December 2026)* · v1.7 superseded v1.6 of 28 December 2026 (changes in Part 16.1) *(v1.7: owner-authorised amendment, owner's answers of 28 and 29 December 2026 to OWNER-QUESTIONS #168, #377 to #381, #387 and #388)* · v1.6 superseded v1.5 of 13 November 2026 (changes in Part 16.2) *(v1.6: owner-authorised amendment, owner's order of 28 December 2026)* · v1.5 superseded v1.4 of 5 November 2026 (changes in Part 16.3) *(v1.5: owner-authorised amendment, OWNER-QUESTIONS #127)* · v1.4 superseded v1.3 of 4 November 2026 (changes in Part 16.4) *(v1.4: owner-authorised amendment, OWNER-QUESTIONS #116)* · v1.3 superseded v1.2 of 26 October 2026 (changes in Part 16.5) *(v1.3: owner-authorised amendment, OWNER-QUESTIONS #105)* · v1.2 superseded v1.1 of 24 October 2026 (changes in Part 16.6) *(v1.2)*
+Version 1.9 · 1 January 2027 · Companion to the Infrabyx Platform Baseline Standard (IPB) v1.0, the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, whose event, API and layout tables remain as summaries and point here as canonical · Supersedes v1.8 of 31 December 2026 (changes in Part 16.0) *(v1.9: owner-authorised amendment, owner's answer of 1 January 2027 to OWNER-QUESTIONS #428)* · v1.8 superseded v1.7 of 29 December 2026 (changes in Part 16.1) *(v1.8: owner-authorised amendment, owner's order of 31 December 2026)* · v1.7 superseded v1.6 of 28 December 2026 (changes in Part 16.2) *(v1.7: owner-authorised amendment, owner's answers of 28 and 29 December 2026 to OWNER-QUESTIONS #168, #377 to #381, #387 and #388)* · v1.6 superseded v1.5 of 13 November 2026 (changes in Part 16.3) *(v1.6: owner-authorised amendment, owner's order of 28 December 2026)* · v1.5 superseded v1.4 of 5 November 2026 (changes in Part 16.4) *(v1.5: owner-authorised amendment, OWNER-QUESTIONS #127)* · v1.4 superseded v1.3 of 4 November 2026 (changes in Part 16.5) *(v1.4: owner-authorised amendment, OWNER-QUESTIONS #116)* · v1.3 superseded v1.2 of 26 October 2026 (changes in Part 16.6) *(v1.3: owner-authorised amendment, OWNER-QUESTIONS #105)* · v1.2 superseded v1.1 of 24 October 2026 (changes in Part 16.7) *(v1.2)*
+
+---
+
+## WHAT CHANGED IN v1.9 *(v1.9)*
+
+Minor version (Part 14.1): names for fields that v1.8 told in words, and `_paise` in the name of an amount. No new message, no new field, no other meaning. No released schema has one of the old names, so no parallel run is required. It files the text request PR-130 of `infrabyx-platform` `docs/platform-requests.md`, as the owner approved it on 1 January 2027. A text here builds nothing and turns nothing on.
+
+1. **Names:** `amount_due_paise` (6.5); `position` and `borrower_wording` (6.3, 6.4); the picture of a loan, a drawdown and the facility (6.3); the list of securities (6.2); `daily_reconciliation_v1` (6.4); the recovery messages and the form for the borrower's product (6.8).
+2. **A rule for the older tables:** the published schema gives the name and the form of a field told in words (6.1).
+3. Change log 16.0.
 
 ---
 
@@ -14,7 +24,7 @@ Minor version (Part 14.1): new messages, optional fields, names for what was giv
 2. **Optional fields:** `disbursement_utr` of the cooling-off exit (6.3); `recipient` and `valid_until` of a consent purpose (6.2); `cost_borne_by` and `borrower_share_paise` (6.9); three fields for an answer reviewed at the lender (6.12).
 3. **Fields named:** the tenant map (4.1, 5.2); the recovery messages and the short form for the borrower's product (6.8); `daily_reconciliation_v1` (6.4); the picture of a loan (6.3); securities, drawdown and facility (6.2, 6.3); what the Hub signs in a licence (6.27); four signed messages of LawDocs (6.31, 6.32).
 4. **Names and hosts:** two scopes for collateral and the readers of the directory (4.5, 6.29); the host of the schemas (3.2, Appendix A); Expo SDK 58 (runtime table).
-5. Change log 16.0.
+5. Change log 16.1.
 
 ---
 
@@ -31,7 +41,7 @@ Minor version (Part 14.1). It files the texts that v1.6 left for the owner's dec
 7. **The KYC Identifier never travels in an event** (6.2).
 8. **Storage of a tenant:** archives sealed for the tenant's certificate, and the key mode `PROVIDER_MANAGED` (5.2 entity 41, 12.2).
 9. **A second administrator:** `TenantProvisioned` may carry `second_admin_email` (6.29).
-10. Certification test "Execution, charges and keys (v1.7)" (14.3); change log 16.1.
+10. Certification test "Execution, charges and keys (v1.7)" (14.3); change log 16.2.
 
 ---
 
@@ -44,7 +54,7 @@ Minor version (Part 14.1): new events, optional fields, code values and clarific
 3. **Fields named or added:** optional fields of the origination events and the offer's `total_repayable` (6.2); `DisbursementFailed` with a returned payout (6.3); `contact_purpose` (6.7); `answer_by` (6.9); `DataPrincipalRequest` and its answer (6.14); the `register` block of `EvidenceSubmitted` and the key of `ReturnStatusUpdated` (6.15); the facts of `InterestCertificateIssued` (6.20).
 4. **Archive standard 1.1** beside 1.0: daily and weekly archives (12.1); a blank `legal_hold` (12.1).
 5. **Names aligned:** error-code areas `IPB-RULE`, `IPB-EXP` and `IPB-A11Y` (3.12); the brand tokens' semantic names (5.4); the prefixes `ux.*` and `ntf.*` in `UserPreferencesSynced` (6.40).
-6. Certification test "Answers and signed failures (v1.6)" (14.3); change log 16.2, which also lists the texts that are **not** filed.
+6. Certification test "Answers and signed failures (v1.6)" (14.3); change log 16.3, which also lists the texts that are **not** filed.
 
 ---
 
@@ -54,7 +64,7 @@ Minor version (Part 14.1): the payload of an existing event is fixed for the fir
 
 1. **`ObligationPublished` payload**: ids and keys only (`obligation_ref`, `business_id`, `version`, `change_type`, `instrument_ref`, `authority`, `family`, `effective_from`, `effective_to`, `release_id`, `applicability_keys`), `dataclass = INTERNAL`, no other field; the obligation's text is pulled with `GET /v1/grc/obligations` (6.15). Schema `[registry-base]/schemas/grc/ObligationPublished/1.0.0.json`.
 2. One superseded internal name, `in.lawdocscomply.cnt.ObligationPublished.v1` (6.17).
-3. Certification test "Obligation feed (v1.5)" (14.3); change log 16.3.
+3. Certification test "Obligation feed (v1.5)" (14.3); change log 16.4.
 
 ---
 
@@ -64,7 +74,7 @@ Minor version (Part 14.1): one header and its rules; no event, field, schema, co
 
 1. **`X-Infrabyx-JWS`**: the HTTP request header that carries a regulated message's detached JWS on every delivery, its form (one compact detached JWS, RFC 7515 Appendix F, ES256, under the platform's approved JWS profile), what it signs, and the consumer's and producer's rules (3.6; 3.4).
 2. Batches and files are unchanged; a replayed regulated message is re-delivered on its own (3.6).
-3. Certification test "Detached JWS header (v1.4)" (14.3); change log 16.4.
+3. Certification test "Detached JWS header (v1.4)" (14.3); change log 16.5.
 
 ---
 
@@ -75,7 +85,7 @@ Minor version (Part 14.1): two new events, one optional field, one code table an
 1. **`ProvisioningRequested`** (product → OH) and **`ProvisioningFailed`** (OH → the requesting product) added to 6.29, both signed regulated messages (3.6).
 2. **`provisional_tenant_id?`** added to `TenantProvisioned`'s key payload fields.
 3. **Code table `provisioning_failure_reason`** and the rules for one outcome per request, idempotency, PRODUCTION, data and **retention of a failed or expired provisional tenant** (6.29).
-4. **Tag (N13)** for canonical names adopted in v1.3 (6.1); certification test "Provisioning request and failure (v1.3)" (14.3); change log 16.5.
+4. **Tag (N13)** for canonical names adopted in v1.3 (6.1); certification test "Provisioning request and failure (v1.3)" (14.3); change log 16.6.
 
 ---
 
@@ -94,7 +104,7 @@ Minor version (Part 14.1): new owner code, product, principles, entities, domain
 9. **Vidhi cross-product delegation contract** (4.9; events 6.36): a Vidhi task in one product requests data or action from another only through `VidhiTaskDelegated` with an explicit `consentref` and under the receiving product's autonomy ceiling; locked-list actions can never be delegated.
 10. **Vendor assurance publication contract** (6.34): OH14.6 is the system of record; products hold read-only mirrors keyed by `vad_id` and digest; acknowledgement events return to OH.
 11. **Runtime and version pins** (3.12; Appendix C): Node.js 24.22.1 for every product; capability-port names per IPB-01 §01.4.4 and TCP port variables per IPB-11; error-code prefixes confirmed non-colliding; export package and MCP resource names per product.
-12. Part 14: IPB change-propagation rule; three new certification groups (Legal-tech boundaries; Product scope, brand and white-label; Delegation, trust and content). Part 15: website and CMS, Vidhi and trust-publication waves plus LawDocs rows. Part 16 becomes the cumulative change log (now 16.6 v1.2, 16.7 v1.1). New Appendix C (cross-pack consistency table).
+12. Part 14: IPB change-propagation rule; three new certification groups (Legal-tech boundaries; Product scope, brand and white-label; Delegation, trust and content). Part 15: website and CMS, Vidhi and trust-publication waves plus LawDocs rows. Part 16 becomes the cumulative change log (now 16.7 v1.2, 16.8 v1.1). New Appendix C (cross-pack consistency table).
 13. Error codes added (3.9): `product-scope-denied`, `delegation-not-permitted`, `locked-action`, `brand-host-unknown`, `mirror-digest-mismatch`.
 
 ---
@@ -694,13 +704,15 @@ IPB-D-10 makes `brand_pack` the one object that carries a brand across the group
 **Tags:** **(E)** existing Finbyx Part 5.2 interface, unchanged; **(A)** one of the six Udofin Part 5.2 proposals, **adopted in v1.0 of this specification subject to approval by both the Finbyx and Udofin product owners** (until both approvals are recorded, send through the RE's agreed manual channel and log); **(N)** new canonical name fixed in v1.0 for the Finbyx v1.4 and Udofin v1.1 prompts; **(N+)** added by this specification; **(N11)** new canonical name adopted in v1.1 for the Finbyx v1.5, Udofin v1.2 and Operations Hub v1.0 prompts (the (A) approval rule applies until the Finbyx and Udofin owners approve v1.1); **(N11+)** API or field added by v1.1. **Signed** = regulated message (3.6); **API** = synchronous. Parties as Part 5.1 plus **AGY** agency or dialler, **FIA** field-investigation app, **CL** co-lender, **DSP** dispatch adapter, **CDA** court-data adapter, **OH** Operations Hub, **INS** insurer or registered insurance partner, **CIC** credit information company, **TR** securitisation trustee or SPE, **SOC** a non-RE lender's (society's) own system; an RE on another LMS takes the FX role, and FIA working for an appointed agent takes the AGY role in 6.7 (allocations, activity, PTP, visits, receipts). The idempotency key is the consumer's business unique constraint (besides `(source, id)`). **std** = delivery p95 ≤ 5 minutes (3.8). LSP consumers receive `.lsp` projections; scopes in 4.5. Events in 6.18–6.30 carry `productfamily = na` unless they concern one loan; every subscription to them is checked at registration against the routing rules of its section (for example 6.23 tenant-internal, 6.27 aggregates only to the Hub, 6.30 Udofin and insurer only).
 
 
-**Tags added in v1.2** *(v1.2)*: **(N12)** new canonical name adopted in v1.2 for the LawDocs v1.1, LawDocsComply v1.3, Equator v3.2, Finbyx v1.6, Udofin v1.3 and Operations Hub v1.1 prompts; **(N12+)** API or field added by v1.2; **(IPB)** the event was proposed in an IPB "Proposed Ecosystem events" table and is registered here under its canonical name (the proposed name, where different, is in 6.17 and is never emitted). Until every affected owner records approval of v1.2 (Part 16.6), the (A) rule applies to (N12) events: send through the agreed manual channel and log. Tables for the v1.2 domains (6.34–6.40) carry two further columns — `data` field types and the `dataclass` / consent rule — because their consumers include public-site and marketing systems where the data-class ceiling is the main control.
+**Tags added in v1.2** *(v1.2)*: **(N12)** new canonical name adopted in v1.2 for the LawDocs v1.1, LawDocsComply v1.3, Equator v3.2, Finbyx v1.6, Udofin v1.3 and Operations Hub v1.1 prompts; **(N12+)** API or field added by v1.2; **(IPB)** the event was proposed in an IPB "Proposed Ecosystem events" table and is registered here under its canonical name (the proposed name, where different, is in 6.17 and is never emitted). Until every affected owner records approval of v1.2 (Part 16.7), the (A) rule applies to (N12) events: send through the agreed manual channel and log. Tables for the v1.2 domains (6.34–6.40) carry two further columns — `data` field types and the `dataclass` / consent rule — because their consumers include public-site and marketing systems where the data-class ceiling is the main control.
 
 **Tags added in v1.3** *(v1.3)*: **(N13)** new canonical name adopted in v1.3 (6.29 `ProvisioningRequested` and `ProvisioningFailed`). The change is additive: a v1.2 consumer that does not subscribe to the new types is unaffected, and no existing event, field or code changes meaning.
 
 **Tags added in v1.6** *(v1.6)*: **(N16)** new canonical name adopted in v1.6 (6.2, 6.3, 6.4, 6.9, 6.12). The change is additive: a v1.5 consumer that does not subscribe to the new types is unaffected.
 
 **Tags added in v1.7** *(v1.7)*: **(N17)** new canonical name adopted in v1.7 (6.2, 6.3). A v1.6 consumer that does not subscribe to the new types is unaffected.
+
+**Names of fields** *(v1.9)*. Where a table of Part 6 tells a field in words, its name and its form are those of the message's published schema (`dataschema`, 3.2). An amount of money is a whole number in paise and its name ends in `_paise`, unless the row says another form.
 
 ## 6.2 Origination (`origination`)
 
@@ -748,8 +760,8 @@ The lender decides each figure; the LSP shows them.
 | Field | Form |
 |---|---|
 | `haircut_table_version`, `effective_from` | The version of `ProductCatalogPublished` |
-| `items[]` | {`isin` or `scheme_code`, `group`, `haircut_pct`, `max_units` or `max_value` (optional)} |
-| `limits` | {`minimum_loan`, `maximum_loan`, `maximum_share_pct` of one security in the pledge} |
+| `items[]` | {`isin` or `scheme_code`, `group`, `haircut_pct`, `max_units` or `max_value_paise` (optional)} *(v1.9)* |
+| `limits` | {`minimum_loan_paise`, `maximum_loan_paise`, `maximum_share_pct` of one security in the pledge} *(v1.9)* |
 | `margin` | {`permitted_ltv_pct`, `call_at_ltv_pct`, `cure_working_days`}, as `MarginCallRaised` uses them |
 | `price_max_age_working_days` | From when on a price is too old for a drawdown |
 
@@ -782,10 +794,11 @@ The lender decides each figure; the LSP shows them.
 
 | Message | Producer → consumer | Trigger | Fields | Key |
 |---|---|---|---|---|
-| `LoanReopened`, signed | FX → UD, CL | A loan told by `LoanClosed` is open again | `closed_on` of that message, `reason` (PAYMENT_REVERSED, CLOSED_IN_ERROR, OTHER), `reopened_at`, the position after it, `noc_recalled` (whether the no-objection certificate counts no longer), the lender's wording for the borrower | (loan_id, reopen_seq) |
+| `LoanReopened`, signed | FX → UD, CL | A loan told by `LoanClosed` is open again | `closed_on` of that message, `reason` (PAYMENT_REVERSED, CLOSED_IN_ERROR, OTHER), `reopened_at`, `position` (the position after it), `noc_recalled` (whether the no-objection certificate counts no longer), `borrower_wording` (the lender's wording for the borrower) *(v1.9)* | (loan_id, reopen_seq) |
 
 - **Signed (3.6):** the message makes a person a debtor again.
 - The consumer shows the lender's wording and asks for no payment of its own.
+- **`position`**, in every message that has it *(v1.9)*: `as_of`, `outstanding_paise`, and where the lender tells them `overdue_paise`, `next_due_date`, `next_due_paise`. **`borrower_wording`:** `wording_ref`, and `texts[]` {`language`, `text`} unless the wording is a document that the lender shares.
 
 **The signed picture of a loan** (3.5, 3.6) *(v1.8)*. **`GET /v1/loans/{loan_id}?min_seq=`**, producer the lender, consumer the LSP that the loan came through. Answer:
 
@@ -795,12 +808,12 @@ The lender decides each figure; the LSP shows them.
 | `seq` | The number of the last message of this `loan_id` that the picture holds |
 | `as_of` | When the picture was taken |
 | `status` | `ACTIVE`, `CLOSED`, `CANCELLED`; open |
-| `disbursements[]` | As told: `utr`, `amount`, `value_date`, `kind`, `cooling_off_end`, `returned_at` (if it came back) |
+| `disbursements[]` | As told: `utr`, `amount_paise` *(v1.9)*, `value_date`, `kind`, `cooling_off_end`, `returned_at` (if it came back) |
 | `schedule` | The `ScheduleIssued` or `ScheduleChanged` that counts, with its `schedule_version` |
-| `position` | The position of `PaymentReceived`, with its date |
-| `dpd`, `classification` | Each with its `as_of`, in the wording that the lender approved |
+| `position` | As above *(v1.9)* |
+| `dpd`, `classification` | `dpd` {`days`, `as_of`}; `classification` {`asset_class`, `as_of`, `borrower_wording`} *(v1.9)* |
 | `charges[]` | The highest version of each `ChargePosted` |
-| `closed_on`, `noc_document` | Once told |
+| `closed_on`, `noc_document` | Once told; `noc_document` {`document_id`, `document_sha256`} *(v1.9)* |
 
 - **It repeats messages and says nothing new.** A field that no message told is not in it.
 - **Signed** by detached JWS (§3.6) over the canonical form of the answer, in `X-Infrabyx-JWS`. An unsigned one is refused.
@@ -812,12 +825,12 @@ The lender decides each figure; the LSP shows them.
 
 | Side | Fields |
 |---|---|
-| Asks | `amount`, `requested_at`, `acr`, `auth_time`. No account: the lender pays to the verified account that it holds |
+| Asks | `amount_paise` *(v1.9)*, `requested_at`, `acr`, `auth_time`. No account: the lender pays to the verified account that it holds |
 | Answer | `drawdown_id`, `decision` (`ACCEPTED`, `REJECTED`), `reason_code` with `REJECTED`: `ABOVE_AVAILABLE`, `FROZEN`, `PRICES_TOO_OLD`, `NOT_ACTIVE`, `OTHER`; `decided_at` |
 
 `ACCEPTED` is no payout. The money is told by `LoanDisbursed` with `kind` `DRAWDOWN`, which then also carries `drawdown_id`.
 
-**The figures of the facility** *(v1.8)*. `GET /v1/facilities/{loan_id}/summary`: `loan_id`, `limit`, `utilised`, `drawing_power`, `available`, `frozen`, `freeze_reason` (a code, where frozen), `prices_as_of`, `as_of`. The LSP shows `available` as it is and works out none of its own.
+**The figures of the facility** *(v1.8)*. `GET /v1/facilities/{loan_id}/summary`: `loan_id`, `limit_paise`, `utilised_paise`, `drawing_power_paise`, `available_paise` *(v1.9)*, `frozen`, `freeze_reason` (a code, where frozen), `prices_as_of`, `as_of`. The LSP shows `available_paise` as it is and works out none of its own.
 
 ## 6.4 Payments and mandates (`payments`)
 
@@ -834,7 +847,7 @@ The lender decides each figure; the LSP shows them.
 
 | Message | Producer → consumer | Trigger | Fields | Key |
 |---|---|---|---|---|
-| `PaymentReversed`, signed | FX → UD, CL, EQ | A receipt told by `PaymentReceived` is taken back: the money was never there | `utr` of that message, `reversed_amount`, `reason` (INSTRUMENT_RETURNED, WRONG_LOAN, DUPLICATE, OTHER), `allocation` taken back by component, `reversed_at`, the position after it | (loan_id, utr, reversal_seq) |
+| `PaymentReversed`, signed | FX → UD, CL, EQ | A receipt told by `PaymentReceived` is taken back: the money was never there | `utr` of that message, `reversed_amount_paise`, `reason` (INSTRUMENT_RETURNED, WRONG_LOAN, DUPLICATE, OTHER), `allocation[]` {`component`, `amount_paise`} taken back, `reversed_at`, `position` (the position after it, 6.3), `borrower_wording` (optional, 6.3) *(v1.9)* | (loan_id, utr, reversal_seq) |
 
 - **Signed (3.6):** the message makes a person a debtor again.
 - `PaymentBounced` stays for an instrument that fails before a receipt was told.
@@ -844,8 +857,8 @@ The lender decides each figure; the LSP shows them.
 
 | Row | Fields |
 |---|---|
-| `FLOW` | `event_type`, `direction` (SENT, RECEIVED), `count`, `amount_total` where the message has an amount. One row for each message type, also with a count of 0 |
-| `ITEM` | `event_type`, `direction`, `event_id`, `idempotency_key`, `data_sha256` (of the canonical data), `amount` where it has one, `event_time` |
+| `FLOW` | `event_type`, `direction` (SENT, RECEIVED), `count`, `amount_total_paise` *(v1.9)* where the message has an amount. One row for each message type, also with a count of 0 |
+| `ITEM` | `event_type`, `direction`, `event_id`, `idempotency_key`, `data_sha256` (of the canonical data), `amount_paise` where it has one *(v1.9)*, `event_time` |
 
 - The manifest of §3.11 carries the counts and control totals again and is signed by detached JWS. So **the file is signed**, also when a person hands it in.
 - No personal data: references and hashes only.
@@ -873,7 +886,7 @@ The lender decides each figure; the LSP shows them.
 
 | Message | Producer → consumer | Trigger | Fields | Key |
 |---|---|---|---|---|
-| `CollateralSaleNoticeGiven`, signed | FX → UD | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); the amount due on the day of the notice; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
+| `CollateralSaleNoticeGiven`, signed | FX → UD | The lender has given the borrower notice that it will sell the pledge | `loan_id`; `margin_call_id` where there is one; `notice_ref`; `notice_given_on` (a date in India); `sale_not_before` (a date in India, the first day of a sale); `amount_due_paise` (the amount due on the day of the notice, a whole number in paise, more than zero) *(v1.9)*; the document by `document_id` and `document_sha256`; `status`: `GIVEN` or `WITHDRAWN` | (notice_ref, status) |
 
 - **Why:** a pledgee gives reasonable notice of the sale (Indian Contract Act, 1872, s. 176) [OWNER-DECIDED 30 Dec 2026, on research]: the lender sets the day. `CollateralInvoked` names a notice only after the sale, and `MarginCallLapsed` names no day.
 - **Signed (§3.6),** because it tells a person that their property will be sold. An unsigned one is never shown.
@@ -931,11 +944,11 @@ The lender decides each figure; the LSP shows them.
 
 | Message | Field | Parts |
 |---|---|---|
-| `SettlementRequested` | `proposal` | `amount`, `months` (both optional, one of them given), `reason_code`; `answers` {settlement_id, offer_version} for a counter-offer |
-| `SettlementApproved` | `terms` | `amount`, `sacrifice`, `schedule[]` {instalment_no, due_date, amount} |
-| `SettlementBreached` | `breach_details` | `instalment_no`, `due_date`, `unpaid` |
+| `SettlementRequested` | `proposal` | `amount_paise` *(v1.9)*, `months` (both optional, one of them given), `reason_code`; `answers` {settlement_id, offer_version} for a counter-offer |
+| `SettlementApproved` | `terms` | `amount_paise`, `sacrifice_paise`, `schedule[]` {instalment_no, due_date, amount_paise} *(v1.9)* |
+| `SettlementBreached` | `breach_details` | `instalment_no`, `due_date`, `unpaid_paise` *(v1.9)* |
 | `AssetRepossessed` | `inventory[]` | `item`, `quantity`, `condition` |
-| `LitigationCaseUpdated` | `substitution` | `party_ref` of the one who leaves and of the one who comes, `order_id` |
+| `LitigationCaseUpdated` | `substitution` | `leaving_party_ref`, `joining_party_ref` *(v1.9)*, `order_id` |
 | `NoticeServiceUpdated` | `channel` | Beside `UDOFIN_APP` also `UDOFIN_SMS_LINK` and `UDOFIN_EMAIL_LINK` |
 
 **The form for the borrower's product** *(v1.8)*. A projection has its own subject, `[EventName].lsp` (4.5). Its fields, closed: an unknown field is refused, so that nothing of the lender's side slips through.
@@ -943,10 +956,10 @@ The lender decides each figure; the LSP shows them.
 | Projection | Fields |
 |---|---|
 | Every one | the idempotency key of the full message, `loan_id`, `occurred_at`, `borrower_wording` (approved by the lender), `next_action`, `legal_stage` where the stage changes |
-| `SettlementOfferIssued.lsp` | also `document`, `amount`, `schedule[]`, `valid_until`, `payment_instructions` (the lender's own account), whether it counts as a restructuring, and what the credit report will say |
+| `SettlementOfferIssued.lsp` | also `document`, `amount_paise`, `schedule[]`, `valid_until`, `payment_instructions` (the lender's own account), `restructuring` (yes or no: whether it counts as one), and `credit_report_wording` (the lender's words on what the credit report will say) *(v1.9)* |
 | `LegalNoticeIssued.lsp` (only if the lender permits the copy) | also `instrument`, `statute_ref`, `language`, `template`, `document`, `dispatch_modes` |
-| `HearingScheduled.lsp` | the date only |
-| `AuctionScheduled.lsp`, `AuctionConcluded.lsp`, `SurplusRefunded.lsp` | also the date; the amount of a surplus |
+| `HearingScheduled.lsp` | `date` only *(v1.9)* |
+| `AuctionScheduled.lsp`, `AuctionConcluded.lsp`, `SurplusRefunded.lsp` | also `auction_date`; `concluded_on`; `refunded_on` and `amount_paise` *(v1.9)* |
 | Never in any | the sacrifice, the approver and the Board reference, the lender's strategy, the shares of other lenders, privileged material, another party's details |
 
 **Data to a lender's recovery system, and its answer** *(v1.8)*. For a lender whose recovery system is not of this ecosystem and takes a file or one address, not every message of §6.
@@ -2183,7 +2196,23 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 # 16 — CHANGE LOG
 
 
-## 16.0 v1.8 change log *(v1.8)*
+## 16.0 v1.9 change log *(v1.9)*
+
+**Version 1.9 · 1 January 2027 · minor version** (Part 14.1). Files the text request PR-130, approved by the owner on 1 January 2027 (OWNER-QUESTIONS #428). It changes names and nothing else. Nobody has to change on a given day.
+
+| Area | Change | Raised as | Products affected |
+|---|---|---|---|
+| Title, What changed | Version 1.9 and its summary | | All |
+| Part 6 | 6.1 a rule for the names of fields that an older table tells in words | PR-130 (11) | All |
+| Part 6 | 6.2 the lender's list of securities | PR-130 (7) | FX, UD |
+| Part 6 | 6.3 `LoanReopened`; what `position` and `borrower_wording` hold; the picture of a loan; a drawdown and the figures of a facility | PR-130 (2, 3, 5, 6) | FX, UD, CL |
+| Part 6 | 6.4 `PaymentReversed`; the layout `daily_reconciliation_v1` | PR-130 (4, 8) | FX, UD, CL, EQ |
+| Part 6 | 6.5 `amount_due_paise` of `CollateralSaleNoticeGiven` | PR-130 (1) | FX, UD |
+| Part 6 | 6.8 the parts of the recovery messages, and the form for the borrower's product | PR-130 (9, 10) | FX, UD |
+
+**Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word. A product that neither produces nor consumes a named message has nothing to change.
+
+## 16.1 v1.8 change log *(v1.8)*
 
 **Version 1.8 · 31 December 2026 · minor version** (Part 14.1). Files the texts that the owner approved on 31 December 2026. Nobody has to change on a given day.
 
@@ -2210,7 +2239,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word. A product that neither produces nor consumes a named message has nothing to change.
 
-## 16.1 v1.7 change log *(v1.7)*
+## 16.2 v1.7 change log *(v1.7)*
 
 **Version 1.7 · 29 December 2026 · minor version** (Part 14.1). Files the texts that v1.6 lists as not filed, as the owner answered them on 28 and 29 December 2026. Both sides change on the same day for the signed transfer events, `principal_hash`, `contact_hash`, `candidate_hash` and the five keys; no product has real data yet, so no parallel run is required. By 14.1 the new meaning of `principal_hash` and the required `grant_version` would need a major version. They are filed in a minor one on the owner's order, because no product has real data yet.
 
@@ -2233,7 +2262,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word. A product that neither produces nor consumes a named message has nothing to change.
 
-## 16.2 v1.6 change log *(v1.6)*
+## 16.3 v1.6 change log *(v1.6)*
 
 **Version 1.6 · 28 December 2026 · minor version** (Part 14.1): new events, optional fields, code values and clarifications. No existing event changes its meaning or its producer. Two existing messages are signed from now on, `DisbursementFailed` and `DataPrincipalRequest`, and their fields, given in outline before, are named; `CollectionActivityLogged` names the allocation or the purpose. No parallel run is required. Files the texts raised in `infrabyx-platform` `docs/platform-requests.md` up to PR-086, on the owner's order of 28 December 2026.
 
@@ -2260,7 +2289,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Part 14.2 applies; a product replaces its copy of this file on the owner's word (order of 28 December 2026). A product that neither produces nor consumes a named message has nothing to change.
 
-## 16.3 v1.5 change log *(v1.5)*
+## 16.4 v1.5 change log *(v1.5)*
 
 **Version 1.5 · 13 November 2026 · minor version** (the payload of an existing event fixed for the first time, with no meaning changed; no new event name, producer, idempotency key or SLA, so no parallel run is required: Part 14.1). Raised as platform request PR-044 from LawDocsComply PR-LDC-33; text drafted in `infrabyx-platform` `docs/phases/PR-044-ecosystem-v1.5-draft.md` and signed off by the owner on 13 November 2026 as drafted (OWNER-QUESTIONS #127).
 
@@ -2272,7 +2301,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.5 within 10 working days of publication (Part 14.2) [REC]. A product that does not consume `ObligationPublished` has nothing to change; LawDocsComply moves its internal feed to the canonical type.
 
-## 16.4 v1.4 change log *(v1.4)*
+## 16.5 v1.4 change log *(v1.4)*
 
 **Version 1.4 · 5 November 2026 · minor version** (one header and its rules; no event, field, schema, code table or covered component changes meaning, so no parallel run is required: Part 14.1). Raised as platform request PR-043 from LawDocsComply PR-LDC-23; text drafted in `infrabyx-platform` `docs/phases/PR-043-ecosystem-v1.4-draft.md` and signed off by the owner on 5 November 2026 (OWNER-QUESTIONS #116).
 
@@ -2284,7 +2313,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.4 within 10 working days of publication (Part 14.2) [REC]. A product that already sends and reads `X-Infrabyx-JWS` in the C-22 form has nothing to change.
 
-## 16.5 v1.3 change log *(v1.3)*
+## 16.6 v1.3 change log *(v1.3)*
 
 **Version 1.3 · 4 November 2026 · minor version** (two events, one optional field, one code table and one retention rule; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Raised as platform request PR-040 from LawDocsComply PR-LDC-11; text drafted in `infrabyx-platform` `docs/phases/PR-040-ecosystem-v1.3-draft.md` and signed off by the owner on 4 November 2026 with the retention rule added (OWNER-QUESTIONS #105).
 
@@ -2297,7 +2326,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Propagation.** Every repository adopts v1.3 within 10 working days of publication (Part 14.2) [REC]. A product that does not start provisioning itself is unaffected.
 
-## 16.6 v1.2 change log *(v1.2)*
+## 16.7 v1.2 change log *(v1.2)*
 
 **Version 1.2 · 26 October 2026 · minor version** (new owner code, product, principles, entities, domains, events, APIs, optional fields, scopes, code-table values, layouts and certification groups; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Implemented by the LawDocs Build Prompt Pack v1.1, the LawDocsComply Build Prompt Pack v1.3, the Equator Build Prompt Pack v3.2, the Finbyx Master Build Prompt v1.6, the Udofin Master Build Prompt v1.3 and the Infrabyx Operations Hub Master Build Prompt v1.1, under the Infrabyx Platform Baseline Standard v1.0.
 
@@ -2334,7 +2363,7 @@ Results emit `ConnectorCertified` and `ControlTestResultPublished`.
 
 **Open items carried as [VERIFY] or [OWNER] from v1.2.** ESP/aggregator confirmation that LawDocs-hosted ceremonies created through a customer's own systems are within ASP terms (LawDocs OI-Y-02); `CONTRACT_PERFORMANCE_CUSTOMER` and B2C invoicing on OH8 (OI-Y-03; tax memo); Consumer Help conflict policy where the respondent is a group client (OI-Y-04); LDC P26 overlap (OI-Y-05); kernel export schema versions (OI-Y-06); `owner_readable` acceptance (OI-Y-07); BSA s.63(4) citation (OI-Y-08); token-exchange parameters (OI-Y-09); OH7 asset-library path and `crm/leads` field set (OI-Y-10); `ops` as the service-order domain (OI-Y-11); white-label resale entity and commercial terms (IPB open item 2); WhatsApp BSP and Meta business verification entity (IPB open item 4); Payment Aggregator Directions paragraph references for Route transfers; each product's confirmation of its error-code prefix and export package name (Appendix C).
 
-## 16.7 v1.1 change log
+## 16.8 v1.1 change log
 
 **Version 1.1 · 24 October 2026 · minor version** (new events, APIs, optional fields, codes, layouts and connectors only; no published schema changes meaning, ownership or a mandatory field, so no parallel run is required: Part 14.1). Implemented by the Finbyx Master Build Prompt v1.5, the Udofin Master Build Prompt v1.2 and the Infrabyx Operations Hub Master Build Prompt v1.0.
 
