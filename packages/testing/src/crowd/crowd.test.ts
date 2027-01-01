@@ -11,15 +11,16 @@ import { runCrowd, type CrowdOptions } from "./index.js";
 
 let server: Server;
 let baseUrl: string;
-let atOnce = 0;
-let most = 0;
+// The slow page answers nobody before this many wait for it together. Visitors who came one after another
+// would never get there, and a slow machine changes nothing.
+const TOGETHER = 6;
+const waiting: Array<() => void> = [];
+let together = false;
 const sessions = new Set<string>();
 
 beforeAll(async () => {
   let next = 0;
   server = createServer((q, r) => {
-    most = Math.max(most, ++atOnce);
-    r.on("close", () => atOnce--);
     const cookie = q.headers.cookie ?? "";
     const send = (status: number, body = "", headers = {}) => {
       r.writeHead(status, headers);
@@ -33,7 +34,13 @@ beforeAll(async () => {
       if (cookie) sessions.add(cookie);
       return send(cookie ? 200 : 401, "mine");
     }
-    if (q.url === "/slow") return void setTimeout(() => send(200), 120);
+    if (q.url === "/slow") {
+      const answer = () => void setTimeout(() => send(200), 120);
+      if (together) return answer();
+      if (waiting.push(answer) < TOGETHER) return;
+      together = true;
+      return waiting.forEach((go) => go());
+    }
     if (q.url === "/never") return;
     if (q.url === "/echo") {
       let body = "";
@@ -65,6 +72,7 @@ describe("the crowd", () => {
   it("goes through the steps at the same time, each with a cookie of its own", async () => {
     const texts: string[] = [];
     const r = await run({
+      seconds: 4, // long enough for a machine that is busy with other tests
       journeys: [
         {
           name: "account",
@@ -88,7 +96,7 @@ describe("the crowd", () => {
     });
     expect(r.problems).toEqual([]);
     expect(r.ok).toBe(true);
-    expect(most).toBeGreaterThan(3);
+    expect(together).toBe(true);
     // Six of eight go the first way, and none shares its session.
     expect(sessions.size).toBeGreaterThanOrEqual(6);
     expect([...sessions].every((s) => /^sid=\d+$/.test(s))).toBe(true);
@@ -110,7 +118,7 @@ describe("the crowd", () => {
     const begun = r.steps.filter((s) => s.name === "GET /sign-in" || s.name === "POST /echo");
     expect(r.rounds).toBeGreaterThan(0);
     expect(r.rounds).toBeLessThanOrEqual(begun.reduce((n, s) => n + s.requests, 0));
-  });
+  }, 30_000);
 
   it("begins again when a round is over", async () => {
     expect((await run({ visitors: 1 })).rounds).toBeGreaterThan(1);

@@ -1,6 +1,6 @@
 # Societies, groups of borrowers, and the monthly counts of a lender
 
-**Date:** 1 January 2027. **State:** text requests PR-134 and PR-135 (question #434), wait for the owner's yes.
+**Date:** 1 January 2027. **State:** text requests PR-134 and PR-135 (question #434), approved as written by the owner on 1 January 2027 (R1-D-840). They go into the next version of the Specification.
 
 ## The point
 
