@@ -67,6 +67,6 @@
   "0067_licence_over.sql": "9e5a7b95f94c761fc57ab0dff9ecb5b4c9b6bd844b33c8b0d583bac92d382945",
   "0068_workspace_left.sql": "440d5af03b1f3362d59add1cc565846dfabb2c767f20be112151db428e0eedea",
   "0069_erasure_held_exit.sql": "ee12153735ed5de1b5258230ab684faa1032ee90e4609c324909813e1669874d",
-  "0070_external_branches_ledger.sql": "cddb60785bab7636c7e7e2d04f796e95e0e4fc7d022ad9d67010d4eda512e450",
+  "0070_external_branches_ledger.sql": "1bbd7f2116979ca57be9677e566c3719c3fb2147280e7b9d3bb542fef0a5ffb2",
   "0071_external_grantee_kinds.sql": "f9c600652f6f3d2da7600c078f0541d754b7233cbd9cfbf32a7fc1d1cf2fdbaa"
 }

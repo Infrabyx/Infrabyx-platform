@@ -286,7 +286,7 @@ describe("@IPB-02-12 external read access (R1-D-29)", () => {
     for (const set of [
       "audit_trail = true",
       "branch_ids = null",
-      `entity_ids = entity_ids || '${ENT_2}'`,
+      `entity_ids = array_append(entity_ids, '${ENT_2}')`,
       "period_from = '2000-01-01'",
       "period_to = '2099-01-01'",
       "grantee_id = 'ext_other'",
