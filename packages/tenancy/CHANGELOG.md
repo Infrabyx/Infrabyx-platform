@@ -1,5 +1,38 @@
 # @infrabyx/tenancy
 
+## 1.68.0
+
+### Minor Changes
+
+- 1891651: PR-FBX-2004: an outside reader (`app_external`) may run `tenancy.branch_allowed`, and the kernel takes the branches from the grant. A grant can open the audit ledger for its period and branches (`auditTrail`, off). New kinds `co_lender_or_investor_auditor` and `provider_assurance`. An empty list of branches is refused now, and what a grant covers cannot be changed after the request. Migrations `tenancy/0070`, `tenancy/0071`, `audit/0017`: take both packages together. R1-D-823; guide §7rj.
+- 27af0f4: PR-124: `HubSilence` tells the product's own staff when the Operations Hub has not answered for some days (setting `int.hub.silence_days`, 1 to 30, 7 at first). It changes no licence and tells no client. Off until a product runs it. Migration `tenancy/0072`. R1-D-836; guide §7rv.
+- 368f6a6: PR-OH-57: `EntitlementChanged` takes an optional, signed `state: "OVER"`: the licence is over from that version on, without an end date. `HubLicences` answers `REVOKED` for it, and `HubLicence` has `over`. New option `leftOutMeter: "zero"`, and `tenancy.entitlement_limit_kept` in SQL: a meter that a newer version leaves out counts as 0. Without either nothing changes. Migration `tenancy/0067`. R1-D-819; guide §7rf.
+- 7d499ec: PR-UDF-1006: `DLG_EVENTS`, the six messages about a loss guarantee (Ecosystem Specification 6.11). Schemas only: nothing is sent. PR-OH-59: `HubLicences.mayIn(tx, module, use)` always says yes to reading, an export and the export of an exit, whatever the licence says; `LICENCE_NEVER_TAKES` names the three. R1-D-829; guide §7rn.
+- 27af0f4: PR-OH-61: `TenantBootstrap.ensurePlatform` writes the line of `tnt_platform` once, with its ledger entry, in every environment. Only the seeds wrote it, and they never run in production, so a membership of the platform's staff and every approval there failed on a foreign key. Safe at each start; gives nobody a role. No migration. R1-D-834; guide §7rt.
+- 667fd17: PR-UDF-180, off: (a) people of the product's own staff ask for and approve the erasure of a workspace that has left (`Erasures` option `leftWorkspace`, `left` in the request, `tenancy.erasure_names_left_role`), only with the client's written yes and a complete exit; (b) who approved comes into the closed workspace for the start alone (`Erasures.letIn`, `Erasures.visit`). New stop `exit` and new notice `checker_signed_in`. `LegalHolds.placeByStaff` and `listByStaff`: the platform's staff records a legal hold in a workspace whose people are gone; `LegalHold` has `placedVia`. `lockErasures(tx, tenantId)` takes the lock of another workspace, from the platform alone. Migrations `tenancy/0068` and `tenancy/0069`. R1-D-822; guide §7ri.
+
+### Patch Changes
+
+- c35652a: PR-UDF-178: `LedgerCuts` ends the oldest part of the audit ledger, off. Whole days go up to a signed anchor, after eight years at least; two people of the platform's staff decide, and any legal hold stops it, also in PostgreSQL: of `LegalHolds`, of `consent` and of `trust`. `verify` compares what went with what the ledger says. `AuditService.verify`, the anchors and the restore drill begin at the last cut; `verifyAgainstAnchor` takes the anchor to begin from. `beginsAfter` says where the ledger begins. `retiredAnchorKeyIds` names the anchor keys of before. `@infrabyx/audit` now depends on `@infrabyx/tenancy`. Migrations `audit/0018`, `consent/0011`, `trust/0006`. R1-D-826; guide §7rl.
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [65b0e32]
+- Updated dependencies [27af0f4]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/config@1.62.0
+  - @infrabyx/crypto@1.33.0
+
 ## 1.67.0
 
 ### Minor Changes

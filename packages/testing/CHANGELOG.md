@@ -1,5 +1,44 @@
 # @infrabyx/testing
 
+## 1.91.0
+
+### Minor Changes
+
+- 27af0f4: PR-UDF-183: `ApplicationStatusChanged` has the optional field `lsp_application_ref` (version 1.9 of the Specification, PR-133), so that a service provider can tell which of its applications the lender's number belongs to. `FakeLender` sends it, and the lender contract asks for it in the first status of an application: that case is red for a lender until it sends the field. No migration. R1-D-835; guide §7ru.
+- 65b0e32: The rest of the fields of Ecosystem Specification v1.8. `ADRReferralCreated` and its borrower's view take `cost_borne_by` and `borrower_share_paise` (PR-UDF-174); `GrievanceUpdated` takes the review of an answer at the lender, and `grievanceReviewProblem` compares it with the time of the message (PR-UDF-171); `amount_due_paise` of `CollateralSaleNoticeGiven` is more than zero (PR-UDF-173; the name is proposed, PR-130). `FakeLender.saleNotice`, and two cases in the contract of a lender. All additive; nothing is sent. R1-D-827; guide §7rg.
+- 27af0f4: PR-OH-60: `classifyInput` finds more wordings that give the AI orders, in English, Hindi and Hinglish, also behind signs that nobody sees. A tool in the manifest of a skill takes an optional `args_class`: a waiting call that holds only ids, codes, numbers, dates and hashes is kept at that class, and any other call at the skill's `data_class_max`, sealed as before. `callClass` tells which. More test texts in `INJECTION_CORPUS` and `BENIGN_INPUT_CORPUS`. No migration. R1-D-832; guide §7rq.
+
+### Patch Changes
+
+- 368f6a6: The stand-in for a CKYC provider makes no id that ends in twelve digits. The KYC contract read one as an Aadhaar number and failed by chance.
+- d1bd336: The KYC contract no longer reads a SHA-256 as an Aadhaar number. About one digest in forty has twelve digits between two letters, and the contract failed by chance. Every other value is checked as before.
+- c35652a: PR-UDF-178: `LedgerCuts` ends the oldest part of the audit ledger, off. Whole days go up to a signed anchor, after eight years at least; two people of the platform's staff decide, and any legal hold stops it, also in PostgreSQL: of `LegalHolds`, of `consent` and of `trust`. `verify` compares what went with what the ledger says. `AuditService.verify`, the anchors and the restore drill begin at the last cut; `verifyAgainstAnchor` takes the anchor to begin from. `beginsAfter` says where the ledger begins. `retiredAnchorKeyIds` names the anchor keys of before. `@infrabyx/audit` now depends on `@infrabyx/tenancy`. Migrations `audit/0018`, `consent/0011`, `trust/0006`. R1-D-826; guide §7rl.
+- c35652a: The lender contract makes no reference that can look like an Aadhaar number: about one run in 3,600 failed by chance.
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [1891651]
+- Updated dependencies [65b0e32]
+- Updated dependencies [27af0f4]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/fakes@1.44.0
+  - @infrabyx/tenancy@1.68.0
+  - @infrabyx/audit@1.18.0
+  - @infrabyx/config@1.62.0
+  - @infrabyx/crypto@1.33.0
+  - @infrabyx/seed@1.8.17
+
 ## 1.90.0
 
 ### Minor Changes

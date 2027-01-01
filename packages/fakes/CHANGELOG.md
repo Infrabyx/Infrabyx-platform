@@ -1,5 +1,33 @@
 # @infrabyx/fakes
 
+## 1.44.0
+
+### Minor Changes
+
+- 27af0f4: PR-UDF-183: `ApplicationStatusChanged` has the optional field `lsp_application_ref` (version 1.9 of the Specification, PR-133), so that a service provider can tell which of its applications the lender's number belongs to. `FakeLender` sends it, and the lender contract asks for it in the first status of an application: that case is red for a lender until it sends the field. No migration. R1-D-835; guide §7ru.
+- 65b0e32: The rest of the fields of Ecosystem Specification v1.8. `ADRReferralCreated` and its borrower's view take `cost_borne_by` and `borrower_share_paise` (PR-UDF-174); `GrievanceUpdated` takes the review of an answer at the lender, and `grievanceReviewProblem` compares it with the time of the message (PR-UDF-171); `amount_due_paise` of `CollateralSaleNoticeGiven` is more than zero (PR-UDF-173; the name is proposed, PR-130). `FakeLender.saleNotice`, and two cases in the contract of a lender. All additive; nothing is sent. R1-D-827; guide §7rg.
+
+### Patch Changes
+
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [65b0e32]
+- Updated dependencies [27af0f4]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/config@1.62.0
+  - @infrabyx/crypto@1.33.0
+
 ## 1.43.0
 
 ### Minor Changes

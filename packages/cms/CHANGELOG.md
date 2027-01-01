@@ -1,5 +1,38 @@
 # @infrabyx/cms
 
+## 1.11.0
+
+### Minor Changes
+
+- 1891651: PR-EQ-1012: `ContentCarry` writes the published items, their claims with sources and the policies in effect into one file with hashes, and reads such a file in as drafts, which people of the other environment approve as always. `openCarryFile` checks a file. `CmsStudio.saveDraft` takes `source: "import"`. No migration. R1-D-824; guide §7rk.
+- 368f6a6: PR-EQ-1013: `findPhrases` reads every script: Unicode word borders, the danda, quotation marks and brackets, and Hindi negations. `HINDI_WORDS` is a Hindi list that a product turns on with `wordList(HINDI_WORDS)`. An English phrase that begins or ends with a sign, such as `#1`, is now found in quotation marks too. R1-D-821; guide §7rh.
+
+### Patch Changes
+
+- Updated dependencies [27af0f4]
+- Updated dependencies [d1bd336]
+- Updated dependencies [1891651]
+- Updated dependencies [65b0e32]
+- Updated dependencies [27af0f4]
+- Updated dependencies [a158c8f]
+- Updated dependencies [c35652a]
+- Updated dependencies [a158c8f]
+- Updated dependencies [368f6a6]
+- Updated dependencies [7d499ec]
+- Updated dependencies [1891651]
+- Updated dependencies [27af0f4]
+- Updated dependencies [27af0f4]
+- Updated dependencies [c637577]
+- Updated dependencies [acedfdc]
+- Updated dependencies [368f6a6]
+- Updated dependencies [667fd17]
+  - @infrabyx/contracts@1.126.0
+  - @infrabyx/tenancy@1.68.0
+  - @infrabyx/config@1.62.0
+  - @infrabyx/crypto@1.33.0
+  - @infrabyx/brand@1.6.17
+  - @infrabyx/ui@1.39.1
+
 ## 1.10.14
 
 ### Patch Changes
