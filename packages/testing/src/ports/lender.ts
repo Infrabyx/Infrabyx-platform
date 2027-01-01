@@ -139,6 +139,15 @@ async function verified(
   expect(v.ok, m.event.type).toBe(true);
 }
 
+/**
+ * Twelve signs of a hash with a letter in the middle. Without it about one run in 3,600 had twelve
+ * digits that pass for an Aadhaar number, and the contract rightly refused the reference.
+ */
+const madeUpId = (seed: string): string => {
+  const h = sha256Hex(seed);
+  return `${h.slice(0, 6)}x${h.slice(6, 12)}`;
+};
+
 /** The LSP's side of the regulated messages: a local ES256 key, its ring, and a signer for events. */
 export interface LspSigner {
   kid: string;
@@ -1656,7 +1665,7 @@ export function lenderContractCases(
         const { loanId } = await l.disburse(applicationId);
         const at = new Date().toISOString();
         const later = new Date(Date.now() + 3 * 86_400_000).toISOString();
-        const id = sha256Hex(`req:${loanId}`).slice(0, 12);
+        const id = madeUpId(`req:${loanId}`);
         const refuse = (sent: Promise<unknown>, reason: string) =>
           expect(sent, reason).rejects.toMatchObject({ reason });
         const service = {
@@ -1767,7 +1776,7 @@ export function lenderContractCases(
         const { applicationId } = await executed(l, "APP-LSP-1");
         const { loanId } = await l.disburse(applicationId);
         const at = new Date().toISOString();
-        const id = sha256Hex(loanId).slice(0, 12);
+        const id = madeUpId(loanId);
         const sent: Array<[LoanEventName, Record<string, unknown>, Record<string, unknown>]> = [
           [
             "MandateRegistered",

@@ -20,6 +20,7 @@ export const ID_PREFIXES = {
   imp: "impersonation session",
   led: "audit ledger entry",
   anc: "audit anchor",
+  lct: "cut of the oldest part of the ledger (audit/0018; R1-D-826)",
   set: "setting value",
   stv: "effective-dated setting version (config/0007; PR-FBX-15, R1-D-503)",
   run: "seed, job or AI run (IPB-03 §03.2)",

@@ -91,3 +91,33 @@ describe("the purge asks the product which acknowledgements it holds (PR-OH-24 o
     expect(await left(all)).toEqual([own]);
   });
 });
+
+describe("the end of the audit ledger's oldest part asks for this hold (PR-UDF-178, R1-D-826)", () => {
+  it("as the app and as the role that deletes, and only in this workspace", async () => {
+    const asks = async (tenantId: string) => {
+      const answers: boolean[] = [];
+      for (const who of ["app_rw", "svc_ledger_cutter"]) {
+        await db.admin.query("begin");
+        try {
+          await db.admin.query(`set local role ${who}`);
+          await db.admin.query("select set_config('app.tenant_id', $1, true)", [tenantId]);
+          const r = await db.admin.query<{ held: boolean }>("select audit.ledger_held() as held");
+          answers.push(r.rows[0]!.held);
+        } finally {
+          await db.admin.query("rollback");
+        }
+      }
+      return answers;
+    };
+    const id = await ack(10);
+    const hold = (on: boolean) =>
+      db.admin.query("update trust.acknowledgement set legal_hold = $2 where id = $1", [id, on]);
+    await db.admin.query("update trust.acknowledgement set legal_hold = false");
+    expect(await asks(T)).toEqual([false, false]);
+    await hold(true);
+    expect(await asks(T)).toEqual([true, true]);
+    expect(await asks("tnt_another")).toEqual([false, false]);
+    await hold(false);
+    expect(await asks(T)).toEqual([false, false]);
+  });
+});
