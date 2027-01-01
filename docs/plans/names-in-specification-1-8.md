@@ -1,6 +1,6 @@
 # Names for fields of Ecosystem Specification 1.8
 
-**Date:** 1 January 2027. **State:** text request PR-130, a proposal. It waits for the owner's yes (#428). No file under `docs/ecosystem` is changed before that.
+**Date:** 1 January 2027. **State:** text request PR-130, approved by the owner on 1 January 2027 (R1-D-828). Version 1.9 (#970) holds the rows; it waits for the owner's one-off exception.
 
 ## The point
 

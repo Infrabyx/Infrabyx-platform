@@ -64,5 +64,7 @@
   "0064_licence_withdrawal_day.sql": "94b10faafbbc77f6d0066088aa87044d8280f242077557f34bdb909e2ed6bbf3",
   "0065_erasure_period_over.sql": "c666baf29950361eef7441116387f4c5cf279f4c76df78c17a039f384b1a2cfd",
   "0066_cleanup.sql": "8a8f6bc72197ff9a5d0c4815c88896df8240a9bd4d81acde30eded3c7b4bce62",
-  "0067_licence_over.sql": "9e5a7b95f94c761fc57ab0dff9ecb5b4c9b6bd844b33c8b0d583bac92d382945"
+  "0067_licence_over.sql": "9e5a7b95f94c761fc57ab0dff9ecb5b4c9b6bd844b33c8b0d583bac92d382945",
+  "0068_workspace_left.sql": "440d5af03b1f3362d59add1cc565846dfabb2c767f20be112151db428e0eedea",
+  "0069_erasure_held_exit.sql": "ee12153735ed5de1b5258230ab684faa1032ee90e4609c324909813e1669874d"
 }

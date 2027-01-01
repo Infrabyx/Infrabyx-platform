@@ -4,8 +4,15 @@
 // theirs holds, so that no deletion runs past a hold that was placed a moment before.
 import type { ErasureCheck, ErasureWork, LegalHoldCheck } from "@infrabyx/contracts";
 import { IpbError } from "@infrabyx/contracts/errors";
-import type { AuditSink, KernelContext, MutationKernel, Tx } from "@infrabyx/contracts/kernel";
+import {
+  inClosedWorkspaces,
+  type AuditSink,
+  type KernelContext,
+  type MutationKernel,
+  type Tx,
+} from "@infrabyx/contracts/kernel";
 import { newId } from "@infrabyx/crypto";
+import { PLATFORM_TENANT_ID } from "../context.js";
 import { NotFoundError } from "../errors.js";
 import {
   callerListed,
@@ -14,9 +21,13 @@ import {
   type ErasurePerson,
 } from "../erasure/people.js";
 import { lockErasures } from "../erasure/service.js";
+import { assertPlatformPerson, platformPersonIn } from "../platform-people.js";
 
 /** Who may place a hold and take part in lifting one. A product may name fewer, never others (#397). */
 export const HOLD_ROLES: readonly string[] = ["ORG_OWNER", "ORG_ADMIN", "ORG_CHECKER"];
+
+/** Who of the platform's staff may place a hold in a workspace, such as one whose people are gone. */
+export const STAFF_HOLD_ROLES: readonly string[] = ["PLT_SECURITY_OFFICER", "PLT_DPO"];
 
 /** `class`: a class of records, or a table that a clean-up names, such as `feedback.item`. */
 export type HoldScope =
@@ -27,6 +38,8 @@ export type LegalHold = HoldScope & {
   id: string;
   why: string;
   placedBy: string;
+  /** `platform`: by the platform's staff. Nobody lifts such a hold yet (PR-UDF-180). */
+  placedVia: "tenant" | "platform";
   placedAt: Date;
   liftAsked: { by: string; at: Date; why: string } | null;
   lifted: { by: string; at: Date } | null;
@@ -55,6 +68,7 @@ interface Row {
   why: string;
   placed_by: string;
   placed_subject: string | null;
+  placed_via: LegalHold["placedVia"];
   placed_at: Date;
   lift_asked_by: string | null;
   lift_subject: string | null;
@@ -70,6 +84,7 @@ const view = (r: Row): LegalHold =>
     ...(r.ref === null ? {} : { ref: r.ref }),
     why: r.why,
     placedBy: r.placed_by,
+    placedVia: r.placed_via,
     placedAt: new Date(r.placed_at),
     liftAsked: r.lift_asked_by
       ? { by: r.lift_asked_by, at: new Date(r.lift_asked_at!), why: r.lift_why! }
@@ -134,25 +149,47 @@ export class LegalHolds {
       ctx,
       async (tx) => {
         const me = await actingPerson(tx, HOLD_ROLES, this.o);
-        const row = (
-          await tx.query<Row>(
-            `insert into tenancy.legal_hold (id, tenant_id, holds, ref, why, placed_by, placed_subject)
-             values ($1, $2, $3, $4, $5, $6, $7) returning *`,
-            [
-              newId("hld"),
-              ctx.tenantId,
-              scope.holds,
-              scope.holds === "all" ? null : scope.ref,
-              why.trim(),
-              ctx.principal.id,
-              me.subject,
-            ],
-          )
-        ).rows[0]!;
+        const row = await this.write(tx, scope, why, me, "tenant");
         await this.ledger(tx, action, row);
         return view(row);
       },
       { action },
+    );
+  }
+
+  /**
+   * The same from outside: by a security officer or the data protection officer of the platform, also
+   * when the workspace is closed or its people are gone (PR-UDF-180). A court's order that comes after a
+   * client has left is placed here. It stays: nobody lifts it yet.
+   */
+  async placeByStaff(
+    caller: KernelContext,
+    tenantId: string,
+    scope: HoldScope,
+    why: string,
+  ): Promise<LegalHold> {
+    const me = await this.staff(caller);
+    const action = "tenancy.legal_hold.place";
+    return inClosedWorkspaces(this.o.kernel).mutate(
+      platformPersonIn(caller, tenantId),
+      async (tx) => {
+        const row = await this.write(tx, scope, why, me, "platform");
+        await this.ledger(tx, action, row);
+        return view(row);
+      },
+      { action },
+    );
+  }
+
+  /** The holds of a workspace, for the same people of the platform. The newest first, at most 500. */
+  async listByStaff(
+    caller: KernelContext,
+    tenantId: string,
+    o: { lifted?: boolean } = {},
+  ): Promise<LegalHold[]> {
+    await this.staff(caller);
+    return inClosedWorkspaces(this.o.kernel).read(platformPersonIn(caller, tenantId), (tx) =>
+      this.newest(tx, o),
     );
   }
 
@@ -186,11 +223,7 @@ export class LegalHolds {
   list(ctx: KernelContext, o: { lifted?: boolean } = {}): Promise<LegalHold[]> {
     return this.o.kernel.read(ctx, async (tx) => {
       await actingPerson(tx, HOLD_ROLES, this.o);
-      const r = await tx.query<Row>(
-        `select * from tenancy.legal_hold where $1 or lifted_at is null order by placed_at desc, id desc limit 500`,
-        [o.lifted === true],
-      );
-      return r.rows.map(view);
+      return this.newest(tx, o);
     });
   }
 
@@ -252,6 +285,53 @@ export class LegalHolds {
     };
   }
 
+  private async newest(tx: Tx, o: { lifted?: boolean }): Promise<LegalHold[]> {
+    const r = await tx.query<Row>(
+      `select * from tenancy.legal_hold where tenant_id = $1 and ($2 or lifted_at is null)
+        order by placed_at desc, id desc limit 500`,
+      [tx.ctx.tenantId, o.lifted === true],
+    );
+    return r.rows.map(view);
+  }
+
+  private async write(
+    tx: Tx,
+    scope: HoldScope,
+    why: string,
+    me: ErasurePerson,
+    via: LegalHold["placedVia"],
+  ): Promise<Row> {
+    const { ctx } = tx;
+    return (
+      await tx.query<Row>(
+        `insert into tenancy.legal_hold (id, tenant_id, holds, ref, why, placed_by, placed_subject, placed_via)
+         values ($1, $2, $3, $4, $5, $6, $7, $8) returning *`,
+        [
+          newId("hld"),
+          ctx.tenantId,
+          scope.holds,
+          scope.holds === "all" ? null : scope.ref,
+          why.trim(),
+          ctx.principal.id,
+          me.subject,
+          via,
+        ],
+      )
+    ).rows[0]!;
+  }
+
+  /** The person of the platform who acts, with one of the roles both at the sign-in and on the list. */
+  private async staff(caller: KernelContext): Promise<ErasurePerson> {
+    assertPlatformPerson(caller, ...STAFF_HOLD_ROLES);
+    const people =
+      (await this.o.people?.(PLATFORM_TENANT_ID)) ??
+      (await this.o.kernel.read(caller, (tx) => listedPeople(tx)));
+    const me = callerListed(caller, people);
+    if (!STAFF_HOLD_ROLES.some((r) => caller.principal.roles.includes(r) && me.roles.includes(r)))
+      throw refused("IPB-SEC-005", `needs one of ${STAFF_HOLD_ROLES.join(", ")}`, "role");
+    return me;
+  }
+
   private async open(tx: Tx): Promise<Row[]> {
     return (
       await tx.query<Row>(
@@ -279,6 +359,12 @@ export class LegalHolds {
           )
         ).rows[0];
         if (!row) throw new NotFoundError("the hold");
+        if (row.placed_via === "platform")
+          throw refused(
+            "IPB-SEC-007",
+            "the platform's staff placed this hold, and it stays",
+            "placed_by_staff",
+          );
         const placer = { id: row.placed_by, subject: row.placed_subject };
         // Once somebody has asked, one more person is enough.
         if (!row.lift_asked_by && able.filter((p) => !samePersonRef(p, placer)).length < 2)

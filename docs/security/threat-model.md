@@ -4778,6 +4778,18 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **I (an audit message names a customer):** samples are masked references, the scope is codes, and the words of a finding do not travel.
 - **T (a daily file is changed on its way):** the manifest is signed and has the hash of the bytes. A file that does not agree with itself is found before it is compared.
 
+### 3.462 A workspace that has left (`tenancy`; PR-UDF-180; R1-D-822)
+
+- **S, E (a member of the staff erases a client that never left):** three people with a hardware passkey, who held their roles before the request; nobody who ever changed the switch; the client's written yes with its hash; the product's own check that the exit is complete. The owners are told at the request, before the closing and before the purge, and any of them stops it alone.
+- **T (a court's order comes after the client has left):** the platform's security officer or data protection officer records the hold from outside. PostgreSQL then refuses every step and every batch, even when the product's own check is wrong. The client's people cannot lift it.
+- **T (the exit is opened again while a batch runs):** the product takes the client's lock from the platform's workspace; the batch ends first and the next one sees the change.
+- **T (an old yes is used again after the client said no):** refused by its hash.
+- **Left open:** PostgreSQL does not see an open request of a person, because another module keeps it. The product's check answers for it.
+- **E (a role named for this approves or carries out something else):** PostgreSQL refuses it for every erasure that the workspace asked for. The named roles see these erasures alone.
+- **T (the written yes is changed later):** its key, hash and day are fixed in the request, in the ledger and in the signed register. A repetition after a restore must have the same.
+- **D (what the checks read is erased in the middle):** the erasure is held and says `exit`; nothing more goes.
+- **E (the visit becomes a way into the workspace):** it names one erasure and at most two steps, and every rule of the step is checked again. It gives no context and no read. A product that makes an ordinary session of it would still be refused by the kernel, because the workspace is closed.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
