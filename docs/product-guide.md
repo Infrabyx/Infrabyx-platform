@@ -11245,7 +11245,7 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
 
-## 7rr. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
+## 7rs. Licences as applied, and a dispute about a count (minor of `contracts`; PR-FBX-2013, PR-FBX-2014; R1-D-833)
 
 No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent.
 
