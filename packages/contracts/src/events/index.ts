@@ -22,6 +22,7 @@ export * from "./loan-events.js";
 export * from "./reconciliation-events.js";
 export * from "./adr-events.js";
 export * from "./billing-events.js";
+export * from "./usage-disputes.js";
 export * from "./access-events.js";
 export * from "./engineering-events.js";
 export * from "./directory-events.js";
