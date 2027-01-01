@@ -688,7 +688,7 @@ Each entry: interface summary · reference adapter · alternatives · residency/
 - Reference: OH8 Billing API (internal, via IPB-10 client with mTLS), events `in.infrabyx.billing.*`.
 - Alternatives: Local read-model mirror (`billing_mirror` schema) served when OH8 is unreachable (read-only); Stripe Billing (international entities only, via OH8 adapter, never direct); Zoho Billing (via OH8 adapter).
 - Residency: `IN`.
-- Failover: OH8 down → entitlements served from the mirror (≤ 24 h stale allowed; after that, degrade to plan defaults with a banner); usage records buffer in outbox and replay.
+- Failover: OH8 down → entitlements served from the mirror (≤ 24 h stale allowed; after that, degrade to plan defaults with a banner; for a regulated lender under a signed master agreement the last signed entitlement counts without a limit of time, with no banner for the client, and the product's own staff are told after 7 days *(v1.4, PR-126)*); usage records buffer in outbox and replay.
 - Health: OH8 `/health/ready` + mirror lag gauge.
 - Config: `int.billing.oh8_url`, `int.billing.mirror_max_stale_hours` (24), `int.billing.meters_enabled`.
 
