@@ -11198,3 +11198,48 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
+
+## 7ro. Staff without a mail address, and a passkey that can be proved (`@infrabyx/contracts`, `@infrabyx/connectors` minors; PR-OH-58; R1-D-830)
+
+All of it is off until you ask for it in the specification of your realm. Keycloak only; the Zitadel adapter does not have it.
+
+```ts
+import { KEYCLOAK_PASSWORD_BLACKLIST, KeycloakIdentity } from "@infrabyx/connectors/identity";
+
+await KeycloakIdentity.applyRealm({
+  baseUrl,
+  masterAdmin,
+  spec: {
+    ...spec,
+    passkeys: true,
+    passkeyProof: { recoveryCodes: true }, // the token says how somebody came
+    accountsWithoutEmail: true, // names, no addresses
+    passwordBlacklist: KEYCLOAK_PASSWORD_BLACKLIST,
+  },
+});
+await identity.provisionNamedUser({
+  username: "ab1234",
+  firstPassword, // works once
+  displayName,
+  tenantId,
+  roles: ["PLT_SUPPORT"],
+  mfaRequired: true,
+  userId,
+});
+```
+
+| The person came with           | `amr`             | Counts as a second factor |
+| ------------------------------ | ----------------- | ------------------------- |
+| a passkey alone                | `hwk`             | yes                       |
+| a password                     | `pwd`             | no                        |
+| a password and the app         | `pwd`, `otp`      | yes                       |
+| a password and a recovery code | `pwd`, `recovery` | **no**                    |
+
+- **Without `passkeyProof`** Keycloak 26.8 says `pwd` for a passkey too. A rule that asks for a passkey can then never be met.
+- **`hwk` means any passkey,** also one that a phone keeps in step with other devices. For keys of your own models only, use `hardwarePasskeys` (§7ky). The two cannot be joined in one realm.
+- **A recovery code gets a person in, and no further:** a role that needs a second factor is refused, and the person sets up a new app or passkey. The owner decides whether it may count (OWNER-QUESTIONS #430).
+- **`accountsWithoutEmail`:** nobody signs in with an address, only an administrator can set one, and the page for a forgotten password is off. Accounts whose user name is their address sign in as before. `setPassword` and `findUser` take an address, so they do not find an account with a name only.
+- **The list of known passwords** is in the package: `@infrabyx/connectors/policy/keycloak/ipb-common-passwords.txt`. With the stock Keycloak image, copy it to `/opt/keycloak/data/password-blacklists/` with `LICENSE.SecLists` beside it. The platform's customer image has it already. Keycloak refuses the realm while the file is missing.
+- **Also for every other realm, at the next `applyRealm`:** Keycloak is told `required` for a passkey that can be found without a name. Until now the text was `Yes`, which browsers do not know. A passkey made before may not show up on the sign-in page; the person then uses the password and adds the passkey again.
+- **Before you turn `passkeyProof` on:** if you changed the browser flow of the realm by hand, this one takes its place. To go back, choose the flow `browser` in Keycloak and take the option out.
+- **Adopt:** apply the realm again and take your own steps for the same thing out. No migration, setting or environment variable.

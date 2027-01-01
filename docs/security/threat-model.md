@@ -4814,6 +4814,16 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S (a false picture of a loan, or a false list):** both are signed by the lender. The schema does not check the signature; the guide says to do that first.
 - **T (an old picture takes a payment away):** it carries the number of the last message, and the consumer refuses an older one.
 
+### 3.468 Staff without an address, and a passkey that can be proved (`contracts`, `connectors`; PR-OH-58; R1-D-830)
+
+- **S (a password passes for a passkey):** the word `hwk` is given by a step that Keycloak runs only after a passkey, and a later sign-in with a password in the same browser takes it away. Both are tried on a real server. `applyRealm` compares the conditions of the flow and builds it anew when somebody changed one.
+- **E (the flow is half built):** it is bound to the realm only when it is whole, and the realm goes back to Keycloak's own flow while it is built anew. Without the step `amr` says less, never more.
+- **E (a recovery code opens a protected role):** the token says `recovery`, which is on no list of second factors, so the role is refused.
+- **S (somebody gives themselves the address of another person):** in a realm of accounts without an address only an administrator can set one, and nobody signs in with one. A user name has no `@`.
+- **I (a first password that stays in use):** it always works once only; the adapter leaves no other choice.
+- **D (a passkey is not found at the next sign-in):** Keycloak now gives the browser the word it knows, so that the key is kept with its account.
+- **Left over:** `hwk` does not tell a hardware key from a passkey that syncs; `hardwarePasskeys` does.
+
 ### 3.467 A loss guarantee, and what no licence takes away (`contracts`, `tenancy`; PR-UDF-1006, PR-OH-59; R1-D-829)
 
 - **T (a loan is put into the set afterwards):** the message carries the number of loans and a hash over them, and the guide says to compare it at each renewal. The package does not keep the set.
