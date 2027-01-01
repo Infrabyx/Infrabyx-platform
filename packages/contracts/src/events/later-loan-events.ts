@@ -217,6 +217,8 @@ export const LOAN_STEPS = [
   "METAL_TESTED",
   "INCOME_CHECKED",
   "LOAN_CARD_GIVEN",
+  /** A society's or a lender's own paper was signed outside the LSP (`ESignCompleted` tells the other way). */
+  "AGREEMENT_SIGNED",
 ] as const;
 
 /** What a message of §6.5 tells already. A step with one of these codes is refused: one fact, one message. */

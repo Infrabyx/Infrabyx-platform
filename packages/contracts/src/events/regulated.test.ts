@@ -1,17 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { REGULATED_MESSAGE_EVENTS, isRegulatedMessage } from "./regulated.js";
 
-/** As it was before v1.9 added its two (PR-131), and before v1.8 added its three. */
-const UNTIL_V18 = REGULATED_MESSAGE_EVENTS.slice(0, -2);
+/** As it was before the two that are proposed (PR-134), v1.9's two (PR-131) and v1.8's three. */
+const UNTIL_V19 = REGULATED_MESSAGE_EVENTS.slice(0, -2);
+const UNTIL_V18 = UNTIL_V19.slice(0, -2);
 const UNTIL_V17 = UNTIL_V18.slice(0, -3);
 
 describe("regulated messages (Ecosystem Spec §3.6; G5)", () => {
-  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 + 4 + 3 + 3 + 2 names once each", () => {
-    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(73);
-    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(73);
+  it("lists the Spec's 19 + 25 + 11 + 2 + 2 + 1 + 1 + 4 + 3 + 3 + 2 + 2 names once each", () => {
+    expect(REGULATED_MESSAGE_EVENTS).toHaveLength(75);
+    expect(new Set(REGULATED_MESSAGE_EVENTS).size).toBe(75);
+  });
+  it("R1-D-837 adds a member's yes to stand surety, and the society's answer (PR-134, proposed)", () => {
+    expect(REGULATED_MESSAGE_EVENTS.slice(-2)).toEqual(["SuretyOffered", "SuretyAnswered"]);
   });
   it("R1-D-831 adds the question before a lender pays somebody else, and its answer (PR-131)", () => {
-    expect(REGULATED_MESSAGE_EVENTS.slice(-2)).toEqual([
+    expect(UNTIL_V19.slice(-2)).toEqual([
       "PayeeConfirmationRequested",
       "PayeeConfirmationAnswered",
     ]);

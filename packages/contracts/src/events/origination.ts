@@ -221,6 +221,9 @@ export const ELIGIBILITY_LENDER_UNAVAILABLE = "lender_unavailable";
 
 const Document = z.object({ document_id: ref, kind: code, sha256 }).loose();
 
+/** §6.24: a lender that the Reserve Bank regulates, or a credit co-operative society. */
+export const LENDER_TYPES = ["RE", "NON_RE_SOCIETY"] as const;
+
 export const ApplicationSubmittedData = z
   .object({
     lsp_application_ref: ref,
@@ -291,12 +294,19 @@ export const ApplicationSubmittedData = z
       )
       .max(50)
       .optional(),
+    /** What the lender is (§6.24). Absent means `RE`. */
+    lender_type: z.enum(LENDER_TYPES).optional(),
   })
   .loose()
   .refine(
     (a) => (a.consent_purposes ?? []).every((c) => a.consents.includes(c.consent_ref)),
     "every consent_purposes entry names one of consents",
-  );
+  )
+  // §6.24, hard blocks: a society's loan is never one of the offers of several lenders.
+  .refine((a) => a.lender_type !== "NON_RE_SOCIETY" || a.offer_ref === undefined, {
+    message: "a society's loan is not one of the offers",
+    path: ["offer_ref"],
+  });
 
 /**
  * The purposes of `consent_purposes` for what the lender tells the LSP (§6.2, v1.8; Finbyx
@@ -501,6 +511,13 @@ export const KfsIssuedData = z
     cooling_off_days: z.number().int().min(0).max(365).optional(),
     /** The terms of exit in the cooling-off period (CF para 11), the lender's words. */
     exit_terms: lenderText(2000).optional(),
+    /**
+     * A society's loan sheet (§6.24; Udofin PR-UDF-1008; R1-D-837; names proposed, PR-134): the part
+     * of the loan that buys shares of the society, because the member chose so, and where a dispute
+     * goes. Shares stay the member's own, so they are no charge.
+     */
+    share_capital_paise: paiseOrZero.optional(),
+    dispute_forum: lenderText(300).optional(),
     /** The nodal grievance redressal officer (Annex A, Part 2): the RE's published contact. */
     nodal_gro: z
       .object({
