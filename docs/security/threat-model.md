@@ -4873,3 +4873,10 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **The same for `contact_hash` of `LeadCaptured` and `candidate_hash` of `CareerApplicationReceived`** (#393, R1-D-720). A lead with another key or the old hash is refused by the receiver, because the hash does not fit the fields that it fetches. Nobody is written to by mistake.
 - **R, D (a withdrawal is lost because one product has another key or the old hash):** nothing fails there, so the guide has every product compare a value before the change. The person's opt-out in the product where it was given always holds.
 - **T (a message of the old form):** it has 64 hex characters too and cannot be told apart. It finds nobody; it never opts out a wrong person.
+
+### 3.472 The platform's own line in production (`tenancy`; PR-OH-61; R1-D-834)
+
+- **Somebody makes themselves staff of the platform with it:** the call writes the line of the tenant alone, no membership and no role. It needs platform scope in `tnt_platform`, which the kernel gives to `PLT_*` principals only.
+- **A customer's owner reaches the register of models:** not possible. `ORG_OWNER` has no platform scope, and the promotion still needs `PLT_SECURITY_OFFICER` and two people.
+- **Several starts at the same time:** one line, and each start that wrote or met it is in the ledger.
+- **A line with the same id that is not the platform's, or is suspended:** the call stops. It repairs nothing by itself.

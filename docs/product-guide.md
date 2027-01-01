@@ -11357,3 +11357,28 @@ No migration, no setting. The names are proposed (PR-132, #432). Nothing is sent
 
 - **Read `UsageRecorded` with `UsageRecordedData` of this package.** A strict shape of your own with other field names refuses what the products send.
 - Read the daily comparison with `AppliedEntitlements`, and send `UsageDisputeAnswered` once for each decision, also when the answer is no.
+
+## 7rt. The platform's own line in production, and who asks for a model (minor of `tenancy`; PR-OH-61; R1-D-834)
+
+**Why:** `tenancy.tenant` had no line for `tnt_platform` in production, because only the seeds wrote it. A membership of your own staff, and every approval that waits at the platform, refer to that line and failed on a foreign key.
+
+**What to do, once, at the start of your product:**
+
+```ts
+await new TenantBootstrap({ kernel, audit, appEnv }).ensurePlatform(platformContext);
+```
+
+- `platformContext` is a context of `tnt_platform` with `scope: "platform"`, for example of your start-up service with a `PLT_*` role.
+- It is safe at each start. The first call writes the line and one ledger entry (`tenancy.tenant.ensure_platform`). Later calls write nothing. If you already wrote the line yourself, it stays as it is.
+- It stops with an error when the line is suspended, or is not the platform's.
+- It gives nobody a role.
+
+**Who asks for the promotion of a model in a product with one organisation:** a person of your staff, in their own name. Nothing in the rule changes.
+
+1. Call `ensurePlatform`.
+2. Make two people members of `tnt_platform`: one who asks, for example with `PLT_SUPER_ADMIN`, and another with `PLT_SECURITY_OFFICER`. One of them may also own your organisation; the two memberships are separate.
+3. The first signs in to the platform tenant and calls `requestPromotion`. The second approves. Nobody approves their own request.
+
+`ORG_OWNER` alone cannot ask. Take a service that asked in place of a person out again.
+
+No migration, no setting. Nothing is turned on.
