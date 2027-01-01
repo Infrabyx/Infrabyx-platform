@@ -170,7 +170,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 > # Terms of Use — {{product_name}}
 > Version {{version_label}} · Effective {{effective_date}}
 >
-> **1. Agreement.** These Terms are between you and {{entity_name}} (CIN {{cin}}, {{registered_office}}). By creating an account, clicking "I agree", or using {{product_name}}, you accept them. If you act for an organisation, you confirm you are authorised. The Privacy Notice, Payment & Subscription Terms, Refund & Cancellation Policy, Acceptable Use Policy, AI Use & Transparency Policy and any order form are part of this agreement. In a conflict, an executed order form prevails, then these Terms, then the policies.
+> **1. Agreement.** These Terms are between you and {{entity_name}} (CIN {{cin}}, {{registered_office}}). By creating an account, clicking "I agree", or using {{product_name}}, you accept them. If you act for an organisation, you confirm you are authorised. The Privacy Notice, Payment & Subscription Terms, Refund & Cancellation Policy, Acceptable Use Policy, AI Use & Transparency Policy and any order form are part of this agreement. In a conflict, a signed master agreement prevails, then an executed order form, then these Terms, then the policies.
 >
 > **2. The service.** {{service_description}}. We may improve or change features; we will not remove a material feature of a paid plan during its term without notice and a pro-rata remedy. Availability commitments are in the SLA where your plan includes one.
 >
@@ -190,7 +190,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 >
 > **10. Third-party services.** Payment gateways, eSign providers, video providers, credit bureaus and lending partners act under their own terms. We are not responsible for their services except as our contract with you states.
 >
-> **11. Suspension and termination.** We may suspend for non-payment (after notice and a cure period of at least 7 days), security risk, legal demand, or material breach. You may terminate at any time from Settings; cancellation is as easy as sign-up. On termination you may export your data for at least 30 days (`<PRODUCT>-EXPORT-1.0`); after that we delete it per the Retention Schedule, except what the law requires us to keep. Clauses that by nature survive, survive.
+> **11. Suspension and termination.** We may suspend for non-payment (after notice and a cure period of at least 7 days), security risk, legal demand, or material breach. You may terminate at any time from Settings; cancellation is as easy as sign-up. On termination you may export your data for at least 30 days (`<PRODUCT>-EXPORT-1.0`); after that we delete it per the Retention Schedule, except what the law requires us to keep. Clauses that by nature survive, survive. If you are a regulated lender with a signed master agreement, that agreement alone says when we may suspend or terminate, and how long you may export your data. We do not suspend your service for non-payment.
 >
 > **12. Warranties and disclaimers.** We provide the service with reasonable skill and care. Except as expressly stated, the service is provided "as is", and we exclude implied warranties to the extent permitted. Nothing excludes liability that cannot be excluded under the Consumer Protection Act 2019 where you are a consumer [LAW].
 >
@@ -244,7 +244,7 @@ Each template below gives: purpose; where displayed; parameters beyond the commo
 >
 > **7. Payment methods and gateways.** Payments are processed by {{gateway_names}}, RBI-authorised payment aggregators (or, for international payments, Stripe). We use hosted or tokenised checkout only; your card data never touches our servers (PCI DSS SAQ A). Accepted methods are shown at checkout.
 >
-> **8. Failed payments and dunning.** If a payment fails we retry and notify you on days {{dunning_days}}. Your service continues for a grace period of {{grace_days}} days. After that, paid features are suspended (read-only with export) until payment; we do not delete your data for non-payment before the Retention Schedule period for suspended accounts. Reactivation restores the same plan.
+> **8. Failed payments and dunning.** If a payment fails we retry and notify you on days {{dunning_days}}. Your service continues for a grace period of {{grace_days}} days. After that, paid features are suspended (read-only with export) until payment; we do not delete your data for non-payment before the Retention Schedule period for suspended accounts. Reactivation restores the same plan. This clause does not apply to a regulated lender with a signed master agreement.
 >
 > **9. Invoices and credit notes.** A GST-compliant tax invoice (CGST Act 2017 s.31; CGST Rules r.46 [LAW]) is issued for every charge and available in Settings › Billing; credit notes are issued for refunds and adjustments (s.34). E-invoicing applies where the Seller's turnover requires it [VERIFY threshold].
 >

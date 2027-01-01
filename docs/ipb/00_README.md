@@ -1,6 +1,6 @@
-# Infrabyx Platform Baseline Standard (IPB) v1.3
+# Infrabyx Platform Baseline Standard (IPB) v1.4
 
-**Version:** v1.3 of 31 December 2026 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
+**Version:** v1.4 of 1 January 2027 (changes: §8) · **Prepared:** 26 October 2026 · **Owner:** Company Secretary, Infrabyx Group · **Status:** Binding for every Infrabyx product build-prompt pack · **Companions:** Infrabyx Ecosystem Integration Specification v1.2 · LawDocs Build Prompt Pack v1.1 · LawDocsComply Build Prompt Pack v1.3 · Equator Build Prompt Pack v3.2 · Finbyx Master Prompt v1.6 · Udofin Master Prompt v1.3 · Infrabyx Operations Hub Master Prompt v1.1
 
 A reference to "IPB v1.0" in a product pack means the current 1.x version of this standard.
 
@@ -93,6 +93,17 @@ In the repository, commit the IPB pack as `docs/ipb/` and the Ecosystem Specific
 | 10 | Approve the eighteen policy templates for counsel review, and the entity particulars to fill them | IPB-05 |
 
 ## 8. Change log
+
+### v1.4 (1 January 2027)
+
+A minor version, authorised by the owner's answer of 1 January 2027 (OWNER-QUESTIONS #426). An exception for a regulated lender under a signed master agreement; the words for every other customer stay.
+
+| Request | File and section | Change |
+|---|---|---|
+| PR-126 | IPB-01 §01.4.4.2 BILLING | The last signed entitlement counts without a limit of time; the product's own staff are told after 7 days |
+| PR-127 | IPB-05, Terms of Use, clause 1 | A signed master agreement goes before every online text |
+| PR-128 | IPB-05, Terms of Use, clause 11 | The agreement alone says when service may be suspended; not for non-payment |
+| PR-129 | IPB-05, Payment and Subscription Terms, clause 8 | The clause does not apply |
 
 ### v1.3 (31 December 2026)
 
