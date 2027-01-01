@@ -11198,3 +11198,27 @@ await licences.mayIn(tx, "legal.matters", "WORK"); // the module, as moduleIn
 
 - It speaks of the licence alone. The person's role, a closed account and row-level security still decide.
 - **Never put `tenancy.entitlement_module` into a policy for reading,** and never into the job that writes an export.
+
+## 7rq. Texts that give the AI orders, and the class of a waiting call (minors of `ai`, `vidhi`, `contracts` and `testing`; PR-OH-60; R1-D-832)
+
+No migration, no setting.
+
+- **`classifyInput` finds more wordings,** in English, Hindi and Hinglish, also behind signs that nobody sees. You can take out your own patterns for these. Keep a test with your own texts: no list knows every wording.
+- **Nothing else may hang on the guard.** Give texts of other people to the model as data blocks, and let a person confirm each locked action, as before.
+
+**A tool whose call holds only ids** can say so in the manifest of its skill:
+
+```json
+{
+  "name": "drafts.send",
+  "kind": "service",
+  "write": true,
+  "locked": false,
+  "args_class": "INTERNAL"
+}
+```
+
+- The waiting approval is then kept at `INTERNAL`, and needs no key. **Write the words into your own sealed record, and give the tool its id and a hash.**
+- The package looks at each call. A sentence, a telephone number, a PAN or an address of mail in it brings back the class of the skill, and the payload is sealed. So a mistake never leaves a text open.
+- A single name without a blank looks like a code. Never give a name to such a tool.
+- Without `args_class` nothing changes. With it, take out your own way around.

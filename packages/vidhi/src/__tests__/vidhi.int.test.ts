@@ -143,6 +143,15 @@ beforeAll(async () => {
     skillManifest("oh.ticket_triage", "L3", [
       { name: "tickets.set_priority", kind: "service", write: true, locked: false },
     ]),
+    skillManifest("oh.draft_send", "L2", [
+      {
+        name: "drafts.send",
+        kind: "service",
+        write: true,
+        locked: false,
+        args_class: "INTERNAL",
+      },
+    ]),
   ]);
   expect(skills.issues).toEqual([]);
   const kill = new KillSwitches(settings, { cacheSeconds: 0 });
@@ -171,6 +180,7 @@ beforeAll(async () => {
         return { released: true };
       },
       "tickets.set_priority": async () => ({ ok: true }),
+      "drafts.send": async () => ({ ok: true }),
     },
   });
 
@@ -296,6 +306,28 @@ describe("@IPB-03-AT-04 an agent cannot execute a locked action", () => {
       category: "payments",
     });
     expect(await level("oh.vendor_payment_prepare")).toBe("L2");
+  });
+
+  it("PR-OH-60 a call of ids alone waits at the tool's class, and any other one sealed", async () => {
+    const waits = async (args: Record<string, unknown>) => {
+      const { taskId } = await runtime.create(agent, {
+        skillKey: "oh.draft_send",
+        ownerId: "usr_owner",
+      });
+      await runtime.start(agent, taskId);
+      const r = await runtime.callTool(agent, taskId, { tool: "drafts.send", args });
+      const row = await db.admin.query<{ payload_class: string; payload: unknown }>(
+        "select payload_class, payload from tenancy.approval_request where id = $1",
+        [r.approvalId],
+      );
+      return row.rows[0]!;
+    };
+    const ids = await waits({ draft: "drf_1" });
+    expect(ids.payload_class).toBe("INTERNAL");
+    expect(ids.payload).toMatchObject({ args: { draft: "drf_1" } });
+    const words = await waits({ draft: "drf_1", note: "please send it" });
+    expect(words.payload_class).toBe("CONFIDENTIAL");
+    expect(words.payload).toBeNull();
   });
 
   it("a tool outside the manifest halts the task (IPB-AI-040)", async () => {

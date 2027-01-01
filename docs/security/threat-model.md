@@ -4822,6 +4822,12 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **T (somebody shows a payment of the guarantee as one of the borrower):** the message says it is a share between lender and provider; the guide forbids it on the borrower's page.
 - **D (a licence that ended locks a client out of its data):** `mayIn` answers yes to reading and to both exports without looking at a licence. It gives no right by itself: role and row-level security decide as before.
 
+### 3.470 Texts that give the AI orders, and the class of a waiting call (`ai`, `vidhi`; PR-OH-60; R1-D-832)
+
+- **E (a text of somebody else steers the AI):** the guard knows more wordings and looks through signs that nobody sees. It stays a first filter: texts of others are data blocks, a tool outside the manifest stops the task, and a locked action waits for a person.
+- **D (an ordinary question is blocked):** sentences of daily work with the same words are in the test texts and must pass.
+- **I (a text stays open in an approval because its tool was marked too low):** each call is checked. Anything else than ids, codes, numbers, dates and hashes, and everything that looks like a person's number or address, brings back the class of the skill, sealed. A single name without a blank cannot be recognised; the guide says so.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
