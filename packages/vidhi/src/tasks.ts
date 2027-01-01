@@ -39,7 +39,7 @@ import { internalEvent } from "@infrabyx/config/events";
 import { newId } from "@infrabyx/crypto";
 import type { KillSwitches } from "@infrabyx/ai";
 import type { Autonomy } from "./autonomy.js";
-import type { SkillRegistry, ToolPolicy } from "./skills.js";
+import { callClass, type SkillRegistry, type ToolPolicy } from "./skills.js";
 
 export const actionFor = (tool: string): string => `vidhi.action.${tool}`;
 
@@ -435,7 +435,10 @@ export class TaskRuntime {
             args: call.args,
             idempotencyKey: call.idempotencyKey ?? null,
           },
-          payloadDataClass: skill.manifest.data_class_max,
+          payloadDataClass: callClass(skill.manifest, policy.tool, [
+            call.args,
+            call.idempotencyKey,
+          ]),
           summary: `Vidhi prepared ${call.tool} (task ${task.id}); a ${role} confirms it`,
         });
         await this.move(tx, task, ["RUNNING"], "NEEDS_APPROVAL", {
