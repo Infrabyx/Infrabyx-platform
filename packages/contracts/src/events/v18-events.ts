@@ -147,7 +147,7 @@ export const CollateralSaleNoticeGivenData = z
     notice_given_on: date,
     /** The first day of a sale. */
     sale_not_before: date,
-    /** What is due on the day of the notice. The name is proposed (PR-130): §6.5 gives the words only. */
+    /** What is due on the day of the notice (§6.5, v1.9). */
     amount_due_paise: paisePositive,
     document_id: ref,
     document_sha256: sha256,
