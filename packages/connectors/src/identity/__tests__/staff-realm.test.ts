@@ -1,5 +1,6 @@
+import { IdentityUsernameSchema, ProvisionNamedUserSchema } from "@infrabyx/contracts";
 import { describe, expect, it } from "vitest";
-import { ipbRealm, type KeycloakRealmSpec } from "../keycloak.js";
+import { ipbRealm, KeycloakIdentity, type KeycloakRealmSpec } from "../keycloak.js";
 
 const spec = (over: Partial<KeycloakRealmSpec> = {}): KeycloakRealmSpec => ({
   realm: "staff",
@@ -67,5 +68,60 @@ describe("a realm's own pages and hardware passkeys (PR-EQ-031, R1-D-567)", () =
     expect(() =>
       ipbRealm(spec({ profile: "tenant", hardwarePasskeys: { aaguids: [MODEL] } })),
     ).toThrow(TypeError);
+  });
+});
+
+describe("people with a name and no address, and a passkey that can be proved (PR-OH-58)", () => {
+  it("changes nothing when neither is asked for", () => {
+    const rep = ipbRealm(spec({ passkeys: true }));
+    expect(rep).toMatchObject({ resetPasswordAllowed: true, loginWithEmailAllowed: true });
+  });
+  it("asks the browser for a passkey it can find again, in the word the browser knows", () => {
+    expect(ipbRealm(spec())).toMatchObject({ webAuthnPolicyPasswordlessResidentKey: "required" });
+  });
+  it("turns off what needs an address", () => {
+    expect(ipbRealm(spec({ accountsWithoutEmail: true }))).toMatchObject({
+      resetPasswordAllowed: false,
+      loginWithEmailAllowed: false,
+    });
+  });
+  it("refuses a realm that asks for two things at once, before any call", async () => {
+    const apply = (over: Partial<KeycloakRealmSpec>) =>
+      KeycloakIdentity.applyRealm({
+        baseUrl: "https://idp.example.test",
+        masterAdmin: { username: "a", password: "b" },
+        spec: spec(over),
+        fetchImpl: () => Promise.reject(new Error("a call was made")),
+      });
+    await expect(apply({ passkeyProof: {} })).rejects.toThrow("passkeyProof needs passkeys");
+    await expect(
+      apply({ passkeys: true, passkeyProof: {}, hardwarePasskeys: { aaguids: [MODEL] } }),
+    ).rejects.toThrow("each have a flow of their own");
+    await expect(apply({ accountsWithoutEmail: true, emailAsUsername: true })).rejects.toThrow(
+      "accountsWithoutEmail",
+    );
+  });
+  it.each(["ab", "Asha", "asha@example.test", "asha rao", "-asha", "asha.", "a".repeat(65), "आशा"])(
+    "refuses the user name %j",
+    (username) => expect(IdentityUsernameSchema.safeParse(username).success).toBe(false),
+  );
+  it("takes an account with a name, and refuses what would fail at the first sign-in", () => {
+    const ok = {
+      username: "ab1234",
+      firstPassword: "a first password",
+      displayName: "Asha Rao",
+      tenantId: "t",
+      roles: ["PLT_SUPPORT"],
+      mfaRequired: false,
+    };
+    expect(ProvisionNamedUserSchema.safeParse(ok).success).toBe(true);
+    for (const bad of [
+      { firstPassword: "short" },
+      { userId: "usr_1" },
+      { roles: ["made up"] },
+      { email: "asha@example.test" },
+      { displayName: " " },
+    ])
+      expect(ProvisionNamedUserSchema.safeParse({ ...ok, ...bad }).success).toBe(false);
   });
 });

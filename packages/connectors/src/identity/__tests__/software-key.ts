@@ -90,7 +90,7 @@ export class SoftwareKey {
     };
   }
 
-  use(html: string): Record<string, string> {
+  use(html: string, userHandle = ""): Record<string, string> {
     const auth = this.data();
     const client = this.client("webauthn.get", html);
     return {
@@ -98,7 +98,7 @@ export class SoftwareKey {
       authenticatorData: b64(auth),
       signature: b64(sign("sha256", Buffer.concat([auth, sha256(client)]), this.pair.privateKey)),
       credentialId: b64(this.id),
-      userHandle: "",
+      userHandle,
     };
   }
 }
