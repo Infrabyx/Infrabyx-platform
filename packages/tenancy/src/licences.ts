@@ -46,6 +46,8 @@ export interface HubLicence {
   limits: Record<string, number>;
   startsAt: string;
   endsAt: string | null;
+  /** The Hub said with this version that the licence is over (PR-OH-57). */
+  over: boolean;
   contractRef: string;
   /** The Hub's own signature, and the fields it signed (`verifyEntitlementJws`). */
   entitlementJws: string;
@@ -83,6 +85,11 @@ export interface HubLicencesOptions {
   trialRoles?: readonly string[];
   /** How many days before its end a licence or a trial is announced. */
   tellDaysBefore?: number;
+  /**
+   * A meter that an earlier version of an active licence named and its newest leaves out:
+   * `no_ceiling` (the Specification's rule, and the default) or `zero` (PR-OH-57).
+   */
+  leftOutMeter?: "no_ceiling" | "zero";
   /** Tell the workspace (NOTIFY, an outbox event), in the transaction that records the notice. */
   onNotice?: (tx: Tx, notice: LicenceNotice) => Promise<void>;
 }
@@ -135,6 +142,7 @@ const toLicence = (x: R): HubLicence => ({
   limits: x.limits as Record<string, number>,
   startsAt: String(x.starts_at),
   endsAt: (x.ends_at as string | null) ?? null,
+  over: (x.licence as HubLicence["licence"]).state === "OVER",
   contractRef: String(x.contract_ref),
   entitlementJws: String(x.entitlement_jws),
   licence: x.licence as HubLicence["licence"],
@@ -170,6 +178,8 @@ export class HubLicences {
     this.source = o.hubSource ?? "urn:infrabyx:oh:";
     if (!/^urn:infrabyx:[a-z0-9-]+:$/.test(this.source))
       throw new RangeError("hubSource is `urn:infrabyx:<label>:`");
+    if (!([undefined, "no_ceiling", "zero"] as const).includes(o.leftOutMeter))
+      throw new RangeError("leftOutMeter is `no_ceiling` or `zero`");
     this.tellDays = o.tellDaysBefore ?? 7;
     if (!Number.isInteger(this.tellDays) || this.tellDays < 0 || this.tellDays > 60)
       throw new RangeError("tellDaysBefore is 0 to 60");
@@ -266,6 +276,7 @@ export class HubLicences {
         limits: licence.limits,
         start: licence.start,
         end: licence.end,
+        ...(licence.state ? { state: licence.state } : {}),
         contract_ref: licence.contract_ref,
         signing_kid: signed.kid,
         event_id: event.eventId,
@@ -290,13 +301,16 @@ export class HubLicences {
   /**
    * The ceiling of a meter for the transaction's workspace now: `0` without an active licence,
    * `null` when no active licence names it (then it has none), otherwise the highest that one of
-   * its active licences gives. Several licences are not added up.
+   * its active licences gives. Several licences are not added up. With `leftOutMeter: "zero"` a
+   * licence that named the meter before and leaves it out now gives `0`.
    */
   async limitIn(tx: Tx, meter: string): Promise<number | null> {
     if (!METER.test(meter)) throw new RangeError("a meter is an upper-case code");
-    const r = await tx.query<{ n: string | null }>("select tenancy.entitlement_limit($1) as n", [
-      meter,
-    ]);
+    const zero = this.o.leftOutMeter === "zero";
+    const r = await tx.query<{ n: string | null }>(
+      `select tenancy.${zero ? "entitlement_limit_kept" : "entitlement_limit"}($1) as n`,
+      [meter],
+    );
     const n = r.rows[0]!.n;
     return n === null ? null : Number(n);
   }

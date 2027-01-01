@@ -168,7 +168,7 @@ beforeAll(async () => {
   } as ConstructorParameters<typeof EcosystemInbox>[0]);
   await db.admin.query(
     `insert into tenancy.tenant (id, product, name)
-     select t, 'LD', t from unnest(array['tnt_platform', 'tnt_a', 'tnt_b', 'tnt_c', 'tnt_d', 'tnt_e', 'tnt_f', 'tnt_g', 'tnt_h', 'tnt_i', 'tnt_j', 'tnt_k', 'tnt_l']) t`,
+     select t, 'LD', t from unnest(array['tnt_platform', 'tnt_a', 'tnt_b', 'tnt_c', 'tnt_d', 'tnt_e', 'tnt_f', 'tnt_g', 'tnt_h', 'tnt_i', 'tnt_j', 'tnt_k', 'tnt_l', 'tnt_m', 'tnt_n', 'tnt_o']) t`,
   );
 });
 afterAll(async () => db?.end());
@@ -352,5 +352,52 @@ describe("the ceiling of a meter (PR-LD-69)", () => {
     );
     expect(await send("tnt_l", { ...trial, start: iso(1) })).toBe(true);
     expect((await ask("tnt_l")).ai).toBeNull();
+  });
+});
+
+describe("a licence without an end date that is taken back (PR-OH-57)", () => {
+  const over = { modules: [], limits: { AI_CREDITS: 0 }, state: "OVER" as const };
+
+  it("is over with a newer version that says so: no write, but reads go on, and it can open again", async () => {
+    expect(await send("tnt_m")).toBe(true);
+    expect(await send("tnt_m", { version: 2, ...over })).toBe(true);
+    expect(await ask("tnt_m")).toEqual({ status: "REVOKED", ai: 0, seats: 0, core: false });
+    expect(await ask("tnt_m", make({ leftOutMeter: "zero" }))).toMatchObject({ ai: 0, seats: 0 });
+    await expect(
+      kernel.mutate(owner("tnt_m"), (tx) => ents.assertWritableIn(tx, "DOCS_CORE"), {
+        action: "doc.write",
+      }),
+    ).rejects.toBeTruthy();
+    const mine = await make().forTenant(owner("tnt_m"));
+    expect(mine.licences[0]).toMatchObject({ version: 2, over: true, endsAt: null });
+    const lines = audit.entries.filter((e) => e.action === "tenancy.entitlement.from_hub");
+    expect(lines.at(-1)?.after).toMatchObject({ version: 2, state: "OVER" });
+    // A higher version opens it again.
+    expect(await send("tnt_m", { version: 3 })).toBe(true);
+    expect(await ask("tnt_m")).toEqual({ status: "ACTIVE", ai: 100, seats: 3, core: true });
+  });
+
+  it("must be signed: `state` is one of the fields under the Hub's signature", async () => {
+    expect(await send("tnt_n")).toBe(true);
+    expect(await send("tnt_n", { version: 2, ...over }, { signedAs: { state: undefined } })).toBe(
+      "other_content",
+    );
+    expect((await ask("tnt_n")).status).toBe("ACTIVE");
+  });
+
+  it("a meter that a newer version leaves out has no ceiling, or 0 where the product chose that", async () => {
+    const zero = make({ leftOutMeter: "zero" });
+    expect(await send("tnt_o")).toBe(true);
+    expect(await ask("tnt_o", zero)).toMatchObject({ ai: 100, seats: 3 });
+    expect(await send("tnt_o", { version: 2, limits: { AI_CREDITS: 50 } })).toBe(true);
+    expect(await ask("tnt_o")).toMatchObject({ status: "ACTIVE", ai: 50, seats: null });
+    expect(await ask("tnt_o", zero)).toMatchObject({ status: "ACTIVE", ai: 50, seats: 0 });
+    // A meter that no version ever named has no ceiling, in both ways.
+    for (const l of [make(), zero])
+      expect(await kernel.read(owner("tnt_o"), (tx) => l.limitIn(tx, "GSTINS"))).toBeNull();
+    // Another active licence that names it counts as before: the highest.
+    await send("tnt_o", { entitlement_id: "ent_2", limits: { AGENT_SEATS: 7 } });
+    expect(await ask("tnt_o", zero)).toMatchObject({ seats: 7 });
+    expect(() => make({ leftOutMeter: "none" as never })).toThrow(RangeError);
   });
 });

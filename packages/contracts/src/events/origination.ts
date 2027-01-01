@@ -273,7 +273,22 @@ export const ApplicationSubmittedData = z
     credit_data_modes: z.object({ bureau: z.boolean(), aa: z.boolean() }).strict().optional(),
     /** Which consent artefact (one of `consents`) answers which purpose. */
     consent_purposes: z
-      .array(z.object({ purpose: code, consent_ref: ref }).loose())
+      .array(
+        z
+          .object({
+            /** Open; for what the lender may tell the LSP see `SHARING_PURPOSES`. */
+            purpose: code,
+            consent_ref: ref,
+            /** Who may receive it (v1.8): the id of §4.1, never a name. */
+            recipient: z
+              .object({ party_ref: ref, role: z.enum(["LENDER", "LSP", "OTHER"]) })
+              .strict()
+              .optional(),
+            /** Where the consent ends by itself (v1.8). */
+            valid_until: z.iso.date().optional(),
+          })
+          .loose(),
+      )
       .max(50)
       .optional(),
   })
@@ -282,6 +297,18 @@ export const ApplicationSubmittedData = z
     (a) => (a.consent_purposes ?? []).every((c) => a.consents.includes(c.consent_ref)),
     "every consent_purposes entry names one of consents",
   );
+
+/**
+ * The purposes of `consent_purposes` for what the lender tells the LSP (§6.2, v1.8; Finbyx
+ * PR-FBX-2001). The lender tells an LSP only what an entry covers whose `recipient` is that LSP;
+ * `ConsentWithdrawn` with the same `consent_ref` ends it.
+ */
+export const SHARING_PURPOSES = [
+  "SHARE_APPLICATION_STATUS",
+  "SHARE_REPAYMENT_STATUS",
+  "SHARE_ARREARS_STATUS",
+  "SHARE_COLLATERAL_STATUS",
+] as const;
 
 export const APPLICATION_STATES = [
   "SUBMITTED",

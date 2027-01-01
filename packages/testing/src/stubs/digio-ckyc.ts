@@ -20,8 +20,10 @@ export interface DigioCkycStub extends VendorStub {
   recordOnce(over: Record<string, unknown>): void;
 }
 
+// Never twelve digits in a row: the contract reads such a run as an Aadhaar number, and one id in
+// about 280 would have ended in one by chance.
 const uuid = () => {
-  const h = toHex(randomBytes(16));
+  const h = `${toHex(randomBytes(16)).slice(0, 31)}f`;
   return [h.slice(0, 8), h.slice(8, 12), h.slice(12, 16), h.slice(16, 20), h.slice(20)].join("-");
 };
 

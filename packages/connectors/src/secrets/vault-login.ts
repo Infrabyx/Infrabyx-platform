@@ -9,6 +9,12 @@ export type VaultAuth =
   | { kind: "token"; token: string }
   | { kind: "kubernetes"; role: string; mount?: string; jwtPath?: string };
 
+/** Asked for the token at each call, so a token that is renewed needs no new start (PR-OH-55). */
+export interface VaultTokenProvider {
+  kind: "token-provider";
+  token: () => Promise<string>;
+}
+
 export interface VaultLoginOptions {
   port: string;
   adapter: string;
@@ -95,5 +101,27 @@ export function vaultKubernetesLogin(
     }
     const next = await token();
     return next === used ? r : send(next);
+  };
+}
+
+/** How an adapter sends an authenticated request, for each kind of `auth`. */
+export function vaultAuthed(
+  o: Omit<VaultLoginOptions, "auth"> & { auth: VaultAuth | VaultTokenProvider },
+): ReturnType<typeof vaultKubernetesLogin> {
+  const { auth, ...rest } = o;
+  if (auth.kind === "kubernetes") return vaultKubernetesLogin({ ...rest, auth });
+  if (auth.kind === "token") return async (send) => send(auth.token);
+  return async (send) => {
+    // What the provider throws may quote the token or its file, so it goes no further.
+    const token = await auth.token().then(
+      (t) => (typeof t === "string" ? t.trim() : ""),
+      () => "",
+    );
+    if (!token)
+      throw new PortError("IPB-PORT-001", o.port, {
+        adapter: o.adapter,
+        detail: "the token provider gave no token",
+      });
+    return send(token);
   };
 }

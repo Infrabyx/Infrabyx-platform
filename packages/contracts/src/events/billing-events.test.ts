@@ -191,6 +191,12 @@ describe("PR-OH-42: billing events (§6.27)", () => {
     expect(ok("EntitlementChanged", { end: "2026-12-31T23:59:59+05:30" })).toBe(false);
     expect(ok("EntitlementChanged", { modules: ["recovery.r1", "recovery.r1"] })).toBe(false);
     expect(ok("EntitlementChanged", { entitlement_jws: "unsigned" })).toBe(false);
+    // Over without an end date (PR-OH-57): it names no module and no meter above 0.
+    const over = { state: "OVER", modules: [], limits: { AGENT_SEATS: 0 } };
+    expect(ok("EntitlementChanged", over)).toBe(true);
+    expect(ok("EntitlementChanged", { ...over, modules: ["recovery.r1"] })).toBe(false);
+    expect(ok("EntitlementChanged", { ...over, limits: { AGENT_SEATS: 1 } })).toBe(false);
+    expect(ok("EntitlementChanged", { state: "LATE" })).toBe(false);
   });
 
   it("refuses a payment of nothing, a wrong invoice number and tries out of order", () => {

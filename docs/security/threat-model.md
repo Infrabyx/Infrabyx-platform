@@ -4763,6 +4763,20 @@ Pure functions: no network, no file, no clock, no setting. The caller holds the 
 - **S (a locked browser still counts as known):** no. Nothing in the sign-in reads the table.
 - **R (a person is told that everything was erased):** the report of the erasure names what stays, how many and why; the product's privacy notice says so (guide §7rd).
 
+### 3.460 A licence that is over without an end, and a renewed token of the secret store (`tenancy`, `contracts`, `crypto`, `connectors`; PR-OH-55, PR-OH-57; R1-D-819)
+
+- **T (somebody ends a client's licence, or opens it again):** `state` is one of the fields under the Hub's signature. A message with the field and a signature without it is refused, and so is the reverse.
+- **D (a licence is ended by mistake):** new writes stop, reads and exports go on, and a higher version opens it again. The ledger has each version.
+- **E (a meter is left out and nobody notices that it has no ceiling):** the guide says it, and a product may choose 0 for such a meter.
+- **I (the token of the secret store in a log):** the provider's error is not passed on, and no error names the token. A token is read at each call and not kept.
+
+### 3.461 The messages of Specification 1.8 (`contracts`; R1-D-820)
+
+- **S, T (somebody tells a borrower that a debt is back, or that a pledge will be sold):** `LoanReopened`, `PaymentReversed` and `CollateralSaleNoticeGiven` are signed messages. An unsigned one is refused and never shown.
+- **I (a lender's recovery system gets what the borrower wrote, where they are or whom they know):** each kind of the feed has a closed list of fields. A kind agreed with a lender takes no sentence. Both are searched for telephone numbers, e-mail addresses, PAN and Aadhaar numbers.
+- **I (an audit message names a customer):** samples are masked references, the scope is codes, and the words of a finding do not travel.
+- **T (a daily file is changed on its way):** the manifest is signed and has the hash of the bytes. A file that does not agree with itself is found before it is compared.
+
 ### 3.388 The consent hash with the group key (PR-018, #381; R1-D-702)
 
 - **I (a telephone number is found from the hash in a message or a log):** the hash needs the group consent key now. Before, all numbers could be tried in minutes.
